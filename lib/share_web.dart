@@ -1,0 +1,6 @@
+import 'dart:js_interop';
+
+@JS('funfleetShare')
+external JSString? get _shared;
+
+String? sharedText() => _shared?.toDart;

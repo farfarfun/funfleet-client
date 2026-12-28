@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'response.dart';
+import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
 
@@ -50,6 +51,7 @@ class _ConsoleState extends State<Console> {
     token.clear();
     prompt.clear();
     connected = false;
+    incoming = null;
     drafts.clear();
     reload = false;
     select();
@@ -139,12 +141,16 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  String? incoming;
   bool concise = false;
   SharedPreferences? preferences;
 
   @override
   void initState() {
     super.initState();
+    final shared = sharedText();
+    if (shared != null && utf8.encode(shared).length <= 16384)
+      incoming = shared;
     loadDisplay();
   }
 
@@ -1005,6 +1011,28 @@ class _ConsoleState extends State<Console> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (incoming != null)
+          ListTile(
+            title: const Text('收到分享，确认后加入输入框'),
+            subtitle: Text(
+              incoming!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: IconButton(
+              tooltip: '忽略分享',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => incoming = null),
+            ),
+            onTap: sending
+                ? null
+                : () => setState(() {
+                    prompt.text = prompt.text.isEmpty
+                        ? incoming!
+                        : "${prompt.text}\n$incoming";
+                    incoming = null;
+                  }),
+          ),
         if (approvals.isNotEmpty)
           OutlinedButton.icon(
             icon: const Icon(Icons.lock_outline),
