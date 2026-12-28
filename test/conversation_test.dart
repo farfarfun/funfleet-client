@@ -248,7 +248,8 @@ void main() {
               'codexModels': ['gpt-5.4'],
               'workspaces': ['default', 'docs'],
               'online': 1,
-              'agents': ['codex'],
+              'agents': ['codex', 'opencode'],
+              'toolApprovalAgents': ['opencode'],
             },
           ],
           'sessions': [
@@ -673,6 +674,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent.last['parentSessionId'], 'root');
       expect(sent.last['workspace'], 'docs');
+      await tester.tap(find.text('新会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(DropdownButton<String>, 'codex').last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('opencode').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(input, 'deny test');
+      await chord(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(find.text('本轮拒绝工具审批请求 · Shift+Tab 切换'), findsOneWidget);
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(sent.last['denyToolRequests'], true);
+      expect(find.text('本轮拒绝工具审批请求 · Shift+Tab 切换'), findsNothing);
       await tester.binding.setSurfaceSize(const Size(360, 740));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpAndSettle();
