@@ -851,9 +851,11 @@ void main() {
       try {
         debugDefaultTargetPlatformOverride = TargetPlatform.linux;
         await tester.ensureVisible(find.byTooltip('会话操作'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('会话操作'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('导出会话和草稿（JSON）'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('导出会话和草稿（JSON）'));
         await tester.pumpAndSettle();
         expect(find.textContaining('20001'), findsOneWidget);
