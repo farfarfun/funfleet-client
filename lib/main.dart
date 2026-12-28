@@ -2741,7 +2741,12 @@ class _ConsoleState extends State<Console> {
   String jobSummary(Map job) {
     final done = job['done'];
     final total = job['total'];
-    final meter = done != null && total != null ? ' · $done/$total' : '';
+    final remaining = job['remaining'];
+    final meter = done != null && total != null
+        ? ' · $done/$total'
+        : remaining != null
+        ? " · 剩余 $remaining${job['unit'] ?? ''}"
+        : '';
     return "\n${job['stale'] == 1 ? '心跳超时' : '后台运行'} · ${job['label']}$meter";
   }
 
