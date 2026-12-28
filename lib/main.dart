@@ -50,6 +50,7 @@ class _ConsoleState extends State<Console> {
 
   void logout() {
     disconnect();
+    cloudflare = false;
     owner = false;
     bearer = null;
     renewAt = null;
@@ -1422,20 +1423,24 @@ class _ConsoleState extends State<Console> {
     super.dispose();
   }
 
-  bool owner = false;
+  bool cloudflare = false, owner = false;
   String? bearer;
   DateTime? renewAt;
   Future<bool> exchange() async {
     final request = http.Request('POST', endpoint('fleet').resolve('/api/auth'))
       ..followRedirects = false
       ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode({'accessToken': token.text.trim()});
+      ..body = jsonEncode(
+        cloudflare
+            ? {'cloudflareAccess': true}
+            : {'accessToken': token.text.trim()},
+      );
     final response = await client
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 8));
     if (!mounted) return false;
-    if (response.statusCode == 401) return false;
+    if (response.statusCode == 401 || response.statusCode == 403) return false;
     if (response.statusCode != 200) throw const FormatException();
     final result = jsonDecode(response.body)['token'] as String;
     if (result.isEmpty) throw const FormatException();
@@ -1623,13 +1628,30 @@ class _ConsoleState extends State<Console> {
                 labelText: 'Hub 访问令牌',
                 errorText: error,
               ),
+              onChanged: (_) => cloudflare = false,
               onSubmitted: (_) => refresh(),
             ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: refreshing ? null : refresh,
+              onPressed: refreshing
+                  ? null
+                  : () {
+                      cloudflare = false;
+                      refresh();
+                    },
               child: Text(refreshing ? '连接中…' : '连接 Hub'),
             ),
+            if (kIsWeb && preset.isEmpty)
+              TextButton(
+                onPressed: refreshing
+                    ? null
+                    : () {
+                        cloudflare = true;
+                        token.clear();
+                        refresh();
+                      },
+                child: const Text('使用 Cloudflare Access 登录'),
+              ),
           ],
         ),
       ),
