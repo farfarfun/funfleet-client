@@ -38,10 +38,85 @@ class _ConsoleState extends State<Console> {
   Timer? timer;
   bool connected = false, refreshing = false, sending = false;
   String? error, machine, agent, selected, retryKey, retryBody;
-  List machines = [], sessions = [];
+  List machines = [], sessions = [], messages = [];
+  bool archived = false, reload = false;
+  String search = '';
+  int offset = 0;
+  final pages = <int>[];
+  DateTime? scheduled;
+
+  Uri get snapshot => endpoint('fleet').replace(queryParameters: {
+    'q': search, 'offset': '$offset', 'archived': '$archived',
+    if (selected != null) 'thread': selected!,
+    if (pages.isNotEmpty) 'before': pages.last.toString(),
+  });
+
+  void select([Map? item]) {
+    selected = item?['thread'];
+    messages = [];
+    pages.clear();
+    scheduled = null;
+    if (item != null) {
+      machine = item['machine'];
+      agent = item['agent'];
+    }
+  }
+
+  void navigate(VoidCallback change) {
+    setState(change);
+    refresh();
+  }
+
+  Future<void> update(String path, Map data) async {
+    setState(() => sending = true);
+    try {
+      final res = await client.post(endpoint('sessions/$path'),
+        headers: headers, body: jsonEncode(data)).timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      if (res.statusCode != 200) throw const FormatException();
+      if (data.containsKey('archived') && path == selected) select();
+      await refresh();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('操作失败，请刷新状态。归档前请先结束排队和运行中的任务。')));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> action(Map item, String op) async {
+    if (op != 'title') {
+      return update(item['thread'], {op: item[op] != 1});
+    }
+    var title = item['title'] as String;
+    final result = await showDialog<String>(context: context, builder: (context) =>
+      AlertDialog(title: const Text('重命名会话'), content: TextFormField(
+        initialValue: title, autofocus: true, maxLength: 120,
+        onChanged: (value) => title = value),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(context,title.trim()), child: const Text('保存')),
+        ]));
+    if (mounted && result != null && result.isNotEmpty) await update(item['thread'], {'title':result});
+  }
+
+  Future<void> schedule() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(context: context, firstDate: now,
+      lastDate: now.add(const Duration(days: 365)), initialDate: now);
+    if (!mounted || date == null) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    if (!mounted || time == null) return;
+    final when = DateTime(date.year,date.month,date.day,time.hour,time.minute);
+    if (!when.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请选择未来时间')));
+      return;
+    }
+    setState(() => scheduled = when);
+  }
   final base = const String.fromEnvironment('HUB_URL');
   Uri endpoint(String path) =>
-      Uri.parse(base.isEmpty ? Uri.base.origin : base).resolve('/api/v1/$path');
+      Uri.parse(base.isEmpty ? Uri.base.hasAuthority && Uri.base.scheme.startsWith('http') ? Uri.base.origin : 'http://127.0.0.1:7310' : base).resolve('/api/v1/$path');
   Map<String, String> get headers => {
     'Authorization': 'Bearer ${token.text.trim()}',
     'Content-Type': 'application/json',
@@ -57,11 +132,15 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> refresh() async {
-    if (refreshing) return;
+    if (refreshing) {
+      reload = true;
+      return;
+    }
+    final uri = snapshot;
     setState(() => refreshing = true);
     try {
       final response = await client
-          .get(endpoint('fleet'), headers: headers)
+          .get(uri, headers: headers)
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (response.statusCode == 401) {
@@ -73,6 +152,8 @@ class _ConsoleState extends State<Console> {
       }
       if (response.statusCode != 200) throw const FormatException();
       final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (uri != snapshot) return;
+      messages = data['messages'];
       machines = data['machines'];
       sessions = data['sessions'];
       if (!connected) {
@@ -88,12 +169,18 @@ class _ConsoleState extends State<Console> {
       }
       final choices = agents;
       if (agent == null && choices.isNotEmpty) agent = choices.first;
-      selected ??= sessions.firstOrNull?['id'];
+
       error = null;
     } catch (_) {
       error = '无法连接 Hub，请检查网络与服务状态';
     } finally {
-      if (mounted) setState(() => refreshing = false);
+      if (mounted) {
+        setState(() => refreshing = false);
+        if (reload) {
+          reload = false;
+          refresh();
+        }
+      }
     }
   }
 
@@ -109,6 +196,8 @@ class _ConsoleState extends State<Console> {
       'machine': machine,
       'agent': agent,
       'prompt': prompt.text.trim(),
+      if (selected != null) 'thread': selected,
+      if (scheduled != null) 'scheduled': scheduled!.millisecondsSinceEpoch ~/ 1000,
     };
     final signature = jsonEncode(body);
     if (retryBody != signature) {
@@ -126,7 +215,12 @@ class _ConsoleState extends State<Console> {
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (res.statusCode != 200) throw const FormatException();
-      selected = retryKey;
+      selected ??= retryKey;
+      pages.clear();
+      scheduled = null;
+      archived = false;
+      offset = 0;
+      search = '';
       retryBody = null;
       prompt.clear();
       await refresh();
@@ -210,6 +304,7 @@ class _ConsoleState extends State<Console> {
                   ? null
                   : () {
                       setState(() {
+                        select();
                         machine = m['name'];
                         agent = agents.firstOrNull;
                       });
@@ -217,23 +312,39 @@ class _ConsoleState extends State<Console> {
                     },
             ),
           const Divider(),
-          const ListTile(title: Text('最近会话')),
+          ListTile(leading: const Icon(Icons.add),title: const Text('新会话'),
+            onTap: sending ? null : () {setState(() => select());closeDrawer();}),
+          TextFormField(key: ValueKey(search),initialValue: search,
+            decoration: const InputDecoration(labelText: '搜索会话内容',prefixIcon: Icon(Icons.search)),
+            onFieldSubmitted: (value) => navigate(() {search = value.trim();offset = 0;})),
+          SwitchListTile(title: const Text('已归档'),value: archived,
+            onChanged: sending ? null : (value) => navigate(() {archived = value;offset = 0;select();})),
+          if (offset > 0) TextButton(onPressed: () => navigate(() => offset -= 40),child: const Text('上一页')),
           for (final s in sessions)
             ListTile(
-              selected: selected == s['id'],
+              selected: selected == s['thread'],
               selectedTileColor: Colors.white12,
               selectedColor: Colors.white,
               title: Text(
-                s['prompt'],
+                "${s['pinned']==1?'★ ':''}${s['title']}",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text("${s['machine']} · ${s['agent']} · ${s['state']}"),
-              onTap: () {
-                setState(() => selected = s['id']);
+              trailing: PopupMenuButton<String>(
+                enabled: !sending,
+                onSelected: (op) => action(s,op),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value:'title',child:Text('重命名')),
+                  PopupMenuItem(value:'pinned',child:Text(s['pinned']==1?'取消置顶':'置顶')),
+                  PopupMenuItem(value:'archived',child:Text(archived?'恢复':'归档')),
+                ]),
+              onTap: sending ? null : () {
+                navigate(() => select(s));
                 closeDrawer();
               },
             ),
+          if (sessions.length==40) TextButton(onPressed: () => navigate(() => offset += 40),child: const Text('下一页')),
         ],
       ),
     ),
@@ -242,34 +353,43 @@ class _ConsoleState extends State<Console> {
   void closeDrawer() => scaffold.currentState?.closeDrawer();
 
   Widget workspace() {
-    final s = sessions.where((s) => s['id'] == selected).firstOrNull;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (error != null)
           Text(error!, style: const TextStyle(color: Colors.red)),
         Expanded(
-          child: s == null
+          child: selected == null
               ? const Center(child: Text('选择在线机器和 Agent，发送第一条任务。'))
               : ListView(
+                  key: ValueKey('$selected-${pages.length}'),
+                  reverse: true,
                   children: [
-                    Text(
-                      "${s['machine']}  /  ${s['agent']}  ·  ${s['state']}",
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 18),
-                    SelectableText(
-                      s['prompt'],
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const Divider(height: 36),
-                    SelectableText(s['output'] == '' ? '暂无输出' : s['output']),
+                    if (pages.isNotEmpty) TextButton(onPressed: () => navigate(() => pages.removeLast()),child: const Text('较新消息')),
+                    for (final m in messages)
+                      Padding(padding: const EdgeInsets.only(bottom: 24),child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SelectableText(m['prompt'],style: Theme.of(context).textTheme.titleMedium),
+                          Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+                            Text(m['state']),
+                            if (m['scheduled'] != null) Text(' · ${DateTime.fromMillisecondsSinceEpoch(m["scheduled"] * 1000)}'),
+                            if (m['state']=='queued'||m['state']=='running')
+                              TextButton(onPressed:sending?null:()=>update("${m['id']}/cancel",{}),child:const Text('停止')),
+                          ]),
+                          const Divider(),
+                          SelectableText(m['output']==''?'暂无输出':m['output']),
+                        ])),
+                    if(messages.length==40) TextButton(onPressed:()=>navigate(()=>pages.add(messages.last['seq'])),child:const Text('更早消息')),
                   ],
                 ),
         ),
         const Divider(),
+        if (scheduled != null) Align(alignment:Alignment.centerLeft,child:InputChip(
+          label:Text(scheduled.toString().substring(0,16)),onDeleted:sending?null:()=>setState(()=>scheduled=null))),
         Text(
-          '新任务  /  ${machine ?? "未选择机器"}',
+          '${selected == null ? "新会话" : "继续会话"}  /  ${machine ?? "未选择机器"}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -279,7 +399,7 @@ class _ConsoleState extends State<Console> {
           enabled: !sending,
           minLines: 2,
           maxLines: 5,
-          decoration: const InputDecoration(hintText: '输入单轮任务…'),
+          decoration: const InputDecoration(hintText: '输入消息…'),
         ),
         Row(
           children: [
@@ -290,13 +410,14 @@ class _ConsoleState extends State<Console> {
                 for (final a in agents)
                   DropdownMenuItem<String>(value: a, child: Text(a)),
               ],
-              onChanged: sending ? null : (a) => setState(() => agent = a),
+              onChanged: sending || selected != null ? null : (a) => setState(() => agent = a),
             ),
             const Spacer(),
+            IconButton(tooltip:'定时发送',onPressed: sending ? null : schedule,icon: const Icon(Icons.schedule)),
             FilledButton.icon(
               icon: const Icon(Icons.send, size: 17),
               label: const Text('发送'),
-              onPressed: !sending && error == null && agents.contains(agent)
+              onPressed: !sending && error == null && agents.contains(agent) && (selected == null || !archived)
                   ? send
                   : null,
             ),
@@ -332,6 +453,10 @@ class _ConsoleState extends State<Console> {
                       token.clear();
                       prompt.clear();
                       connected = false;
+                      select();
+                      archived = false;
+                      offset = 0;
+                      search = '';
                       sessions = [];
                       machines = [];
                       error = null;
