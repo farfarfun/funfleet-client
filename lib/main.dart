@@ -982,13 +982,15 @@ class _ConsoleState extends State<Console> {
     ],
   );
 
+  bool terminalControlled = false;
   bool get canSend =>
       speech == null &&
       !sending &&
       connected &&
       error == null &&
       (scratch ||
-          (workspaces.contains(workspaceName) &&
+          (!terminalControlled &&
+              workspaces.contains(workspaceName) &&
               agents.contains(agent) &&
               (selected == null || !archived)));
 
@@ -1016,6 +1018,7 @@ class _ConsoleState extends State<Console> {
     model = effort = '';
     parent = null;
     selected = item?['thread'];
+    terminalControlled = item?['agentState']?['controlledByUser'] == true;
     worktree = item?['worktree'];
     workspaceName = item?['workspace'] ?? 'default';
     prompt.text = drafts.remove(selected) ?? '';
@@ -1040,7 +1043,9 @@ class _ConsoleState extends State<Console> {
   Future<void> update(String path, Map data, {bool remove = false}) async {
     setState(() => sending = true);
     try {
-      final uri = endpoint('sessions/$path');
+      final uri = path == '$selected/switch'
+          ? endpoint('fleet').resolve('/api/sessions/$path')
+          : endpoint('sessions/$path');
       final res =
           await (remove
                   ? client.delete(uri, headers: headers)
@@ -1870,6 +1875,7 @@ class _ConsoleState extends State<Console> {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
+      terminalControlled = data['terminalControlled'] == true;
       final pending = data['approvals'] as List? ?? [];
       if (notify && connected) {
         final (requests, finished) = activityChanges(
@@ -2951,6 +2957,12 @@ class _ConsoleState extends State<Console> {
                         : "${prompt.text}\n$incoming";
                     incoming = null;
                   }),
+          ),
+        if (terminalControlled && selected != null)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.terminal),
+            label: const Text('本地终端控制中 · 切换到远程'),
+            onPressed: sending ? null : () => update('$selected/switch', {}),
           ),
         if (approvals.isNotEmpty)
           OutlinedButton.icon(
