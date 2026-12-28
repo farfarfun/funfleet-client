@@ -361,6 +361,7 @@ class _ConsoleState extends State<Console> {
       return;
     setState(() {
       model = choices[(choices.indexOf(model) + 1) % choices.length];
+      if (!effortLevels.contains(effort)) effort = "";
       fast = false;
     });
     ScaffoldMessenger.of(context)
@@ -379,7 +380,7 @@ class _ConsoleState extends State<Console> {
     var quick = fast && catalog != null;
     var separate = worktree != null;
     var name = model;
-    var level = effort;
+    var level = effortLevels.contains(effort) ? effort : '';
     final save = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -406,6 +407,7 @@ class _ConsoleState extends State<Console> {
                     ],
                     onChanged: (id) => update(() {
                       name = id!;
+                      if (!levelsFor(name).contains(level)) level = '';
                       selection++;
                     }),
                   ),
@@ -416,7 +418,10 @@ class _ConsoleState extends State<Console> {
                   decoration: const InputDecoration(
                     labelText: '模型 ID（留空使用默认值）',
                   ),
-                  onChanged: (value) => name = value.trim(),
+                  onChanged: (value) => update(() {
+                    name = value.trim();
+                    if (!levelsFor(name).contains(level)) level = '';
+                  }),
                 ),
                 if (catalog != null)
                   CheckboxListTile(
@@ -428,10 +433,11 @@ class _ConsoleState extends State<Console> {
                 if (agent != null && !['codex', 'claude', 'pi'].contains(agent))
                   const Text('ACP 仅接受已声明的推理强度。若不支持，该轮会在发送前失败。'),
                 DropdownButtonFormField<String>(
-                  initialValue: effort,
+                  key: ValueKey(name),
+                  initialValue: levelsFor(name).contains(level) ? level : '',
                   decoration: const InputDecoration(labelText: '推理强度'),
                   items: [
-                    for (final key in effortLevels)
+                    for (final key in levelsFor(name))
                       DropdownMenuItem(
                         value: key,
                         child: Text(key.isEmpty ? '默认' : key),
@@ -2666,12 +2672,13 @@ class _ConsoleState extends State<Console> {
       } else {
         warning = '请输入有效的模型 ID 或 auto。';
       }
+      if (warning == null && !effortLevels.contains(effort)) effort = '';
     } else if ((command == '/effort' || command == '/reasoning') &&
         arg.isNotEmpty) {
       if (['auto', 'default', ...effortLevels].contains(arg)) {
         effort = ['auto', 'default'].contains(arg) ? '' : arg;
       } else {
-        warning = '推理强度支持 low、medium、high、xhigh 或 default。';
+        warning = "推理强度支持 ${effortLevels.skip(1).join('、')} 或 default。";
       }
     } else if (command == '/plan' && arg != 'status') {
       if (!['', 'on', 'off'].contains(arg)) {
@@ -4333,13 +4340,20 @@ class _ConsoleState extends State<Console> {
       );
   }
 
-  List<String> get effortLevels => [
-    '',
-    'low',
-    'medium',
-    'high',
-    if (agent == 'codex') 'xhigh',
-  ];
+  List<String> get effortLevels => levelsFor(model);
+
+  List<String> levelsFor(String id) {
+    if (agent == 'codex') {
+      final catalog = currentMachine?['codexCatalog'] as List?;
+      final entry = catalog
+          ?.where((m) => id.isEmpty ? m['isDefault'] == true : m['id'] == id)
+          .firstOrNull;
+      final advertised = entry?['supportedReasoningEfforts'] as List?;
+      if (advertised != null && advertised.isNotEmpty)
+        return ['', ...advertised.whereType<String>().toSet()];
+    }
+    return ['', 'low', 'medium', 'high', if (agent == 'codex') 'xhigh'];
+  }
 
   void changeEffort(int direction) {
     final levels = effortLevels;

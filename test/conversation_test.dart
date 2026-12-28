@@ -378,6 +378,13 @@ void main() {
               'project': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
+              'codexCatalog': [
+                {
+                  'id': 'gpt-5.4',
+                  'isDefault': true,
+                  'supportedReasoningEfforts': ['minimal', 'medium', 'xhigh'],
+                },
+              ],
               'codexPlan': true,
               'workspaces': ['default', 'docs'],
               'online': 1,
@@ -790,6 +797,8 @@ void main() {
       await tester.ensureVisible(find.text('默认').last);
       await tester.tap(find.text('默认').last);
       await tester.pumpAndSettle();
+      expect(find.text('minimal'), findsWidgets);
+      expect(find.text('high'), findsNothing);
       await tester.tap(find.text('medium').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
