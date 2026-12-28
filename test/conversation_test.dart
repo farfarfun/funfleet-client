@@ -751,7 +751,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('统计时区 · UTC'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), 'Asia/Shanghai');
+      await tester.enterText(
+        find.descendant(
+          of: find.widgetWithText(AlertDialog, 'IANA 时区，例如 Asia/Shanghai'),
+          matching: find.byType(TextFormField),
+        ),
+        'Asia/Shanghai',
+      );
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(find.text('按日期（Asia/Shanghai）'), findsOneWidget);
