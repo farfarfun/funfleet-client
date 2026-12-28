@@ -378,6 +378,9 @@ class _ConsoleState extends State<Console> {
 
   final referenceTitles = <String, String>{};
 
+  RegExp mentionPattern(String token) =>
+      RegExp('(?<!\\S)${RegExp.escape(token)}(?!\\S)');
+
   Widget mentionChips() => ValueListenableBuilder(
     valueListenable: prompt,
     builder: (context, value, _) {
@@ -395,11 +398,23 @@ class _ConsoleState extends State<Console> {
               InputChip(
                 label: Text(referenceTitles[token]!),
                 tooltip: token,
+                onPressed: sending
+                    ? null
+                    : () {
+                        final match = mentionPattern(token)
+                            .firstMatch(prompt.text);
+                        if (match != null) {
+                          prompt.selection = TextSelection(
+                            baseOffset: match.start,
+                            extentOffset: match.end,
+                          );
+                        }
+                      },
                 onDeleted: sending
                     ? null
                     : () {
                         final text = prompt.text.replaceAll(
-                          RegExp('(?<!\\S)${RegExp.escape(token)}(?!\\S)'),
+                          mentionPattern(token),
                           '',
                         );
                         prompt.value = TextEditingValue(
