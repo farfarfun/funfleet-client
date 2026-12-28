@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
 import 'storage.dart';
+import 'github.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
@@ -2107,6 +2108,19 @@ class _ConsoleState extends State<Console> {
                     onChanged: (text) => models[choice] = text.trim(),
                   ),
                   const Text('后续消息默认排队，工具权限沿用 Runner 限制。'),
+                  if (editable && owner)
+                    TextButton.icon(
+                      icon: const Icon(Icons.key),
+                      label: const Text('GitHub 凭据'),
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => GithubCredential(
+                          client: client,
+                          uri: uri.resolve('/api/settings/github-credential'),
+                          headers: headers,
+                        ),
+                      ),
+                    ),
                   if (!editable) const Text('仅默认空间所有者可更改设置。'),
                 ],
               ),
