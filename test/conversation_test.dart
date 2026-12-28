@@ -484,6 +484,10 @@ void main() {
       await chord(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
       expect(find.textContaining('Codex · demo'), findsOneWidget);
+      await tester.enterText(input, '/reasoning xhigh');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('推理 xhigh'), findsOneWidget);
       await tester.enterText(input, '/undo');
       await tester.tap(find.text('发送'));
       await tester.pumpAndSettle();

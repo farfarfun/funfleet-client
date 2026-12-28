@@ -428,7 +428,7 @@ class _ConsoleState extends State<Console> {
                   initialValue: effort,
                   decoration: const InputDecoration(labelText: '推理强度'),
                   items: [
-                    for (final key in ['', 'low', 'medium', 'high'])
+                    for (final key in effortLevels)
                       DropdownMenuItem(
                         value: key,
                         child: Text(key.isEmpty ? '默认' : key),
@@ -2551,10 +2551,10 @@ class _ConsoleState extends State<Console> {
       }
     } else if ((command == '/effort' || command == '/reasoning') &&
         arg.isNotEmpty) {
-      if (['auto', 'default', 'low', 'medium', 'high'].contains(arg)) {
+      if (['auto', 'default', ...effortLevels].contains(arg)) {
         effort = ['auto', 'default'].contains(arg) ? '' : arg;
       } else {
-        warning = '推理强度支持 low、medium、high 或 default。';
+        warning = '推理强度支持 low、medium、high、xhigh 或 default。';
       }
     } else if (command == '/plan' && arg != 'status') {
       if (!['', 'on', 'off'].contains(arg)) {
@@ -4181,8 +4181,16 @@ class _ConsoleState extends State<Console> {
       );
   }
 
+  List<String> get effortLevels => [
+    '',
+    'low',
+    'medium',
+    'high',
+    if (agent == 'codex') 'xhigh',
+  ];
+
   void changeEffort(int direction) {
-    const levels = ['', 'low', 'medium', 'high'];
+    final levels = effortLevels;
     final index = levels.indexOf(effort);
     setState(
       () => effort =
