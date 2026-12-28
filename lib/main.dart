@@ -306,14 +306,16 @@ class _ConsoleState extends State<Console> {
   Map<(bool, String, String), List> get groups {
     final result = <(bool, String, String), List>{};
     for (final s in sessions) {
-      final key = (
-        !archived &&
-            progressPin != 'off' &&
-            (s['attachedJob'] != null ||
-                progressPin == 'all' && s['active'] == 1),
-        s['machine'] as String,
-        (s['workspace'] ?? 'default') as String,
-      );
+      final key = s['globalPinned'] == 1
+          ? (false, '', '')
+          : (
+              !archived &&
+                  progressPin != 'off' &&
+                  (s['attachedJob'] != null ||
+                      progressPin == 'all' && s['active'] == 1),
+              s['machine'] as String,
+              (s['workspace'] ?? 'default') as String,
+            );
       (result[key] ??= []).add(s);
     }
     for (final list in result.values) {
@@ -321,7 +323,10 @@ class _ConsoleState extends State<Console> {
       final children = <String, List>{};
       list.removeWhere((row) {
         final leader = row['metadata']?['groupLeaderId'];
-        if (!leaders.contains(leader) || row['pinned'] == 1) return false;
+        if (!leaders.contains(leader) ||
+            row['pinned'] == 1 ||
+            row['globalPinned'] == 1)
+          return false;
         (children[leader] ??= []).add({...row, 'nested': true});
         return true;
       });
@@ -1389,15 +1394,22 @@ class _ConsoleState extends State<Console> {
     refresh();
   }
 
-  Future<void> update(String path, Map data, {bool remove = false}) async {
+  Future<void> update(
+    String path,
+    Map data, {
+    bool remove = false,
+    bool pin = false,
+  }) async {
     setState(() => sending = true);
     try {
-      final uri = path == '$selected/switch'
+      final uri = pin || path == '$selected/switch'
           ? endpoint('fleet').resolve('/api/sessions/$path')
           : endpoint('sessions/$path');
       final res =
           await (remove
                   ? client.delete(uri, headers: headers)
+                  : pin
+                  ? client.put(uri, headers: headers, body: jsonEncode(data))
                   : client.post(uri, headers: headers, body: jsonEncode(data)))
               .timeout(const Duration(seconds: 8));
       if (!mounted) return;
@@ -2283,6 +2295,11 @@ class _ConsoleState extends State<Console> {
       if (confirmed == true && mounted)
         await update(item['thread'], {}, remove: true);
       return;
+    }
+    if (op.startsWith('pin:')) {
+      return update('${item['thread']}/pin', {
+        'mode': op.substring(4),
+      }, pin: true);
     }
     if (op == 'summary') {
       return patchLabel(
@@ -3981,7 +3998,9 @@ class _ConsoleState extends State<Console> {
                     ),
                   Expanded(
                     child: Text(
-                      "${group.key.$2} / ${group.key.$3}",
+                      group.key.$2.isEmpty
+                          ? '全局置顶'
+                          : "${group.key.$2} / ${group.key.$3}",
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -4009,7 +4028,7 @@ class _ConsoleState extends State<Console> {
                   selectedTileColor: Colors.white12,
                   selectedColor: Colors.white,
                   title: Text(
-                    "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
+                    "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 || s['globalPinned'] == 1 ? '★ ' : ''}${s['title']}",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -4097,10 +4116,27 @@ class _ConsoleState extends State<Console> {
                           value: 'export',
                           child: Text('导出会话和草稿（JSON）'),
                         ),
-                      PopupMenuItem(
-                        value: 'pinned',
-                        child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
-                      ),
+                      if (s['globalPinned'] != null) ...[
+                        if (s['globalPinned'] != 1)
+                          const PopupMenuItem(
+                            value: 'pin:global',
+                            child: Text('全局置顶'),
+                          ),
+                        if (s['pinned'] != 1)
+                          const PopupMenuItem(
+                            value: 'pin:project',
+                            child: Text('项目内置顶'),
+                          ),
+                        if (s['pinned'] == 1 || s['globalPinned'] == 1)
+                          const PopupMenuItem(
+                            value: 'pin:none',
+                            child: Text('取消置顶'),
+                          ),
+                      ] else
+                        PopupMenuItem(
+                          value: 'pinned',
+                          child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
+                        ),
                       PopupMenuItem(
                         value: 'archived',
                         child: Text(archived ? '恢复' : '归档'),

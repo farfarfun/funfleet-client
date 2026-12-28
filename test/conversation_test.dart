@@ -966,6 +966,7 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({});
     String? displayName, summary;
+    bool global = false;
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
@@ -974,6 +975,11 @@ void main() {
       if (request.url.path == '/api/machines/alpha' &&
           request.method == 'PATCH') {
         displayName = jsonDecode(request.body)['displayName'];
+        return http.Response('{"ok":true}', 200);
+      }
+      if (request.url.path == '/api/sessions/root/pin' &&
+          request.method == 'PUT') {
+        global = jsonDecode(request.body)['mode'] == 'global';
         return http.Response('{"ok":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/summary' &&
@@ -1052,6 +1058,7 @@ void main() {
               'machine': 'alpha',
               'agent': 'codex',
               'title': 'Export me',
+              'globalPinned': global ? 1 : 0,
               'metadata': {
                 'summary': summary == null ? null : {'text': summary},
               },
@@ -1092,6 +1099,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(displayName, 'Builder');
       expect(find.text('Builder · alpha'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('全局置顶'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全局置顶'));
+      await tester.pumpAndSettle();
+      expect(global, isTrue);
+      expect(find.text('全局置顶'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
