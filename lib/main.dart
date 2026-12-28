@@ -419,6 +419,10 @@ class _ConsoleState extends State<Console> {
 
     final paths = files();
     var search = '';
+    var index = 0;
+    var matches = <(String, String)>[];
+    final scroll = ScrollController();
+    const extent = 76.0;
     final value = await showDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -435,19 +439,69 @@ class _ConsoleState extends State<Console> {
             height: 350,
             child: Column(
               children: [
-                TextField(
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: reference ? '筛选会话或项目文件' : '按名称筛选',
-                  ),
-                  onChanged: (text) =>
-                      update(() => search = text.toLowerCase()),
+                Builder(
+                  builder: (context) {
+                    void move(int direction) {
+                      if (matches.isEmpty) return;
+                      update(
+                        () => index = (index + direction) % matches.length,
+                      );
+                      if (scroll.hasClients) {
+                        final pos = scroll.position;
+                        final start = index * extent;
+                        final end = start + extent - pos.viewportDimension;
+                        if (start < pos.pixels || end > pos.pixels) {
+                          scroll.jumpTo(
+                            (start < pos.pixels ? start : end).clamp(
+                              0.0,
+                              pos.maxScrollExtent,
+                            ),
+                          );
+                        }
+                      }
+                    }
+
+                    void choose() {
+                      if (index < matches.length)
+                        Navigator.pop(context, matches[index].$2);
+                    }
+
+                    return CallbackShortcuts(
+                      bindings: {
+                        const SingleActivator(
+                          LogicalKeyboardKey.arrowDown,
+                        ): () =>
+                            move(1),
+                        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                            move(-1),
+                        const SingleActivator(LogicalKeyboardKey.tab): () {
+                          if (matches.isEmpty) {
+                            FocusScope.of(context).nextFocus();
+                          } else {
+                            choose();
+                          }
+                        },
+                      },
+                      child: TextField(
+                        autofocus: true,
+                        onSubmitted: (_) => choose(),
+                        decoration: InputDecoration(
+                          hintText: reference ? '筛选会话或项目文件' : '按名称筛选',
+                        ),
+                        onChanged: (text) => update(() {
+                          search = text.toLowerCase();
+                          index = 0;
+                          if (scroll.hasClients) scroll.jumpTo(0);
+                        }),
+                      ),
+                    );
+                  },
                 ),
                 Expanded(
                   child: FutureBuilder<List<String>>(
                     future: paths,
                     builder: (context, result) {
-                      final matches =
+                      matches =
                           [
                                 ...options,
                                 for (final path in result.data ?? <String>[])
@@ -472,15 +526,26 @@ class _ConsoleState extends State<Console> {
                             const Text('没有匹配项'),
                           Expanded(
                             child: ListView.builder(
+                              itemExtent: extent,
+                              controller: scroll,
                               itemCount: matches.length,
                               itemBuilder: (context, i) {
                                 final entry = matches[i];
                                 return ListTile(
-                                  title: Text(entry.$1),
+                                  selected: i == index,
+                                  title: Text(
+                                    entry.$1,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                   subtitle:
                                       !reference || entry.$2.startsWith('@"')
                                       ? null
-                                      : Text(entry.$2),
+                                      : Text(
+                                          entry.$2,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                   onTap: () => Navigator.pop(context, entry.$2),
                                 );
                               },
@@ -503,6 +568,7 @@ class _ConsoleState extends State<Console> {
         ),
       ),
     );
+    scroll.dispose();
     if (value == null ||
         !mounted ||
         !connected ||

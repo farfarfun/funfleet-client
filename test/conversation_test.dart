@@ -282,7 +282,9 @@ void main() {
       expect(find.text('@root '), findsOneWidget);
       await tester.tap(find.byTooltip('引用会话或文件'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('file with spaces.md'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(find.text('@root @"file with spaces.md" '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
