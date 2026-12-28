@@ -709,12 +709,34 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Hub 设置'));
       await tester.pumpAndSettle();
+      final writes = sent.length;
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(sent.length, writes);
+      await tester.tap(find.byTooltip('Hub 设置'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
           of: find.byType(AlertDialog),
           matching: find.byType(TextField),
         ),
         'gpt-5.4',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(DropdownButton<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('opencode').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'provider/model',
       );
       await tester.ensureVisible(find.text('Agent 仅可命名一次'));
       await tester.pumpAndSettle();
@@ -752,10 +774,10 @@ void main() {
       expect(sent.last['sessionSummaryInChat'], true);
       expect(sent.last['followUpDefault'], 'steer');
       expect(sent.last['agentTitlePolicy'], 'name_once');
-      expect(
-        sent.removeLast()['peerSpawnDefaults']['models']['codex'],
-        'gpt-5.4',
-      );
+      expect(sent.removeLast()['peerSpawnDefaults'], {
+        'agent': 'opencode',
+        'models': {'codex': 'gpt-5.4', 'opencode': 'provider/model'},
+      });
       final first = snapshots;
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();

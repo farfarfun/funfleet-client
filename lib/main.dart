@@ -3904,36 +3904,44 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         ),
       );
       if (save != true || !mounted || !connected) return;
+      final changedModels = {
+        for (final entry in models.entries)
+          if (entry.value != (defaults['models'][entry.key] ?? ''))
+            entry.key: entry.value,
+      };
+      final policy = nameOnce ? 'name_once' : 'allow_rename';
+      final followUp = preferSteer ? 'steer' : 'queue';
+      final patch = {
+        if (data['agentTitlePolicy'] != null &&
+            policy != data['agentTitlePolicy'])
+          'agentTitlePolicy': policy,
+        if (data['followUpDefault'] != null &&
+            followUp != data['followUpDefault'])
+          'followUpDefault': followUp,
+        if (data['translateInputByDefault'] != null &&
+            translate != data['translateInputByDefault'])
+          'translateInputByDefault': translate,
+        if (data['piSummaryContract'] != null &&
+            requestPiSummary != data['piSummaryContract'])
+          'piSummaryContract': requestPiSummary,
+        if (data['sessionSummaryContract'] != null &&
+            requestSummary != data['sessionSummaryContract'])
+          'sessionSummaryContract': requestSummary,
+        if (data['githubPrAwareness'] != null &&
+            linkPr != data['githubPrAwareness'])
+          'githubPrAwareness': linkPr,
+        if (data['sessionSummaryInChat'] != null &&
+            showSummary != data['sessionSummaryInChat'])
+          'sessionSummaryInChat': showSummary,
+        if (choice != defaults['agent'] || changedModels.isNotEmpty)
+          'peerSpawnDefaults': {
+            if (choice != defaults['agent']) 'agent': choice,
+            if (changedModels.isNotEmpty) 'models': changedModels,
+          },
+      };
+      if (patch.isEmpty) return;
       final result = await client
-          .put(
-            uri,
-            headers: headers,
-            body: jsonEncode({
-              if (data['agentTitlePolicy'] != null)
-                'agentTitlePolicy': nameOnce ? 'name_once' : 'allow_rename',
-              if (data['followUpDefault'] != null)
-                'followUpDefault': preferSteer ? 'steer' : 'queue',
-              if (data['translateInputByDefault'] != null &&
-                  translate != data['translateInputByDefault'])
-                'translateInputByDefault': translate,
-              if (data['piSummaryContract'] != null &&
-                  requestPiSummary != data['piSummaryContract'])
-                'piSummaryContract': requestPiSummary,
-              if (data['sessionSummaryContract'] != null &&
-                  requestSummary != data['sessionSummaryContract'])
-                'sessionSummaryContract': requestSummary,
-              if (data['githubPrAwareness'] != null &&
-                  linkPr != data['githubPrAwareness'])
-                'githubPrAwareness': linkPr,
-              if (data['sessionSummaryInChat'] != null &&
-                  showSummary != data['sessionSummaryInChat'])
-                'sessionSummaryInChat': showSummary,
-              'peerSpawnDefaults': {
-                'agent': choice,
-                'models': {choice: models[choice] ?? ''},
-              },
-            }),
-          )
+          .put(uri, headers: headers, body: jsonEncode(patch))
           .timeout(const Duration(seconds: 8));
       if (result.statusCode != 200) throw const FormatException();
       if (mounted &&
