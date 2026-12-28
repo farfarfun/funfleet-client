@@ -1290,7 +1290,16 @@ void main() {
               expectSync(request.url.queryParameters, scope);
               return reply({
                 'sessions': [
-                  {'id': 'ses_test', 'title': 'Sample'},
+                  {
+                    'id': 'ses_test',
+                    'title': 'Sample',
+                    if (source == 'pi') ...{
+                      'lastUserMessage': 'Latest follow-up',
+                      'messageCount': 4,
+                      'model': 'test-model',
+                      'thinkingLevel': 'high',
+                    },
+                  },
                 ],
               });
             case '/api/history/sync-session':
@@ -1360,6 +1369,10 @@ void main() {
           await tester.tap(find.text('导入 $name 历史'));
           await tester.pumpAndSettle();
           expect(imports, 0);
+          if (source == 'pi') {
+            expect(find.text('Latest follow-up'), findsOneWidget);
+            expect(find.text('4 条消息 · test-model · high'), findsOneWidget);
+          }
           await tester.tap(find.text('导入 · Sample'));
           await tester.pumpAndSettle();
           expect(imports, 1);

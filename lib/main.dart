@@ -1554,10 +1554,36 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             for (final row in rows)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, row['id']),
-                child: Text(
-                  "${row['hapiSessionId'] == null ? '导入' : '同步'} · ${row['title'] == '' ? row['id'] : row['title']}",
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "${row['hapiSessionId'] == null ? '导入' : '同步'} · ${row['title'] == '' ? row['id'] : row['title']}",
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (row['lastUserMessage'] case final String last
+                        when last.isNotEmpty && last != row['title'])
+                      Text(
+                        last,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (row['messageCount'] is int || row['model'] is String)
+                      Text(
+                        [
+                          if (row['messageCount'] is int)
+                            "${row['messageCount']} 条消息",
+                          if (row['model'] is String) row['model'],
+                          if (row['thinkingLevel'] is String)
+                            row['thinkingLevel'],
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                  ],
                 ),
               ),
             SimpleDialogOption(
