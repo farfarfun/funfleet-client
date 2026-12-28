@@ -1301,6 +1301,7 @@ class _ConsoleState extends State<Console> {
     ],
   );
 
+  bool desktopView = false;
   bool terminalControlled = false;
   bool get canSend =>
       speech == null &&
@@ -1309,6 +1310,7 @@ class _ConsoleState extends State<Console> {
       error == null &&
       (scratch ||
           (!terminalControlled &&
+              !desktopView &&
               workspaces.contains(workspaceName) &&
               agents.contains(agent) &&
               (selected == null || !archived)));
@@ -1339,6 +1341,7 @@ class _ConsoleState extends State<Console> {
     model = effort = '';
     parent = null;
     selected = item?['thread'];
+    desktopView = item?['metadata']?['desktopView'] == true;
     terminalControlled = item?['agentState']?['controlledByUser'] == true;
     worktree = item?['worktree'];
     workspaceName = item?['workspace'] ?? 'default';
@@ -2300,6 +2303,7 @@ class _ConsoleState extends State<Console> {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
+      desktopView = data['desktopView'] == true;
       terminalControlled = data['terminalControlled'] == true;
       final pending = data['approvals'] as List? ?? [];
       if (notify && connected) {
@@ -3578,6 +3582,8 @@ class _ConsoleState extends State<Console> {
                     incoming = null;
                   }),
           ),
+        if (desktopView && selected != null)
+          const Text('Codex 桌面只读记录 · 仅同步已完成的文字对话'),
         if (terminalControlled && selected != null)
           OutlinedButton.icon(
             icon: const Icon(Icons.terminal),
