@@ -17,11 +17,23 @@ class QuotaWindows extends StatelessWidget {
             Text("${machine['machineName']} · 配额查询失败")
           else
             for (final account in machine['accounts']) ...[
+              if (account['planLabel'] is String)
+                Text(
+                  "${machine['machineName']} · ${account['agent']} · ${account['planLabel']}",
+                ),
+              if (account['note'] == 'Spend control limit reached')
+                const Text('已达到支出上限'),
               if (account['creditsLabel'] is String)
                 Text(
                   "${machine['machineName']} · ${account['agent']} · ${account['creditsLabel']}",
                 ),
-              if (account['status'] != 'ok')
+              if (account['status'] == 'unauthenticated')
+                Text("${machine['machineName']} · ${account['agent']} · 未登录")
+              else if (account['status'] == 'custom_provider')
+                Text(
+                  "${machine['machineName']} · ${account['agent']} · API 密钥登录，无配额窗口",
+                )
+              else if (account['status'] != 'ok')
                 Text(
                   "${machine['machineName']} · ${account['agent']} · 暂无可用配额信息",
                 )

@@ -185,6 +185,8 @@ void main() {
                   {
                     'agent': 'codex',
                     'status': 'ok',
+                    'planLabel': 'Plus',
+                    'note': 'Spend control limit reached',
                     'creditsLabel': '1,234.5 credits · 2 free resets',
                     'buckets': [
                       {
@@ -839,6 +841,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('查询账户配额'));
       await tester.pumpAndSettle();
+      expect(find.text('beta · codex · Plus'), findsOneWidget);
+      expect(find.text('已达到支出上限'), findsOneWidget);
       expect(find.textContaining('codex · 5h · 剩余 75%'), findsOneWidget);
       expect(
         find.text('beta · codex · 1,234.5 credits · 2 free resets'),
