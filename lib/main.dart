@@ -16,6 +16,7 @@ import 'response.dart';
 import 'chat_keys.dart';
 import 'attachments.dart';
 import 'storage.dart';
+import 'quotas.dart';
 import 'github.dart';
 import 'job_meter.dart';
 import 'question.dart';
@@ -3043,13 +3044,14 @@ class _ConsoleState extends State<Console> {
     Future<Map> load(String path) async {
       final response = await client
           .get(endpoint('fleet').resolve('/api/$path'), headers: headers)
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 403)
         throw const FormatException('仅默认空间所有者可查看');
       if (response.statusCode != 200) throw const FormatException('读取统计失败');
       return jsonDecode(utf8.decode(response.bodyBytes)) as Map;
     }
 
+    Future<Map>? quotas;
     var range = '7d';
     Future<List<Map>> fetch() => Future.wait([
       load('usage/summary?range=$range'),
@@ -3125,7 +3127,35 @@ class _ConsoleState extends State<Console> {
                             const Divider(),
                           ],
                           StorageUsage(result.requireData.last),
-                          const Text('仅统计保留会话中已上报的用量。账户配额暂不可用。'),
+                          const Text('仅统计保留会话中已上报的用量。'),
+                        ],
+                      );
+                    },
+                  ),
+                  FutureBuilder<Map>(
+                    future: quotas,
+                    builder: (context, result) {
+                      final busy =
+                          result.connectionState == ConnectionState.waiting;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextButton(
+                            onPressed: busy || !connected
+                                ? null
+                                : () => update(() {
+                                    quotas = load('usage/quotas?refresh=1');
+                                  }),
+                            child: const Text('查询账户配额'),
+                          ),
+                          if (busy)
+                            const LinearProgressIndicator()
+                          else if (result.hasError)
+                            const Text('无法查询配额，请检查 Hub 版本与权限。')
+                          else if (result.hasData)
+                            QuotaWindows(
+                              result.requireData['machines'] as List,
+                            ),
                         ],
                       );
                     },

@@ -1,0 +1,40 @@
+import 'package:material_ui/material_ui.dart';
+
+class QuotaWindows extends StatelessWidget {
+  const QuotaWindows(this.machines, {super.key});
+  final List machines;
+
+  @override
+  Widget build(BuildContext context) {
+    if (machines.isEmpty) return const Text('暂无在线机器');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final machine in machines)
+          if (machine['supported'] != true)
+            Text("${machine['machineName']} · 未启用配额查询")
+          else if (machine['error'] != null)
+            Text("${machine['machineName']} · 配额查询失败")
+          else
+            for (final account in machine['accounts'])
+              if (account['status'] != 'ok')
+                Text(
+                  "${machine['machineName']} · ${account['agent']} · 暂无可用配额信息",
+                )
+              else
+                for (final bucket in account['buckets']) ...[
+                  Text(
+                    "${machine['machineName']} · ${account['agent']} · ${bucket['label']} · 剩余 ${(bucket['remainingPercent'] as num).toStringAsFixed(0)}%",
+                  ),
+                  LinearProgressIndicator(
+                    value: (bucket['remainingPercent'] as num) / 100,
+                  ),
+                  if (bucket['resetsAt'] is int)
+                    Text(
+                      "重置时间 ${DateTime.fromMillisecondsSinceEpoch(bucket['resetsAt']).toString().split('.').first}",
+                    ),
+                ],
+      ],
+    );
+  }
+}

@@ -126,6 +126,35 @@ void main() {
           200,
         );
       }
+      if (request.url.path == '/api/usage/quotas') {
+        expectSync(request.url.queryParameters['refresh'], '1');
+        return http.Response(
+          jsonEncode({
+            'machines': [
+              {
+                'machineName': 'beta',
+                'supported': true,
+                'accounts': [
+                  {
+                    'agent': 'codex',
+                    'status': 'ok',
+                    'buckets': [
+                      {
+                        'label': '5h',
+                        'usedPercent': 25,
+                        'remainingPercent': 75,
+                        'resetsAt': 1900000000000,
+                      },
+                    ],
+                  },
+                ],
+              },
+              {'machineName': 'older', 'supported': false, 'accounts': []},
+            ],
+          }),
+          200,
+        );
+      }
       if (request.url.path == '/api/usage/summary')
         return http.Response(
           jsonEncode({
@@ -633,6 +662,14 @@ void main() {
       expect(find.text('预写日志 WAL · 128 字节'), findsOneWidget);
       await tester.tap(find.text('刷新统计'));
       await tester.pumpAndSettle();
+      expect(storageReads, 2);
+      expect(find.textContaining('剩余 75%'), findsNothing);
+      await tester.ensureVisible(find.text('查询账户配额'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查询账户配额'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('codex · 5h · 剩余 75%'), findsOneWidget);
+      expect(find.text('older · 未启用配额查询'), findsOneWidget);
       expect(storageReads, 2);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
