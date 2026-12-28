@@ -39,6 +39,24 @@ class _ConsoleState extends State<Console> {
   Completer<void>? events;
   bool live = false;
 
+  void logout() {
+    disconnect();
+    token.clear();
+    prompt.clear();
+    connected = false;
+    reload = false;
+    select();
+    archived = false;
+    offset = 0;
+    filter = 'all';
+    search = '';
+    sessions = [];
+    approvals = [];
+    machines = [];
+    machine = agent = null;
+    error = retryKey = retryBody = null;
+  }
+
   void disconnect() {
     timer?.cancel();
     timer = null;
@@ -349,8 +367,7 @@ class _ConsoleState extends State<Console> {
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (response.statusCode == 401) {
-        disconnect();
-        connected = false;
+        logout();
         error = '访问令牌无效';
         return;
       }
@@ -787,26 +804,7 @@ class _ConsoleState extends State<Console> {
           ),
           IconButton(
             tooltip: '退出',
-            onPressed: refreshing || sending
-                ? null
-                : () {
-                    disconnect();
-                    setState(() {
-                      token.clear();
-                      prompt.clear();
-                      connected = false;
-                      select();
-                      archived = false;
-                      offset = 0;
-                      filter = 'all';
-                      search = '';
-                      sessions = [];
-                      approvals = [];
-                      machines = [];
-                      error = null;
-                      retryBody = null;
-                    });
-                  },
+            onPressed: refreshing || sending ? null : () => setState(logout),
             icon: const Icon(Icons.logout),
           ),
         ],
