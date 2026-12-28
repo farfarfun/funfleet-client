@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -17,16 +19,30 @@ class PairingCode extends StatefulWidget {
 }
 
 class _PairingCodeState extends State<PairingCode> {
+  Timer? expiry;
+  @override
+  void dispose() {
+    expiry?.cancel();
+    super.dispose();
+  }
+
   String? code;
   bool busy = false, failed = false;
   Future<void> reveal() async {
     setState(() {
+      expiry?.cancel();
+      code = null;
       busy = true;
       failed = false;
     });
     try {
       final result = await widget.issue();
-      if (mounted) setState(() => code = result);
+      if (!mounted) return;
+      setState(() => code = result);
+      expiry = Timer(
+        const Duration(minutes: 5),
+        () => setState(() => code = null),
+      );
     } catch (_) {
       if (mounted) setState(() => failed = true);
     } finally {

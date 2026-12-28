@@ -38,3 +38,7 @@
     return null;
   }
 }
+
+bool isPairingCode(String input) => RegExp(
+  r'^ffpair1\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.[a-zA-Z0-9_-]{43}$',
+).hasMatch(input);

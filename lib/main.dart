@@ -93,6 +93,7 @@ class _ConsoleState extends State<Console> {
     owner = false;
     readPrefix = null;
     bearer = null;
+    pairedOrigin = null;
     renewAt = null;
     token.clear();
     prompt.clear();
@@ -1911,9 +1912,15 @@ class _ConsoleState extends State<Console> {
   String? telegram, telegramId;
   bool viaTelegram = false;
   bool cloudflare = false, owner = false;
-  String? bearer;
+  String? bearer, pairedOrigin;
   DateTime? renewAt;
   Future<bool> exchange() async {
+    pairedOrigin = null;
+    final pairing =
+        !viaPasskey &&
+        !viaTelegram &&
+        !cloudflare &&
+        isPairingCode(token.text.trim());
     if (viaPasskey && connected && passkeySession == null) return false;
     if (viaPasskey && !connected) {
       try {
@@ -1946,7 +1953,7 @@ class _ConsoleState extends State<Console> {
                   }
                 : cloudflare
                 ? {'cloudflareAccess': true}
-                : token.text.trim().startsWith('ffpair1.')
+                : pairing
                 ? {'pairingCode': token.text.trim()}
                 : {'accessToken': token.text.trim()},
           );
@@ -1978,9 +1985,16 @@ class _ConsoleState extends State<Console> {
       token.clear();
       telegramId = null;
     }
-    if (token.text.trim().startsWith('ffpair1.')) token.clear();
+    if (pairing) {
+      pairedOrigin = request.url.origin;
+      token.clear();
+    }
     bearer = result;
-    renewAt = DateTime.now().add(const Duration(hours: 3, minutes: 58));
+    renewAt = DateTime.now().add(
+      pairing
+          ? const Duration(hours: 4)
+          : const Duration(hours: 3, minutes: 58),
+    );
     return true;
   }
 
@@ -1996,8 +2010,19 @@ class _ConsoleState extends State<Console> {
     final uri = snapshot;
     setState(() => refreshing = true);
     try {
-      final renew =
-          !connected || renewAt == null || !DateTime.now().isBefore(renewAt!);
+      final paired =
+          pairedOrigin == uri.origin &&
+          token.text.isEmpty &&
+          !viaTelegram &&
+          !viaPasskey &&
+          !cloudflare;
+      final expired = renewAt == null || !DateTime.now().isBefore(renewAt!);
+      if (paired && expired) {
+        logout();
+        error = '配对会话已过期，请重新配对';
+        return;
+      }
+      final renew = !paired && (!connected || expired);
       if (renew && !await exchange()) {
         if (mounted) {
           logout();
@@ -2009,7 +2034,7 @@ class _ConsoleState extends State<Console> {
           client.get(uri, headers: headers).timeout(const Duration(seconds: 8));
       var response = await load();
       if (!mounted) return;
-      if (response.statusCode == 401 && !renew && await exchange()) {
+      if (response.statusCode == 401 && !paired && !renew && await exchange()) {
         response = await load();
       }
       if (!mounted) return;
@@ -2528,7 +2553,7 @@ class _ConsoleState extends State<Console> {
                             throw const FormatException();
                           final code =
                               jsonDecode(response.body)['code'] as String;
-                          if (!code.startsWith('ffpair1.'))
+                          if (!isPairingCode(code))
                             throw const FormatException();
                           return code;
                         }),

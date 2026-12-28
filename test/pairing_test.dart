@@ -27,6 +27,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.textContaining('test+:space'), findsNothing);
+      await tester.pump(const Duration(minutes: 5));
+      expect(find.byType(QrImageView), findsNothing);
       expect(
         pairingLink(companionLink('https://hub.example:444', 'test+:space')),
         (origin: 'https://hub.example:444', code: 'test+:space'),
