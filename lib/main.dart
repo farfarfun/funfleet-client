@@ -174,6 +174,23 @@ class _ConsoleState extends State<Console> {
   }
 
   bool connected = false, refreshing = false, sending = false;
+  String workspaceName = 'default';
+  List get workspaces =>
+      machines.where((m) => m['name'] == machine).firstOrNull?['workspaces'] ??
+      ['default'];
+
+  Map<(String, String), List> get groups {
+    final result = <(String, String), List>{};
+    for (final s in sessions) {
+      final key = (
+        s['machine'] as String,
+        (s['workspace'] ?? 'default') as String,
+      );
+      (result[key] ??= []).add(s);
+    }
+    return result;
+  }
+
   String? error, machine, agent, selected, retryKey, retryBody;
   List approvals = [], machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
@@ -437,7 +454,10 @@ class _ConsoleState extends State<Console> {
       !sending &&
       connected &&
       error == null &&
-      (scratch || (agents.contains(agent) && (selected == null || !archived)));
+      (scratch ||
+          (workspaces.contains(workspaceName) &&
+              agents.contains(agent) &&
+              (selected == null || !archived)));
 
   void submit() {
     if (!canSend) return;
@@ -459,6 +479,7 @@ class _ConsoleState extends State<Console> {
 
     model = effort = '';
     selected = item?['thread'];
+    workspaceName = item?['workspace'] ?? 'default';
     prompt.text = drafts.remove(selected) ?? '';
     files
       ..clear()
@@ -747,6 +768,7 @@ class _ConsoleState extends State<Console> {
     if (prompt.text.trim().isEmpty && files.isEmpty) return;
     final body = {
       'machine': machine,
+      'workspace': workspaceName,
       'agent': agent,
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
       if (files.isNotEmpty) 'files': files,
@@ -1021,45 +1043,57 @@ class _ConsoleState extends State<Console> {
               onPressed: () => navigate(() => offset -= 40),
               child: const Text('上一页'),
             ),
-          for (final s in sessions)
-            ListTile(
-              selected: selected == s['thread'],
-              selectedTileColor: Colors.white12,
-              selectedColor: Colors.white,
-              title: Text(
-                "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
+          for (final group in groups.entries) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+              child: Text(
+                "${group.key.$1} / ${group.key.$2}",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text("${s['machine']} · ${s['agent']} · ${s['state']}"),
-              trailing: PopupMenuButton<String>(
-                enabled: !sending,
-                onSelected: (op) => action(s, op),
-                itemBuilder: (_) => [
-                  if (archived)
-                    const PopupMenuItem(value: 'delete', child: Text('永久删除')),
-                  PopupMenuItem(
-                    value: 'unread',
-                    child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
-                  ),
-                  const PopupMenuItem(value: 'title', child: Text('重命名')),
-                  PopupMenuItem(
-                    value: 'pinned',
-                    child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
-                  ),
-                  PopupMenuItem(
-                    value: 'archived',
-                    child: Text(archived ? '恢复' : '归档'),
-                  ),
-                ],
-              ),
-              onTap: sending
-                  ? null
-                  : () {
-                      navigate(() => select(s));
-                      closeDrawer();
-                    },
             ),
+            for (final s in group.value)
+              ListTile(
+                selected: selected == s['thread'],
+                selectedTileColor: Colors.white12,
+                selectedColor: Colors.white,
+                title: Text(
+                  "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  "${s['machine']} · ${s['agent']} · ${s['state']}",
+                ),
+                trailing: PopupMenuButton<String>(
+                  enabled: !sending,
+                  onSelected: (op) => action(s, op),
+                  itemBuilder: (_) => [
+                    if (archived)
+                      const PopupMenuItem(value: 'delete', child: Text('永久删除')),
+                    PopupMenuItem(
+                      value: 'unread',
+                      child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
+                    ),
+                    const PopupMenuItem(value: 'title', child: Text('重命名')),
+                    PopupMenuItem(
+                      value: 'pinned',
+                      child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
+                    ),
+                    PopupMenuItem(
+                      value: 'archived',
+                      child: Text(archived ? '恢复' : '归档'),
+                    ),
+                  ],
+                ),
+                onTap: sending
+                    ? null
+                    : () {
+                        navigate(() => select(s));
+                        closeDrawer();
+                      },
+              ),
+          ],
           if (sessions.length == 40)
             TextButton(
               onPressed: () => navigate(() => offset += 40),
@@ -1254,6 +1288,31 @@ class _ConsoleState extends State<Console> {
           alignment: WrapAlignment.end,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (workspaces.length > 1)
+              SizedBox(
+                width: 138,
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  hint: const Text('项目目录'),
+                  value: workspaces.contains(workspaceName)
+                      ? workspaceName
+                      : null,
+                  items: [
+                    for (final name in workspaces)
+                      DropdownMenuItem<String>(
+                        value: name,
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: sending || selected != null
+                      ? null
+                      : (name) => setState(() => workspaceName = name!),
+                ),
+              ),
             DropdownButton<String>(
               hint: const Text('Agent'),
               value: agents.contains(agent) ? agent : null,
