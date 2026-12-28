@@ -63,6 +63,22 @@ void main() {
           200,
         );
       }
+      if (request.url.path == '/api/work-graph/open-loops')
+        return http.Response(
+          jsonEncode({
+            'counts': {'total': 1},
+            'openLoops': [
+              {
+                'sessionId': 'root',
+                'summary': 'Review plan',
+                'status': 'needs_decision',
+                'ageDays': 1,
+                'bucket': 'waiting_on_you',
+              },
+            ],
+          }),
+          200,
+        );
       if (request.url.path == '/api/storage/sqlite')
         return http.Response('{"totalBytes":456}', 200);
       if (request.url.path == '/api/usage/summary')
@@ -297,6 +313,11 @@ void main() {
       expect(reads, 1);
       expect(find.textContaining('上下文 14 / 200000'), findsOneWidget);
       expect(find.textContaining('全轮平均 2.0 tokens/s'), findsOneWidget);
+      await tester.tap(find.byTooltip('未收尾任务'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('reply', findRichText: true), findsOneWidget);
       await tester.tap(find.byTooltip('用量与存储'));
       await tester.pumpAndSettle();
       expect(find.text('codex · 14 tokens'), findsOneWidget);

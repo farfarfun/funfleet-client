@@ -1726,6 +1726,132 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  Future<void> openLoops() async {
+    final hub = endpoint('fleet');
+    Future<Map> load(Uri uri) async {
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) throw const FormatException();
+      return jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+    }
+
+    var bucket = '';
+    Future<Map> fetch() => load(
+      hub
+          .resolve('/api/work-graph/open-loops')
+          .replace(
+            queryParameters: {
+              if (bucket.isNotEmpty) 'bucket': bucket,
+              'limit': '100',
+            },
+          ),
+    );
+    var data = fetch();
+    final thread = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('未收尾任务'),
+          content: SizedBox(
+            width: 440,
+            height: 400,
+            child: Column(
+              children: [
+                DropdownButton<String>(
+                  value: bucket,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('全部未收尾任务')),
+                    DropdownMenuItem(
+                      value: 'waiting_on_you',
+                      child: Text('等你决定'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'half_finished',
+                      child: Text('尚未完成'),
+                    ),
+                  ],
+                  onChanged: (v) => update(() {
+                    bucket = v!;
+                    data = fetch();
+                  }),
+                ),
+                Expanded(
+                  child: FutureBuilder<Map>(
+                    future: data,
+                    builder: (context, state) {
+                      if (state.connectionState != ConnectionState.done)
+                        return const Center(child: CircularProgressIndicator());
+                      if (state.hasError)
+                        return const Text('无法读取任务，请检查连接与 Hub 版本。');
+                      final rows = state.data!['openLoops'] as List;
+                      if (rows.isEmpty) return const Text('暂无符合条件的任务摘要');
+                      final total = state.data!['counts']['total'];
+                      return ListView(
+                        children: [
+                          Text('共 $total 项，显示 ${rows.length} 项'),
+                          for (final row in rows)
+                            ListTile(
+                              leading: Icon(
+                                row['bucket'] == 'waiting_on_you'
+                                    ? Icons.help_outline
+                                    : Icons.pending_outlined,
+                              ),
+                              title: Text(row['summary'] ?? row['status']),
+                              subtitle: Text(
+                                [
+                                  if (row['project'] != null) row['project'],
+                                  row['status'],
+                                  '${row["ageDays"]} 天前',
+                                  if (row['action'] != null) row['action'],
+                                ].join(' · '),
+                              ),
+                              onTap: () =>
+                                  Navigator.pop(context, row['sessionId']),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (thread == null || !mounted || !connected || hub != endpoint('fleet'))
+      return;
+    try {
+      final result = await load(
+        hub.replace(queryParameters: {'exact': thread, 'compact': 'true'}),
+      );
+      if (!mounted || !connected || hub != endpoint('fleet') || sending) return;
+      final item = (result['sessions'] as List).singleWhere(
+        (s) => s['thread'] == thread,
+      );
+      navigate(() {
+        archived = item['archived'] == 1;
+        offset = 0;
+        search = '';
+        select(item);
+      });
+      closeDrawer();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('无法打开会话，请检查连接或确认会话仍存在。')));
+    }
+  }
+
   Future<void> showUsage() async {
     Future<Map> load(String path) async {
       final response = await client
@@ -1928,6 +2054,11 @@ class _ConsoleState extends State<Console> {
           ListTile(
             leading: const Icon(Icons.add),
             title: const Text('新会话'),
+            trailing: IconButton(
+              tooltip: '未收尾任务',
+              onPressed: sending ? null : openLoops,
+              icon: const Icon(Icons.pending_actions),
+            ),
             onTap: sending
                 ? null
                 : () {
