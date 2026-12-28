@@ -802,14 +802,20 @@ class _ConsoleState extends State<Console> {
   String? branchKey, branchBody;
   Future<void> branch(Map message) async {
     final source = selected;
-    if (source == null || sending) return;
+    if (source == null || sending || machine == null) return;
     var instruction = '';
     var target = agent == 'claude' ? 'claude' : 'codex';
     var include = true;
     var separate = worktree != null;
-    final treeEnabled = machines.any(
-      (m) => m['name'] == machine && m['worktrees'] == 1,
-    );
+    final destinations = <(String, String), bool>{
+      for (final m in machines)
+        if (m['online'] == 1)
+          for (final dir in m['workspaces'] ?? ['default'])
+            (m['name'] as String, dir as String): m['worktrees'] == 1,
+    };
+    final here = (machine!, workspaceName);
+    var destination = here;
+    destinations.putIfAbsent(here, () => false);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -820,6 +826,30 @@ class _ConsoleState extends State<Console> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text('把此前的对话文本作为参考交给新会话，保留原会话。文件不会回退。含图片或附件的历史暂不支持。'),
+                if (destinations.length > 1)
+                  DropdownButton<(String, String)>(
+                    value: destination,
+                    isExpanded: true,
+                    items: [
+                      for (final pair in destinations.keys)
+                        DropdownMenuItem(
+                          value: pair,
+                          child: Text(
+                            '目标 · ${pair.$1} / ${pair.$2}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) => update(() {
+                      destination = value!;
+                      if (destinations[destination] != true)
+                        separate = false;
+                      else if (worktree != null)
+                        separate = true;
+                    }),
+                  ),
+                if (destination != here)
+                  const Text('将向目标机器发送选定的对话文本，可能包含敏感信息。请确认目标可信。项目文件不会随之复制。'),
                 DropdownButton<String>(
                   value: target,
                   isExpanded: true,
@@ -834,7 +864,7 @@ class _ConsoleState extends State<Console> {
                   value: include,
                   onChanged: (value) => update(() => include = value!),
                 ),
-                if (treeEnabled)
+                if (destinations[destination] == true)
                   CheckboxListTile(
                     title: const Text('从 HEAD 创建独立工作树'),
                     value: separate,
@@ -858,6 +888,12 @@ class _ConsoleState extends State<Console> {
             ),
             FilledButton(
               onPressed: () {
+                if (worktree != null && !separate) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('目标机器需要支持独立工作树')),
+                  );
+                  return;
+                }
                 if (instruction.isNotEmpty) Navigator.pop(context, true);
               },
               child: const Text('创建并发送'),
@@ -868,6 +904,10 @@ class _ConsoleState extends State<Console> {
     );
     if (confirm != true || !mounted || !connected || source != selected) return;
     final body = {
+      if (destination != here) ...{
+        'targetMachine': destination.$1,
+        'targetWorkspace': destination.$2,
+      },
       'messageId': message['id'],
       'boundary': include ? 'after' : 'before',
       'agent': target,
@@ -893,8 +933,8 @@ class _ConsoleState extends State<Console> {
       final id = jsonDecode(response.body)['sessionId'] as String;
       select({
         'thread': id,
-        'machine': machine,
-        'workspace': workspaceName,
+        'machine': destination.$1,
+        'workspace': destination.$2,
         'agent': target,
         'worktree': separate ? 'branch' : null,
       });
