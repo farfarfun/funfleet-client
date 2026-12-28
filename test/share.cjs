@@ -13,6 +13,11 @@ const {chromium} = require('playwright-core');
     await page.goto(origin + '/?pairing#hub=' + encodeURIComponent(origin) + '&token=fixture');
     assert.equal(page.url(), origin + '/');
     assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), 'fixture');
+    const launch = 'auth_date=123&user=%7B%22id%22%3A42%7D&hash=fixture';
+    await page.goto(origin + '/#tgWebAppData=' + encodeURIComponent(launch));
+    assert.equal(page.url(),origin+'/');
+    assert.equal(await page.evaluate(() => window.funfleetTakeTelegram()),launch);
+    assert.equal(await page.evaluate(() => window.funfleetTakeTelegram()),null);
     const notices = await page.evaluate(async () => {
       const calls = [];
       await navigator.serviceWorker.ready;

@@ -17,3 +17,7 @@ Future<bool> enableNotifications() async => (await _enable().toDart).toDart;
 
 @JS('funfleetNotify')
 external void notifyActivity(int requests, int finished);
+
+@JS('funfleetTakeTelegram')
+external JSString? _telegram();
+String? takeTelegram() => _telegram()?.toDart;

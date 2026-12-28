@@ -48,3 +48,15 @@ window.funfleetNotify = async (requests, finished) => {
     if (body) await registration.showNotification('FunFleet', {body, tag:'funfleet-activity'});
   } catch { /* Browser or OS can revoke permission independently. */ }
 };
+
+window.funfleetTakeTelegram = (() => {
+  const fields = new URLSearchParams(location.hash.slice(1));
+  const launches = fields.getAll('tgWebAppData');
+  if (launches.length) history.replaceState(null, '', location.pathname);
+  let data = launches.length === 1 && launches[0].length <= 16384 ? launches[0] : null;
+  return () => {
+    const value = data;
+    data = null;
+    return value;
+  };
+})();

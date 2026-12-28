@@ -56,6 +56,8 @@ class _ConsoleState extends State<Console> {
     notify = false;
     disconnect();
     cloudflare = false;
+    telegram = telegramId = null;
+    viaTelegram = false;
     owner = false;
     readPrefix = null;
     bearer = null;
@@ -165,6 +167,9 @@ class _ConsoleState extends State<Console> {
   void initState() {
     super.initState();
     token.text = takePairingToken() ?? "";
+    if (kIsWeb && preset.isEmpty && Uri.base.scheme == 'https') {
+      telegram = takeTelegram();
+    }
     final shared = sharedText();
     if (shared != null && utf8.encode(shared).length <= 16384)
       incoming = shared;
@@ -1748,27 +1753,58 @@ class _ConsoleState extends State<Console> {
     super.dispose();
   }
 
+  String? telegram, telegramId;
+  bool viaTelegram = false;
   bool cloudflare = false, owner = false;
   String? bearer;
   DateTime? renewAt;
   Future<bool> exchange() async {
-    final request = http.Request('POST', endpoint('fleet').resolve('/api/auth'))
-      ..followRedirects = false
-      ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode(
-        cloudflare
-            ? {'cloudflareAccess': true}
-            : {'accessToken': token.text.trim()},
-      );
+    final binding = viaTelegram && telegramId != null;
+    final request =
+        http.Request(
+            'POST',
+            endpoint('fleet').resolve(binding ? '/api/bind' : '/api/auth'),
+          )
+          ..followRedirects = false
+          ..headers['Content-Type'] = 'application/json'
+          ..body = jsonEncode(
+            viaTelegram
+                ? {
+                    'initData': telegram,
+                    if (binding) 'accessToken': token.text.trim(),
+                  }
+                : cloudflare
+                ? {'cloudflareAccess': true}
+                : {'accessToken': token.text.trim()},
+          );
     final response = await client
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 8));
     if (!mounted) return false;
+    if (viaTelegram && response.statusCode != 200) {
+      if (!binding && response.statusCode == 401 && response.body.isNotEmpty) {
+        final result = jsonDecode(response.body);
+        if (result['error'] == 'not_bound' && result['telegramId'] is int) {
+          telegramId = result['telegramId'].toString();
+          token.clear();
+          throw const TelegramLoginException('请核对 Telegram ID 后手动绑定');
+        }
+      }
+      throw TelegramLoginException(switch (response.statusCode) {
+        503 => 'Hub 尚未启用 Telegram',
+        409 => '该 Telegram 身份已绑定其他空间',
+        _ => binding ? '绑定失败，请检查令牌或重新打开小程序' : 'Telegram 登录失效，请重新打开小程序',
+      });
+    }
     if (response.statusCode == 401 || response.statusCode == 403) return false;
     if (response.statusCode != 200) throw const FormatException();
     final result = jsonDecode(response.body)['token'] as String;
     if (result.isEmpty) throw const FormatException();
+    if (viaTelegram) {
+      token.clear();
+      telegramId = null;
+    }
     bearer = result;
     renewAt = DateTime.now().add(const Duration(hours: 3, minutes: 58));
     return true;
@@ -1851,6 +1887,9 @@ class _ConsoleState extends State<Console> {
       if (agent == null && choices.isNotEmpty) agent = choices.first;
 
       error = null;
+    } on TelegramLoginException catch (e) {
+      if (connected) logout();
+      error = e.message;
     } catch (_) {
       error = '无法连接 Hub，请检查网络与服务状态';
     } finally {
@@ -1967,23 +2006,47 @@ class _ConsoleState extends State<Console> {
                 errorText: error,
               ),
               onChanged: (_) => cloudflare = false,
-              onSubmitted: (_) => refresh(),
+              onSubmitted: (_) {
+                viaTelegram = false;
+                refresh();
+              },
             ),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: refreshing
                   ? null
                   : () {
-                      cloudflare = false;
+                      cloudflare = viaTelegram = false;
                       refresh();
                     },
               child: Text(refreshing ? '连接中…' : '连接 Hub'),
             ),
+            if (telegram != null) ...[
+              if (telegramId != null)
+                Text(
+                  '将允许 Telegram ID $telegramId 访问该空间。仅在 ID 属于你且从可信机器人打开时绑定。',
+                ),
+              TextButton(
+                onPressed: refreshing
+                    ? null
+                    : () {
+                        cloudflare = false;
+                        viaTelegram = true;
+                        refresh();
+                      },
+                child: Text(
+                  telegramId == null
+                      ? '使用 Telegram 登录'
+                      : '确认绑定 Telegram ID $telegramId',
+                ),
+              ),
+            ],
             if (kIsWeb && preset.isEmpty)
               TextButton(
                 onPressed: refreshing
                     ? null
                     : () {
+                        viaTelegram = false;
                         cloudflare = true;
                         token.clear();
                         refresh();
@@ -3229,4 +3292,9 @@ class _ConsoleState extends State<Console> {
         .where((s) => s['active'] == 0 && active.contains(s['thread']))
         .length,
   );
+}
+
+class TelegramLoginException implements Exception {
+  const TelegramLoginException(this.message);
+  final String message;
 }
