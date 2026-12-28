@@ -218,6 +218,7 @@ void main() {
                         'usedPercent': 25,
                         'remainingPercent': 75,
                         'resetsAt': 1900000000000,
+                        'pace': {'status': 'runsOut', 'at': 1899999999000},
                       },
                     ],
                   },
@@ -904,6 +905,7 @@ void main() {
       expect(find.text('beta · claude · 自定义服务，无配额窗口'), findsOneWidget);
       expect(find.text('已达到支出上限'), findsOneWidget);
       expect(find.textContaining('codex · 5h · 剩余 75%'), findsOneWidget);
+      expect(find.textContaining('按当前用量预计于'), findsOneWidget);
       expect(
         find.text('beta · codex · 1,234.5 credits · 2 free resets'),
         findsOneWidget,

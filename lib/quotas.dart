@@ -49,6 +49,16 @@ class QuotaWindows extends StatelessWidget {
                   LinearProgressIndicator(
                     value: (bucket['remainingPercent'] as num) / 100,
                   ),
+                  if (bucket['pace'] case {'status': 'runsOut', 'at': int at})
+                    Text(
+                      "按当前用量预计于 ${DateTime.fromMillisecondsSinceEpoch(at).toString().split('.').first} 用尽",
+                    )
+                  else if (bucket['pace']?['status'] == 'tight')
+                    const Text('按当前用量，重置前预计剩余不超过 10%')
+                  else if (bucket['pace']?['status'] == 'reached')
+                    const Text('本周期配额已用尽')
+                  else if (bucket['pace']?['status'] == 'onTrack')
+                    const Text('按当前用量，预计可用至重置'),
                   if (bucket['resetsAt'] is int)
                     Text(
                       "重置时间 ${DateTime.fromMillisecondsSinceEpoch(bucket['resetsAt']).toString().split('.').first}",
