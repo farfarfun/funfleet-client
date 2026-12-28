@@ -31,7 +31,7 @@ class QuotaWindows extends StatelessWidget {
                 Text("${machine['machineName']} · ${account['agent']} · 未登录")
               else if (account['status'] == 'custom_provider')
                 Text(
-                  "${machine['machineName']} · ${account['agent']} · API 密钥登录，无配额窗口",
+                  "${machine['machineName']} · ${account['agent']} · ${account['agent'] == 'codex' ? 'API 密钥登录' : '自定义服务'}，无配额窗口",
                 )
               else if (account['status'] != 'ok')
                 Text(
