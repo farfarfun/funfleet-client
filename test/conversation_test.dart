@@ -434,6 +434,7 @@ void main() {
                       {
                         'id': 't1',
                         'title': 'fixture tool',
+                        'parentId': 'task1',
                         'durationMs': 153,
                         'exitCode': 0,
                         'command': 'pwd',
@@ -775,6 +776,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('fixture tool'));
       await tester.pumpAndSettle();
+      expect(find.text('上级调用 · task1'), findsOneWidget);
       expect(find.text('耗时 153 毫秒'), findsOneWidget);
       expect(find.text('退出码 0'), findsOneWidget);
       expect(find.text('输出\n/example', findRichText: true), findsOneWidget);

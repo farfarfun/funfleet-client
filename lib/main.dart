@@ -4257,7 +4257,11 @@ class _ConsoleState extends State<Console> {
                             if (!concise)
                               for (final tool in m['tools'] ?? [])
                                 ExpansionTile(
-                                  leading: const Icon(Icons.build_outlined),
+                                  leading: Icon(
+                                    tool['parentId'] == null
+                                        ? Icons.build_outlined
+                                        : Icons.subdirectory_arrow_right,
+                                  ),
                                   title: Text(
                                     tool['title'],
                                     maxLines: 2,
@@ -4272,6 +4276,10 @@ class _ConsoleState extends State<Console> {
                                   }),
                                   children: [
                                     SelectableText("调用 ID · ${tool['id']}"),
+                                    if (tool['parentId'] != null)
+                                      SelectableText(
+                                        "上级调用 · ${tool['parentId']}",
+                                      ),
                                     if (tool['durationMs'] != null)
                                       Text("耗时 ${tool['durationMs']} 毫秒"),
                                     if (tool['exitCode'] != null)
