@@ -1176,6 +1176,7 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({});
     String? displayName, summary;
+    var dismissed = false;
     bool global = false;
     bool manualLock = false;
     bool? translate;
@@ -1185,6 +1186,16 @@ void main() {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/sessions/root/blocked-ack') {
+        expect(request.method, 'PUT');
+        expect(jsonDecode(utf8.decode(request.bodyBytes)), {
+          'reason': '已核实',
+          'observedAt': 123,
+          'observedKey': 'notify:123',
+        });
+        dismissed = true;
+        return http.Response('{"ok":true}', 200);
+      }
       if (request.url.path == '/api/sessions/root/collaboration-mode' &&
           request.method == 'POST') {
         mode = jsonDecode(request.body)['mode'];
@@ -1295,6 +1306,8 @@ void main() {
               else
                 'permissionMode': mode,
               'title': 'Export me',
+              if (!dismissed)
+                'blocker': {'at': 123, 'status': 'blocked', 'note': 'review'},
               'globalPinned': global ? 1 : 0,
               'metadata': {
                 'externalRefs': [
@@ -1347,6 +1360,21 @@ void main() {
       );
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('待确认 · review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('待确认 · review'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        ' 已核实 ',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(dismissed, true);
+      expect(find.text('待确认 · review'), findsNothing);
       await tester.ensureVisible(find.text('owner/repo#8'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('owner/repo#8'));

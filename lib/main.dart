@@ -2750,6 +2750,42 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> acknowledgeBlocker(Map item) async {
+    final scope = readPrefix;
+    final auth = headers;
+    final stamp = item['blocker']['at'];
+    final uri = endpoint('fleet').resolve(
+      '/api/sessions/${Uri.encodeComponent(item['thread'])}/blocked-ack',
+    );
+    bool current() =>
+        mounted &&
+        connected &&
+        scope == readPrefix &&
+        headers['Authorization'] == auth['Authorization'];
+    final reason = await editLabel('填写确认原因（仅隐藏本次提醒，不批准工具调用）', '', 500);
+    if (reason == null || reason.isEmpty || !current()) return;
+    try {
+      final response = await client
+          .put(
+            uri,
+            headers: auth,
+            body: jsonEncode({
+              'reason': reason,
+              'observedAt': stamp,
+              'observedKey': 'notify:$stamp',
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) throw const FormatException();
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('未能确认提醒，请检查连接或查看最新状态。')));
+    }
+    if (current()) await refresh();
+  }
+
   Future<void> renameMachine(Map item) => patchLabel(
     '/api/machines/${Uri.encodeComponent(item['name'])}',
     'displayName',
@@ -4559,6 +4595,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       Text(
                         "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${(s['permissionMode'] ?? s['collaborationMode']) == 'plan' ? ' · 计划模式' : ''}",
                       ),
+                      if (s['blocker'] != null)
+                        TextButton.icon(
+                          icon: const Icon(Icons.warning_amber),
+                          onPressed: sending
+                              ? null
+                              : () => acknowledgeBlocker(s),
+                          label: Text(
+                            "待确认 · ${s['blocker']['note'] ?? s['blocker']['status']}",
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       if (s['metadata']?['summary']?['text'] != null &&
                           s['metadata']['summary']['text'] != s['title'])
                         Text(
