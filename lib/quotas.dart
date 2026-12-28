@@ -33,6 +33,10 @@ class QuotaWindows extends StatelessWidget {
                 Text(
                   "${machine['machineName']} · ${account['agent']} · ${account['agent'] == 'codex' ? 'API 密钥登录' : '自定义服务'}，无配额窗口",
                 )
+              else if (account['status'] == 'error')
+                Text(
+                  "${machine['machineName']} · ${account['agent']} · 配额查询失败，请稍后重试",
+                )
               else if (account['status'] != 'ok')
                 Text(
                   "${machine['machineName']} · ${account['agent']} · 暂无可用配额信息",

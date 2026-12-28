@@ -200,6 +200,7 @@ void main() {
                 'machineName': 'beta',
                 'supported': true,
                 'accounts': [
+                  {'agent': 'agy', 'status': 'error', 'buckets': []},
                   {
                     'agent': 'claude',
                     'status': 'custom_provider',
@@ -899,6 +900,7 @@ void main() {
       await tester.tap(find.text('查询账户配额'));
       await tester.pumpAndSettle();
       expect(find.text('beta · codex · Plus'), findsOneWidget);
+      expect(find.text('beta · agy · 配额查询失败，请稍后重试'), findsOneWidget);
       expect(find.text('beta · claude · 自定义服务，无配额窗口'), findsOneWidget);
       expect(find.text('已达到支出上限'), findsOneWidget);
       expect(find.textContaining('codex · 5h · 剩余 75%'), findsOneWidget);
