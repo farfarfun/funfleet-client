@@ -553,6 +553,15 @@ void main() {
         expect(find.textContaining('本轮计划模式'), findsNothing);
         expect(find.textContaining('推理 xhigh'), findsOneWidget);
       }
+      await tester.enterText(input, '/permission read-only');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Codex 文件沙箱只读'), findsOneWidget);
+      await tester.enterText(input, '/permissions yolo');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('无法提高沙箱权限'), findsOneWidget);
+      expect(find.text('/permissions yolo'), findsOneWidget);
       await tester.enterText(input, '/undo');
       await tester.tap(find.text('发送'));
       await tester.pumpAndSettle();

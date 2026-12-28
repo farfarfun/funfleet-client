@@ -2650,6 +2650,8 @@ class _ConsoleState extends State<Console> {
     '/plan',
     '/default',
     '/execute',
+    '/permissions',
+    '/permission',
   ];
   static const localOnly = [
     '/compat',
@@ -2696,6 +2698,12 @@ class _ConsoleState extends State<Console> {
       } else {
         warning = "推理强度支持 ${effortLevels.skip(1).join('、')} 或 default。";
       }
+    } else if (command == '/permissions' || command == '/permission') {
+      if (arg == 'read-only' || arg == 'default') {
+        peerWrites = false;
+      } else if (arg.isNotEmpty) {
+        warning = 'FunFleet 仅支持 default 和 read-only，无法提高沙箱权限。';
+      }
     } else if (command == '/default' || command == '/execute') {
       if (arg.isEmpty) {
         planMode = false;
@@ -2725,6 +2733,8 @@ class _ConsoleState extends State<Console> {
     if (warning == null) setState(prompt.clear);
     final info = command == '/help'
         ? commands.join(' · ')
+        : command == '/permissions' || command == '/permission'
+        ? "Codex 文件沙箱只读 · 本轮协作写入${peerWrites ? '已开启' : '已关闭'}"
         : "Codex · ${model.isEmpty ? '自动' : model} · 推理 ${effort.isEmpty ? '默认' : effort} · ${fast ? '本轮快速（可能额外计费）' : '标准'}${planMode ? ' · 本轮计划模式' : ''}";
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
