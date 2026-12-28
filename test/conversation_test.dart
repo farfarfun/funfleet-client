@@ -59,6 +59,7 @@ void main() {
       otherKey: <String>['0', '1'],
     });
     String? draftId;
+    final exports = <Uri>[];
     final picker = FileSelectorPlatform.instance;
     addTearDown(() => FileSelectorPlatform.instance = picker);
     FileSelectorPlatform.instance = FixturePicker();
@@ -92,6 +93,7 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path.endsWith('/export')) exports.add(request.url);
       if (request.url.path == '/api/sessions/root/export') {
         return request.url.queryParameters['force'] == 'true'
             ? http.Response('{}', 413)
@@ -858,9 +860,18 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('导出会话和草稿（JSON）'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('20001'), findsOneWidget);
+        expect(exports.map((u) => u.path), ['/api/sessions/root/export']);
+        expect(
+          find.text('导出大型会话？'),
+          findsOneWidget,
+          reason: tester
+              .widgetList<Text>(find.byType(Text))
+              .map((t) => t.data)
+              .join(' '),
+        );
         await tester.tap(find.text('继续导出'));
         await tester.pumpAndSettle();
+        expect(exports.last.queryParameters['force'], 'true');
         expect(find.textContaining('超出 Hub 导出大小限制'), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
