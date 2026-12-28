@@ -1420,18 +1420,19 @@ class _ConsoleState extends State<Console> {
     }
   }
 
-  Future<void> markRead(
+  Future<bool> markRead(
     String id,
     int version,
     int? revision, {
     bool automatic = false,
+    bool batch = false,
     List<String>? replay,
   }) async {
-    if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) return;
+    if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) return false;
     final prefix = readPrefix;
     final key = '$prefix$id';
     final prefs = prefix == null ? null : preferences;
-    if (automatic && !acknowledging.add(key)) return;
+    if (automatic && !acknowledging.add(key)) return false;
     final uri = endpoint('fleet').resolve('/api/sessions/$id/read-state');
     final auth = headers;
     try {
@@ -1441,7 +1442,7 @@ class _ConsoleState extends State<Console> {
           await prefs.setStringList(key, operation);
         } catch (_) {}
       }
-      if (!mounted || !connected || prefix != readPrefix) return;
+      if (!mounted || !connected || prefix != readPrefix) return false;
       final response = await client
           .put(
             uri,
@@ -1462,14 +1463,77 @@ class _ConsoleState extends State<Console> {
         } catch (_) {}
       }
       if (response.statusCode != 200) throw const FormatException();
-      if (replay == null && mounted && connected && prefix == readPrefix)
+      if (!batch &&
+          replay == null &&
+          mounted &&
+          connected &&
+          prefix == readPrefix)
         await refresh();
+      return true;
     } catch (_) {
-      if (!automatic && mounted)
+      if (!batch && !automatic && mounted && prefix == readPrefix)
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('已读状态更新失败，请刷新后重试')));
+      return false;
     } finally {
       if (automatic) acknowledging.remove(key);
+    }
+  }
+
+  Future<void> markPageRead() async {
+    final scope = readPrefix;
+    final observed = [
+      for (final s in sessions)
+        if (s['unread'] == 1 && s['readState'] != null)
+          (
+            s['thread'] as String,
+            s['readState']['version'] as int,
+            s['contentRevision'] as int,
+          ),
+    ];
+    if (sending || observed.isEmpty || scope == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('将本页 ${observed.length} 个会话标为已读？'),
+        content: const Text('只标记打开此对话框时的未读内容，之后的新消息仍保留未读。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('标为已读'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        !connected ||
+        sending ||
+        readPrefix != scope)
+      return;
+    setState(() => sending = true);
+    try {
+      final results = await Future.wait([
+        for (final (id, version, revision) in observed)
+          markRead(id, version, revision, batch: true),
+      ]);
+      if (!mounted || !connected || readPrefix != scope) return;
+      await refresh();
+      if (mounted && readPrefix == scope && results.contains(false)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${results.where((ok) => !ok).length} 个会话更新失败，请刷新后重试',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && readPrefix == scope) setState(() => sending = false);
     }
   }
 
@@ -1736,11 +1800,12 @@ class _ConsoleState extends State<Console> {
       });
     }
     if (op == 'unread' && item['readState'] != null) {
-      return markRead(
+      await markRead(
         item['thread'],
         item['readState']['version'],
         item['unread'] == 1 ? item['contentRevision'] : null,
       );
+      return;
     }
     if (op != 'title') {
       return update(item['thread'], {op: item[op] != 1});
@@ -2887,6 +2952,15 @@ class _ConsoleState extends State<Console> {
                   }),
                 ),
               ),
+              if (readPrefix != null &&
+                  sessions.any(
+                    (s) => s['unread'] == 1 && s['readState'] != null,
+                  ))
+                IconButton(
+                  tooltip: '本页全部标为已读',
+                  icon: const Icon(Icons.done_all),
+                  onPressed: sending ? null : markPageRead,
+                ),
               PopupMenuButton<String>(
                 tooltip: '置顶进行中的会话',
                 icon: const Icon(Icons.vertical_align_top),

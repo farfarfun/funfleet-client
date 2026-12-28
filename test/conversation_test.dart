@@ -48,6 +48,7 @@ void main() {
     var storageReads = 0;
     var snapshots = 0;
     var reads = 0;
+    var pageRead = false;
     var cancels = 0;
     var steered = false;
     var activeFilter = false;
@@ -171,6 +172,15 @@ void main() {
       }
       if (request.method == 'PUT' &&
           request.url.path == '/api/sessions/root/read-state') {
+        if (!pageRead) {
+          expectSync(jsonDecode(request.body), {
+            'type': 'read',
+            'expectedVersion': 0,
+            'readRevision': 1,
+          });
+          pageRead = true;
+          return http.Response('{}', 200);
+        }
         expectSync(jsonDecode(request.body), {
           'type': 'read',
           'expectedVersion': 0,
@@ -246,6 +256,11 @@ void main() {
               'thread': 'root',
               'workspace': 'docs',
               'title': 'Example',
+              if (activeFilter && !pageRead) ...{
+                'unread': 1,
+                'contentRevision': 1,
+                'readState': {'version': 0},
+              },
               'attachedJob': {
                 'label': 'import',
                 'stale': 1,
@@ -500,6 +515,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(saved.getString('pinInProgress'), 'off');
       expect(find.text('进行中 · '), findsNothing);
+      await tester.tap(find.byTooltip('本页全部标为已读'));
+      await tester.pumpAndSettle();
+      expect(pageRead, false);
+      await tester.tap(find.text('标为已读'));
+      await tester.pumpAndSettle();
+      expect(pageRead, true);
       expect(reads, 0);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.tap(find.text('Example'));
