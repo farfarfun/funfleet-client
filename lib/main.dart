@@ -2475,6 +2475,7 @@ class _ConsoleState extends State<Console> {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       final defaults = data['peerSpawnDefaults'];
       final editable = data['canEdit'] == true;
+      var preferSteer = data['followUpDefault'] == 'steer';
       var nameOnce = data['agentTitlePolicy'] == 'name_once';
       var choice = defaults['agent'] as String;
       final models = Map<String, String>.from(defaults['models']);
@@ -2525,7 +2526,17 @@ class _ConsoleState extends State<Console> {
                           ? (value) => update(() => nameOnce = value)
                           : null,
                     ),
-                  const Text('后续消息默认排队，工具权限沿用 Runner 限制。'),
+                  if (data['followUpDefault'] != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('优先转向运行中的会话'),
+                      subtitle: const Text('仅用于选择默认投递方式的后续消息。无法转向时排队。'),
+                      value: preferSteer,
+                      onChanged: editable
+                          ? (v) => update(() => preferSteer = v)
+                          : null,
+                    ),
+                  const Text('工具权限沿用 Runner 限制。'),
                   if (uri.scheme == 'https' &&
                       !viaTelegram &&
                       !viaPasskey &&
@@ -2610,6 +2621,8 @@ class _ConsoleState extends State<Console> {
             body: jsonEncode({
               if (data['agentTitlePolicy'] != null)
                 'agentTitlePolicy': nameOnce ? 'name_once' : 'allow_rename',
+              if (data['followUpDefault'] != null)
+                'followUpDefault': preferSteer ? 'steer' : 'queue',
               'peerSpawnDefaults': {
                 'agent': choice,
                 'models': {choice: models[choice] ?? ''},
