@@ -1861,7 +1861,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         : localTargets.firstOrNull;
     var include = true;
     var copyScratch = false;
-    var sendAttachments = false;
+    bool? sendAttachments;
     var separate = worktree != null;
     final destinations = <(String, String), bool>{
       for (final m in machines)
@@ -1960,7 +1960,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                             if (!agents.contains(target))
                               target = agents.firstOrNull;
                             copyScratch = false;
-                            sendAttachments = false;
+                            sendAttachments = null;
                             if (destinations[destination] != true)
                               separate = false;
                             else if (worktree != null)
@@ -1981,9 +1981,20 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         ),
                       if (destination != here)
                         CheckboxListTile(
-                          value: sendAttachments,
-                          onChanged: (value) =>
-                              update(() => sendAttachments = value == true),
+                          value: sendAttachments == false,
+                          onChanged: (value) => update(
+                            () =>
+                                sendAttachments = value == true ? false : null,
+                          ),
+                          title: const Text('跳过历史消息附件'),
+                          subtitle: const Text('不附加文件或文件名。对话文字仍可能包含附件内容。'),
+                        ),
+                      if (destination != here)
+                        CheckboxListTile(
+                          value: sendAttachments == true,
+                          onChanged: (value) => update(
+                            () => sendAttachments = value == true ? true : null,
+                          ),
                           title: const Text('向目标 Agent 发送历史消息附件'),
                           subtitle: const Text(
                             '将选定范围内的附件交给目标机器和模型，最多 8 个，共 1 MiB。请先核对敏感内容。',
@@ -2001,7 +2012,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         ],
                         onChanged: (value) => update(() {
                           target = value!;
-                          sendAttachments = false;
+                          sendAttachments = null;
                         }),
                       ),
                       CheckboxListTile(
@@ -2009,7 +2020,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         value: include,
                         onChanged: (value) => update(() {
                           include = value!;
-                          sendAttachments = false;
+                          sendAttachments = null;
                         }),
                       ),
                       if (destinations[destination] == true)
@@ -2053,7 +2064,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         'targetMachine': destination.$1,
         'targetWorkspace': destination.$2,
         if (copyScratch) 'copyScratch': true,
-        if (sendAttachments) 'sendAttachments': true,
+        if (sendAttachments == true) 'sendAttachments': true,
+        if (sendAttachments == false) 'omitAttachments': true,
       },
       'messageId': message['id'],
       'boundary': include ? 'after' : 'before',
@@ -2105,7 +2117,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           'Source machine offline' => '源机器离线，请在机器上线后重试。',
           'Source checkout requires a separate worktree' => '请选择独立工作树。',
           'Source has pending or running tasks' => '原会话还有任务，请等任务结束再创建分支。',
-          'Reference contains attachments' ||
+          'Reference contains attachments' =>
+            '所选历史含附件。跨工作区交接时可选择跳过附件，或选择更早的消息。',
           'Reference contains an inline image' => '所选历史包含附件或图片，请选择更早的消息。',
           'Branch reference exceeds 256 KiB' => '参考内容超过 256 KiB，请选择更早的消息。',
           'Target machine, workspace or agent unavailable' =>

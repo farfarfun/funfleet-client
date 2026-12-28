@@ -1193,6 +1193,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('pi').last);
       await tester.pumpAndSettle();
+      final omitFiles = find.widgetWithText(CheckboxListTile, '跳过历史消息附件');
+      await tester.ensureVisible(omitFiles);
+      await tester.pumpAndSettle();
+      await tester.tap(omitFiles);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(omitFiles).value, true);
       await tester.ensureVisible(find.text('向目标 Agent 发送历史消息附件'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('向目标 Agent 发送历史消息附件'));
@@ -1210,6 +1216,7 @@ void main() {
       expect(sent.last['boundary'], 'after');
       expect(sent.last['copyScratch'], true);
       expect(sent.last['sendAttachments'], true);
+      expect(sent.last.containsKey('omitAttachments'), false);
       expect(sent.last['targetMachine'], 'alpha');
       expect(sent.last['agent'], 'pi');
       expect(sent.last['targetWorkspace'], 'default');
