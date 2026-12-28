@@ -23,7 +23,7 @@ void main() {
             'expectedRevision': 3,
           });
           return http.Response(
-            '{"status":{"revision":4,"configured":true,"hint":"***1234","check":{"login":"alice","result":"valid","visibleRepos":["alice/project"]}}}',
+            '{"status":{"revision":4,"configured":true,"hint":"***1234","check":{"login":"alice","result":"valid","expiresAt":"2030-01-01T00:00:00Z","visibleRepos":["alice/project"]}}}',
             409,
           );
         }
@@ -47,6 +47,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'candidate');
       await tester.tap(find.text('验证并保存'));
       await tester.pumpAndSettle();
+      expect(find.text('到期时间 2030-01-01T00:00:00Z'), findsOneWidget);
       expect(find.text('alice/project'), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,

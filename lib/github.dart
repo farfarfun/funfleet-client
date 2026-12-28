@@ -112,6 +112,16 @@ class _GithubCredentialState extends State<GithubCredential> {
             if (saved) ...[
               Text("${check?['login'] ?? '未确认身份'} · ${status?['hint']}"),
               Text("检查结果 ${check?['result']} · ${check?['checkedAt']}"),
+              if (check?['expiresAt'] != null)
+                Text("到期时间 ${check['expiresAt']}"),
+              if (check?['result'] == 'expired')
+                Text(
+                  check?['expiredReason'] == 'confirmed'
+                      ? 'GitHub 已确认令牌过期'
+                      : '令牌被拒绝，按已记录日期推测已过期',
+                ),
+              if (check?['result'] == 'invalid')
+                const Text('GitHub 拒绝了令牌，请检查是否已撤销'),
               if (status?['broadScopeWarning'] == true)
                 const Text('令牌权限过宽，建议改用仅可读指定仓库的令牌。'),
               if (check?['visibleReposError'] != null) const Text('无法读取仓库列表'),
