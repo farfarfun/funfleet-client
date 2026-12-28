@@ -928,11 +928,17 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
+    String? displayName;
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/machines/alpha' &&
+          request.method == 'PATCH') {
+        displayName = jsonDecode(request.body)['displayName'];
+        return http.Response('{"ok":true}', 200);
+      }
       if (request.url.path.endsWith('/export')) exports.add(request.url);
       if (request.url.path == '/api/sessions/root/export') {
         return request.url.queryParameters['force'] == 'true'
@@ -946,6 +952,7 @@ void main() {
           'machines': [
             {
               'name': 'alpha',
+              'displayName': displayName,
               'online': 1,
               'agents': ['codex'],
             },
@@ -978,6 +985,15 @@ void main() {
       );
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('机器操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('修改机器显示名'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '  Builder  ');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(displayName, 'Builder');
+      expect(find.text('Builder · alpha'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));

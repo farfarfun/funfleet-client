@@ -2280,15 +2280,20 @@ class _ConsoleState extends State<Console> {
     if (op != 'title') {
       return update(item['thread'], {op: item[op] != 1});
     }
-    var title = item['title'] as String;
-    final result = await showDialog<String>(
+    final result = await editLabel('重命名会话', item['title'], 120);
+    if (mounted && result != null && result.isNotEmpty)
+      await update(item['thread'], {'title': result});
+  }
+
+  Future<String?> editLabel(String heading, String title, int limit) {
+    return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('重命名会话'),
+        title: Text(heading),
         content: TextFormField(
           initialValue: title,
           autofocus: true,
-          maxLength: 120,
+          maxLength: limit,
           onChanged: (value) => title = value,
         ),
         actions: [
@@ -2303,8 +2308,35 @@ class _ConsoleState extends State<Console> {
         ],
       ),
     );
-    if (mounted && result != null && result.isNotEmpty)
-      await update(item['thread'], {'title': result});
+  }
+
+  Future<void> renameMachine(Map item) async {
+    final auth = headers;
+    final scope = readPrefix;
+    final uri = endpoint('fleet')
+        .resolve('/api/machines/${Uri.encodeComponent(item['name'])}');
+    bool current() =>
+        mounted &&
+        connected &&
+        scope == readPrefix &&
+        headers['Authorization'] == auth['Authorization'];
+    final label = await editLabel(
+      '机器显示名（留空恢复原名）',
+      item['displayName'] ?? '',
+      64,
+    );
+    if (label == null || !current()) return;
+    try {
+      final response = await client
+          .patch(uri, headers: auth, body: jsonEncode({'displayName': label}))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) throw const FormatException();
+      if (current()) await refresh();
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('机器显示名保存失败。')));
+    }
   }
 
   Future<void> schedule() async {
@@ -3569,19 +3601,36 @@ class _ConsoleState extends State<Console> {
                 Icons.computer,
                 color: m['online'] == 1 ? Colors.tealAccent : Colors.grey,
               ),
-              title: Text(m['name']),
-              trailing: m['project'] == 1 && m['online'] == 1
+              title: Text(
+                m['displayName'] == null
+                    ? m['name']
+                    : "${m['displayName']} · ${m['name']}",
+              ),
+              trailing: m['online'] == 1
                   ? PopupMenuButton<String>(
                       enabled: !sending,
-                      tooltip: '查看 Git 项目',
-                      icon: const Icon(Icons.folder_open),
-                      onSelected: (action) => project(m['name'], action),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'status', child: Text('Git 状态')),
-                        PopupMenuItem(value: 'diff', child: Text('与 HEAD 的差异')),
-                        PopupMenuItem(value: 'files', child: Text('文件列表')),
-                        PopupMenuItem(value: 'show', child: Text('查看文件')),
-                        PopupMenuItem(value: 'search', child: Text('搜索内容')),
+                      tooltip: m['project'] == 1 ? '查看 Git 项目' : '机器操作',
+                      icon: Icon(
+                        m['project'] == 1 ? Icons.folder_open : Icons.more_vert,
+                      ),
+                      onSelected: (action) => action == 'rename'
+                          ? renameMachine(m)
+                          : project(m['name'], action),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'rename',
+                          child: Text('修改机器显示名'),
+                        ),
+                        if (m['project'] == 1) ...const [
+                          PopupMenuItem(value: 'status', child: Text('Git 状态')),
+                          PopupMenuItem(
+                            value: 'diff',
+                            child: Text('与 HEAD 的差异'),
+                          ),
+                          PopupMenuItem(value: 'files', child: Text('文件列表')),
+                          PopupMenuItem(value: 'show', child: Text('查看文件')),
+                          PopupMenuItem(value: 'search', child: Text('搜索内容')),
+                        ],
                       ],
                     )
                   : null,
