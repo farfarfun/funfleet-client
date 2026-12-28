@@ -1,8 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride, TargetPlatform;
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,7 +58,6 @@ void main() {
       otherKey: <String>['0', '1'],
     });
     String? draftId;
-    final exports = <Uri>[];
     final picker = FileSelectorPlatform.instance;
     addTearDown(() => FileSelectorPlatform.instance = picker);
     FileSelectorPlatform.instance = FixturePicker();
@@ -93,12 +91,6 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
-      if (request.url.path.endsWith('/export')) exports.add(request.url);
-      if (request.url.path == '/api/sessions/root/export') {
-        return request.url.queryParameters['force'] == 'true'
-            ? http.Response('{}', 413)
-            : http.Response('{"type":"warning","count":20001}', 200);
-      }
       if (request.url.path.startsWith('/api/sessions/draft-')) {
         final id = request.url.pathSegments[2].substring(6);
         draftId ??= id;
@@ -849,35 +841,6 @@ void main() {
       expect(sent.last['allowPeerWrites'], true);
       expect(sent.last.containsKey('fast'), isFalse);
       expect(sent.last.containsKey('model'), isFalse);
-      final platform = debugDefaultTargetPlatformOverride;
-      try {
-        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-        await tester.ensureVisible(find.byTooltip('会话操作'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('会话操作'));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('导出会话和草稿（JSON）'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('导出会话和草稿（JSON）'));
-        await tester.pumpAndSettle();
-        expect(exports.map((u) => u.path), ['/api/sessions/root/export']);
-        expect(
-          find.text('导出大型会话？'),
-          findsOneWidget,
-          reason: tester
-              .widgetList<Text>(find.byType(Text))
-              .map((t) => t.data)
-              .join(' '),
-        );
-        await tester.tap(find.text('继续导出'));
-        await tester.pumpAndSettle();
-        expect(exports.last.queryParameters['force'], 'true');
-        expect(find.textContaining('超出 Hub 导出大小限制'), findsOneWidget);
-        await tester.pump(const Duration(seconds: 5));
-        await tester.pumpAndSettle();
-      } finally {
-        debugDefaultTargetPlatformOverride = platform;
-      }
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
@@ -962,6 +925,86 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
   });
+  testWidgets('desktop confirms oversized session export before forcing it', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final exports = <Uri>[];
+    final mock = MockClient((request) async {
+      if (request.url.path == '/api/auth')
+        return http.Response('{"token":"signed"}', 200);
+      if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path.endsWith('/export')) exports.add(request.url);
+      if (request.url.path == '/api/sessions/root/export') {
+        return request.url.queryParameters['force'] == 'true'
+            ? http.Response('{}', 413)
+            : http.Response('{"type":"warning","count":20001}', 200);
+      }
+
+      return http.Response(
+        jsonEncode({
+          'readScope': 'space',
+          'machines': [
+            {
+              'name': 'alpha',
+              'online': 1,
+              'agents': ['codex'],
+            },
+          ],
+          'sessions': [
+            {
+              'thread': 'root',
+              'machine': 'alpha',
+              'agent': 'codex',
+              'title': 'Export me',
+              'state': 'done',
+              'resumable': 1,
+            },
+          ],
+          'messages': [],
+          'approvals': [],
+        }),
+        200,
+      );
+    });
+    await http.runWithClient(() async {
+      await tester.pumpWidget(const Fleet());
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Hub 地址'),
+        'https://fixture.example',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Hub 访问令牌'),
+        'token',
+      );
+      await tester.tap(find.text('连接 Hub'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('导出会话和草稿（JSON）'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('导出会话和草稿（JSON）'));
+      await tester.pumpAndSettle();
+      expect(exports.map((u) => u.path), ['/api/sessions/root/export']);
+      expect(
+        find.text('导出大型会话？'),
+        findsOneWidget,
+        reason: tester
+            .widgetList<Text>(find.byType(Text))
+            .map((t) => t.data)
+            .join(' '),
+      );
+      await tester.tap(find.text('继续导出'));
+      await tester.pumpAndSettle();
+      expect(exports.last.queryParameters['force'], 'true');
+      expect(find.textContaining('超出 Hub 导出大小限制'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+    }, () => mock);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   for (final (source, name) in [
     ('codex', 'Codex'),
     ('opencode', 'OpenCode'),
