@@ -777,6 +777,7 @@ void main() {
       await tester.tap(find.text('fixture tool'));
       await tester.pumpAndSettle();
       expect(find.text('上级调用 · task1'), findsOneWidget);
+      expect(find.text('调用链 · task1'), findsOneWidget);
       expect(find.text('耗时 153 毫秒'), findsOneWidget);
       expect(find.text('退出码 0'), findsOneWidget);
       expect(find.text('输出\n/example', findRichText: true), findsOneWidget);

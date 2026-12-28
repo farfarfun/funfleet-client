@@ -3005,6 +3005,18 @@ class _ConsoleState extends State<Console> {
     ),
   );
 
+  String toolParents(List tools, Map tool) {
+    final seen = {tool['id']};
+    final names = <String>[];
+    var parent = tool['parentId'];
+    while (parent != null && seen.add(parent)) {
+      final row = tools.where((item) => item['id'] == parent).firstOrNull;
+      names.add(row?['title'] ?? parent);
+      parent = row?['parentId'];
+    }
+    return names.reversed.join(' › ');
+  }
+
   Future<void> sessionGit(String id) async {
     final scope = readPrefix;
     bool current() => mounted && connected && scope == readPrefix;
@@ -4276,10 +4288,14 @@ class _ConsoleState extends State<Console> {
                                   }),
                                   children: [
                                     SelectableText("调用 ID · ${tool['id']}"),
-                                    if (tool['parentId'] != null)
+                                    if (tool['parentId'] != null) ...[
                                       SelectableText(
                                         "上级调用 · ${tool['parentId']}",
                                       ),
+                                      Text(
+                                        "调用链 · ${toolParents(m['tools'], tool)}",
+                                      ),
+                                    ],
                                     if (tool['durationMs'] != null)
                                       Text("耗时 ${tool['durationMs']} 毫秒"),
                                     if (tool['exitCode'] != null)
