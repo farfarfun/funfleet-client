@@ -1724,14 +1724,16 @@ class _ConsoleState extends State<Console> {
         });
       return;
     }
+    final details = request['details'] as String;
+    final warning = details.contains('"targetUnspecified":true')
+        ? 'Agent 没有提供待读取的文件路径。无法确认目标时请拒绝。\n\n'
+        : '';
     final allow = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text("${request['machine']} · ${request['agent']} 请求执行工具"),
         content: SingleChildScrollView(
-          child: SelectableText(
-            "会话 ${request['thread']}\n\n${request['details']}",
-          ),
+          child: SelectableText("会话 ${request['thread']}\n\n$warning$details"),
         ),
         actions: [
           TextButton(
