@@ -30,6 +30,27 @@ void main() {
           headers: {'content-type': 'text/event-stream'},
         );
       }
+      if (request.url.path == '/api/storage/sqlite')
+        return http.Response('{"totalBytes":456}', 200);
+      if (request.url.path == '/api/usage/summary')
+        return http.Response(
+          jsonEncode({
+            'totals': {
+              'inputTokens': 10,
+              'outputTokens': 4,
+              'sessions': 1,
+              'totalTokens': 14,
+              'cacheReadTokens': 0,
+              'cacheCreationTokens': 0,
+            },
+            'byAgent': [
+              {'key': 'codex', 'totalTokens': 14},
+            ],
+            'byModel': [],
+            'daily': [],
+          }),
+          200,
+        );
       if (request.url.path.endsWith('/fleet')) {
         snapshots++;
         activeFilter = request.url.queryParameters['active'] == 'true';
@@ -61,7 +82,13 @@ void main() {
           ],
           'messages': request.url.queryParameters['thread'] == 'root'
               ? [
-                  {'prompt': 'first', 'output': 'reply', 'state': 'done'},
+                  {
+                    'prompt': 'first',
+                    'usage': {'inputTokens': 10, 'outputTokens': 4},
+                    'elapsedSeconds': 2,
+                    'output': 'reply',
+                    'state': 'done',
+                  },
                 ]
               : [],
         }),
@@ -101,6 +128,13 @@ void main() {
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      expect(find.textContaining('全轮平均 2.0 tokens/s'), findsOneWidget);
+      await tester.tap(find.byTooltip('用量与存储'));
+      await tester.pumpAndSettle();
+      expect(find.text('codex · 14 tokens'), findsOneWidget);
+      expect(find.text('SQLite 共 456 字节'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('精简视图'));
       await tester.pumpAndSettle();
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);

@@ -936,6 +936,122 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  Future<void> showUsage() async {
+    Future<Map> load(String path) async {
+      final response = await client
+          .get(endpoint('fleet').resolve('/api/$path'), headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 403)
+        throw const FormatException('仅默认空间所有者可查看');
+      if (response.statusCode != 200) throw const FormatException('读取统计失败');
+      return jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+    }
+
+    var range = '7d';
+    Future<List<Map>> fetch() => Future.wait([
+      load('usage/summary?range=$range'),
+      load('storage/sqlite'),
+    ]);
+    var data = fetch();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('用量与存储'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButton<String>(
+                    value: range,
+                    items: const [
+                      DropdownMenuItem(value: '7d', child: Text('最近 7 天')),
+                      DropdownMenuItem(value: '30d', child: Text('最近 30 天')),
+                      DropdownMenuItem(value: 'all', child: Text('全部时间')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null && connected)
+                        update(() {
+                          range = value;
+                          data = fetch();
+                        });
+                    },
+                  ),
+                  FutureBuilder<List<Map>>(
+                    future: data,
+                    builder: (context, result) {
+                      if (result.connectionState != ConnectionState.done)
+                        return const LinearProgressIndicator();
+                      if (result.hasError)
+                        return Text(
+                          result.error.toString().contains('仅默认空间')
+                              ? '仅默认空间所有者可查看'
+                              : '读取统计失败',
+                        );
+                      final summary = result.requireData.first;
+                      final totals = summary['totals'];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "共 ${totals['totalTokens']} tokens · ${totals['sessions']} 个会话",
+                          ),
+                          Text(
+                            "输入 ${totals['inputTokens']} · 输出 ${totals['outputTokens']}",
+                          ),
+                          Text(
+                            "缓存读取 ${totals['cacheReadTokens']} · 写入 ${totals['cacheCreationTokens']}",
+                          ),
+                          const Divider(),
+                          for (final section in {
+                            'byAgent': '按 Agent',
+                            'byModel': '按请求模型',
+                            'daily': '按日期（UTC）',
+                          }.entries) ...[
+                            Text(
+                              section.value,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            for (final row in summary[section.key])
+                              Text(
+                                "${row['key']} · ${row['totalTokens']} tokens",
+                              ),
+                            const Divider(),
+                          ],
+                          Text(
+                            "SQLite 共 ${result.requireData.last['totalBytes']} 字节",
+                          ),
+                          const Text('仅统计保留会话中已上报的用量。账户配额暂不可用。'),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String turnUsage(Map usage, int? seconds) {
+    final output = usage['outputTokens'] as int;
+    final rate = seconds != null && seconds > 0
+        ? ' · 全轮平均 ${(output / seconds).toStringAsFixed(1)} tokens/s'
+        : '';
+    return "输入 ${usage['inputTokens']} · 输出 $output$rate";
+  }
+
   Widget sidebar() => Material(
     color: const Color(0xff12213a),
     child: Theme(
@@ -943,9 +1059,14 @@ class _ConsoleState extends State<Console> {
       child: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          const ListTile(
-            leading: Icon(Icons.hub_rounded),
-            title: Text(
+          ListTile(
+            trailing: IconButton(
+              tooltip: '用量与存储',
+              icon: const Icon(Icons.bar_chart),
+              onPressed: showUsage,
+            ),
+            leading: const Icon(Icons.hub_rounded),
+            title: const Text(
               'FunFleet',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 21),
             ),
@@ -1213,6 +1334,11 @@ class _ConsoleState extends State<Console> {
                                     m['state'] != 'queued')) ...[
                               const Divider(),
                               Answer(m['output'] == '' ? '暂无输出' : m['output']),
+                              if (m['usage'] != null)
+                                Text(
+                                  turnUsage(m['usage'], m['elapsedSeconds']),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
                             ],
                           ],
                         ),
