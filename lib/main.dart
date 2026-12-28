@@ -2336,7 +2336,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     if (op == 'screen') {
       final scope = readPrefix;
       final uri = endpoint("sessions/${item['thread']}/screen");
-      Stream<(String, String?)> frames() async* {
+      Stream<(TextSpan, String?)> frames() async* {
         while (mounted && connected && scope == readPrefix) {
           try {
             final response = await client
@@ -2345,7 +2345,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             if (!mounted || !connected || scope != readPrefix) return;
             if (response.statusCode == 404) {
               yield (
-                '终端未共享或已停止。请在执行机使用 funfleet terminal 和 --share-tmux 主动共享。',
+                const TextSpan(
+                  text: '终端未共享或已停止。请在执行机使用 funfleet terminal 和 --share-tmux 主动共享。',
+                ),
                 null,
               );
               return;
@@ -2356,9 +2358,33 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               {'cols': int cols, 'rows': int rows} => '$cols × $rows',
               _ => null,
             };
-            yield (frame['text'] as String, size);
+            final text = frame['text'] as String;
+            final runs = frame['runs'];
+            Color? rgb(int? value) =>
+                value == null ? null : Color(0xff000000 | value);
+            final span = runs is List && runs.length <= 1024
+                ? TextSpan(
+                    children: [
+                      for (final run in runs)
+                        TextSpan(
+                          text: run['text'] as String,
+                          style: TextStyle(
+                            color: rgb(run['fg']),
+                            backgroundColor: rgb(run['bg']),
+                            fontWeight: run['bold'] == true
+                                ? FontWeight.bold
+                                : null,
+                          ),
+                        ),
+                    ],
+                  )
+                : TextSpan(text: text);
+            yield (
+              span.toPlainText() == text ? span : TextSpan(text: text),
+              size,
+            );
           } catch (_) {
-            yield ('终端连接已断开', null);
+            yield (const TextSpan(text: '终端连接已断开'), null);
             return;
           }
           await Future<void>.delayed(const Duration(seconds: 1));
@@ -2373,7 +2399,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           content: SizedBox(
             width: 800,
             height: 480,
-            child: StreamBuilder<(String, String?)>(
+            child: StreamBuilder<(TextSpan, String?)>(
               stream: stream,
               builder: (context, snapshot) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2383,8 +2409,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     child: SingleChildScrollView(
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
-                        child: SelectableText(
-                          snapshot.data?.$1 ?? '正在连接…',
+                        child: SelectableText.rich(
+                          snapshot.data?.$1 ?? const TextSpan(text: '正在连接…'),
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 13,

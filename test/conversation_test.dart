@@ -122,7 +122,7 @@ void main() {
       }
       if (request.url.path == '/api/v1/sessions/root/screen') {
         return http.Response(
-          '{"text":"pane fixture","cols":92,"rows":12,"readOnly":true}',
+          '{"text":"pane fixture","runs":[{"text":"pane fixture","fg":16711680,"bold":true}],"cols":92,"rows":12,"readOnly":true}',
           200,
         );
       }
@@ -1005,7 +1005,21 @@ void main() {
       await tester.tap(find.text('只读终端'));
       await tester.pumpAndSettle();
       expect(find.text('92 × 12'), findsOneWidget);
-      expect(find.text('pane fixture'), findsOneWidget);
+      final pane = tester.widget<SelectableText>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is SelectableText &&
+              w.textSpan?.toPlainText() == 'pane fixture',
+        ),
+      );
+      expect(
+        pane.textSpan!.children!.single.style!.color,
+        const Color(0xffff0000),
+      );
+      expect(
+        pane.textSpan!.children!.single.style!.fontWeight,
+        FontWeight.bold,
+      );
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
