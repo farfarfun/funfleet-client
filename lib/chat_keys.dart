@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 const chatDefaults = <String, String>{
   'send': 'alt+s',
   'permission': 'shift+Tab',
+  'planMode': '',
   'model': 'mod+m',
   'dictation': 'mod+shift+d',
   'scratchlist': 'mod+shift+s',
@@ -18,6 +19,7 @@ const chatDefaults = <String, String>{
 const _names = {
   'send': '发送消息',
   'permission': '切换审批策略',
+  'planMode': '切换计划模式',
   'model': '切换模型',
   'dictation': '听写',
   'scratchlist': '草稿清单',

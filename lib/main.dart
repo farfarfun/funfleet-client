@@ -280,6 +280,8 @@ class _ConsoleState extends State<Console> {
   String search = '', filter = 'all', model = '', effort = '';
   bool fast = false, peerWrites = false;
   bool denyTools = false;
+  bool planMode = false;
+  bool get canPlan => agent == 'codex' && currentMachine?['codexPlan'] == true;
   bool get approvalModes =>
       (currentMachine?['toolApprovalAgents'] as List?)?.contains(agent) == true;
   String? worktree;
@@ -310,6 +312,7 @@ class _ConsoleState extends State<Console> {
     var sendOnEnter = enterSends;
     var bindings = chatKeys;
     var selection = 0;
+    var planning = planMode;
     var delegate = peerWrites;
     var deny = denyTools;
     var quick = fast && catalog != null;
@@ -375,6 +378,16 @@ class _ConsoleState extends State<Console> {
                   ],
                   onChanged: (value) => level = value ?? '',
                 ),
+                if (canPlan || planning)
+                  CheckboxListTile(
+                    title: const Text('计划模式（仅本轮）'),
+                    subtitle: const Text('Codex 先制定计划，关闭会话协作写入。'),
+                    value: planning,
+                    onChanged: (value) => update(() {
+                      planning = value!;
+                      if (planning) delegate = false;
+                    }),
+                  ),
                 if (approvalModes)
                   CheckboxListTile(
                     title: const Text('本轮拒绝工具审批请求'),
@@ -391,7 +404,7 @@ class _ConsoleState extends State<Console> {
                     '可向同组发送消息或新建同机子会话，合计最多 4 次，可能产生费用。需执行机开启协作。',
                   ),
                   value: delegate,
-                  onChanged: deny
+                  onChanged: deny || planning
                       ? null
                       : (value) => update(() => delegate = value!),
                 ),
@@ -432,6 +445,7 @@ class _ConsoleState extends State<Console> {
         chatKeys = bindings;
         preferences?.setString('chatKeys', jsonEncode(bindings));
         preferences?.setBool('enterSends', enterSends);
+        planMode = planning;
         peerWrites = delegate;
         denyTools = deny;
         fast = quick;
@@ -1249,6 +1263,7 @@ class _ConsoleState extends State<Console> {
     noteKey = noteBody = null;
 
     peerWrites = false;
+    planMode = false;
     denyTools = false;
     fast = false;
     model = effort = '';
@@ -2280,6 +2295,7 @@ class _ConsoleState extends State<Console> {
     '/effort',
     '/reasoning',
     '/fast',
+    '/plan',
   ];
   static const localOnly = [
     '/compat',
@@ -2325,6 +2341,15 @@ class _ConsoleState extends State<Console> {
       } else {
         warning = '推理强度支持 low、medium、high 或 default。';
       }
+    } else if (command == '/plan' && arg != 'status') {
+      if (!['', 'on', 'off'].contains(arg)) {
+        warning = '用法 /plan on、off 或 status';
+      } else if (!canPlan && arg != 'off') {
+        warning = '当前执行机未启用 Codex 计划模式。';
+      } else {
+        planMode = arg != 'off';
+        if (planMode) peerWrites = false;
+      }
     } else if (command == '/fast' && arg != 'status') {
       if (!['', 'on', 'off'].contains(arg)) {
         warning = '用法 /fast on、off 或 status';
@@ -2339,7 +2364,7 @@ class _ConsoleState extends State<Console> {
     if (warning == null) setState(prompt.clear);
     final info = command == '/help'
         ? commands.join(' · ')
-        : "Codex · ${model.isEmpty ? '自动' : model} · 推理 ${effort.isEmpty ? '默认' : effort} · ${fast ? '本轮快速（可能额外计费）' : '标准'}";
+        : "Codex · ${model.isEmpty ? '自动' : model} · 推理 ${effort.isEmpty ? '默认' : effort} · ${fast ? '本轮快速（可能额外计费）' : '标准'}${planMode ? ' · 本轮计划模式' : ''}";
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(warning ?? info)));
@@ -2357,6 +2382,7 @@ class _ConsoleState extends State<Console> {
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
       if (files.isNotEmpty) 'files': files,
       if (fast) 'fast': true,
+      if (planMode) 'planMode': true,
       if (peerWrites) 'allowPeerWrites': true,
       if (denyTools) 'denyToolRequests': true,
       if (selected == null && worktree != null) 'worktreeName': worktree,
@@ -2384,6 +2410,7 @@ class _ConsoleState extends State<Console> {
       if (res.statusCode != 200) throw const FormatException();
       fast = false;
       peerWrites = false;
+      planMode = false;
       denyTools = false;
       selected ??= retryKey;
       parent = null;
@@ -3501,6 +3528,8 @@ class _ConsoleState extends State<Console> {
                                     onPressed: sending ? null : () => branch(m),
                                     child: const Text('创建分支'),
                                   ),
+                                if (m['planMode'] == true)
+                                  const Text(' · 计划模式'),
                                 if (m['fast'] == 1) const Text(' · 快速模式'),
                                 if (m['model'] != null)
                                   Text(" · ${m['model']}"),
@@ -3616,6 +3645,7 @@ class _ConsoleState extends State<Console> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+        if (planMode && !scratch) const Text('本轮计划模式 · 关闭协作写入'),
         if (denyTools && !scratch) const Text('本轮拒绝工具审批请求'),
         if (!scratch) mentionChips(),
         if (files.isNotEmpty)
@@ -3775,6 +3805,7 @@ class _ConsoleState extends State<Console> {
                   ? null
                   : (a) => setState(() {
                       peerWrites = false;
+                      planMode = false;
                       denyTools = false;
                       agent = a;
                       fast = false;
@@ -3859,6 +3890,11 @@ class _ConsoleState extends State<Console> {
       'sessionSearch': () => mention('@', true),
       'nextUnreadSession': nextAttention,
       if (!scratch) ...{
+        if (canPlan || planMode)
+          'planMode': () => setState(() {
+            planMode = !planMode;
+            if (planMode) peerWrites = false;
+          }),
         if (approvalModes) 'permission': toggleApproval,
         if (modelCatalog?.isNotEmpty == true) 'model': cycleModel,
         if (canDictate) 'dictation': dictate,

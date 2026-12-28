@@ -303,6 +303,7 @@ void main() {
               'project': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
+              'codexPlan': true,
               'workspaces': ['default', 'docs'],
               'online': 1,
               'agents': ['codex', 'opencode'],
@@ -696,6 +697,10 @@ void main() {
       );
       await tester.tap(find.text('快速模式（仅本轮）'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('计划模式（仅本轮）'));
+      await tester.tap(find.text('计划模式（仅本轮）'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('默认').last);
       await tester.tap(find.text('默认').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('medium').last);
@@ -735,6 +740,8 @@ void main() {
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');
       expect(sent.first['fast'], true);
+      expect(sent.first['planMode'], true);
+      expect(sent.last.containsKey('planMode'), isFalse);
       expect(sent.first.containsKey('allowPeerWrites'), isFalse);
       expect(sent.last['allowPeerWrites'], true);
       expect(sent.last.containsKey('fast'), isFalse);
