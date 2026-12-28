@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
+import 'attachments.dart';
 import 'storage.dart';
 import 'github.dart';
 import 'job_meter.dart';
@@ -812,9 +813,11 @@ class _ConsoleState extends State<Console> {
     if (sending || scratch || scheduled != null) return;
     setState(() => sending = true);
     final session = selected;
+    final scope = readPrefix;
     try {
       final picked = await openFiles();
-      if (!mounted || !connected || selected != session) return;
+      if (!mounted || !connected || selected != session || scope != readPrefix)
+        return;
       final pending = [...files];
       if (picked.length + pending.length > 8) throw const FormatException();
       var bytes = pending.fold<int>(
@@ -843,7 +846,8 @@ class _ConsoleState extends State<Console> {
           'data': base64Encode(data),
         });
       }
-      if (!mounted || !connected || selected != session) return;
+      if (!mounted || !connected || selected != session || scope != readPrefix)
+        return;
       files
         ..clear()
         ..addAll(pending);
@@ -3368,20 +3372,17 @@ class _ConsoleState extends State<Console> {
           ),
         if (!scratch) mentionChips(),
         if (!scratch && files.isNotEmpty)
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final f in files)
-                  InputChip(
-                    label: Text(f['name']!),
-                    onDeleted: sending
-                        ? null
-                        : () => setState(() => files.remove(f)),
-                  ),
-              ],
-            ),
+          AttachmentStrip(
+            files,
+            enabled: !sending,
+            onChanged: (next) {
+              if (sending || !next.every(files.contains)) return;
+              setState(
+                () => files
+                  ..clear()
+                  ..addAll(next),
+              );
+            },
           ),
         if (scheduled != null)
           Align(
