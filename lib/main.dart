@@ -56,7 +56,30 @@ class _ConsoleState extends State<Console> {
 
   bool notify = false;
 
+  Future<void> revokePasskey(String session) async {
+    final request =
+        http.Request(
+            'POST',
+            endpoint('fleet').resolve('/api/passkey/local/logout'),
+          )
+          ..followRedirects = false
+          ..headers['Content-Type'] = 'application/json'
+          ..body = jsonEncode({'passkeySession': session});
+    try {
+      final response = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) return;
+    } catch (_) {}
+    if (mounted && !connected)
+      setState(() => error = '已退出本机，未能确认服务器撤销。可删除通行密钥以撤销其刷新会话。');
+  }
+
   void logout() {
+    final session = passkeySession;
+    passkeySession = null;
+    if (session != null) unawaited(revokePasskey(session));
     notify = false;
     disconnect();
     cloudflare = false;
@@ -1855,18 +1878,20 @@ class _ConsoleState extends State<Console> {
 
   bool get allowPasskey => kIsWeb && preset.isEmpty && passkeysSupported;
   bool viaPasskey = false;
+  String? passkeySession;
   String? telegram, telegramId;
   bool viaTelegram = false;
   bool cloudflare = false, owner = false;
   String? bearer;
   DateTime? renewAt;
   Future<bool> exchange() async {
-    if (viaPasskey) {
-      if (connected) return false;
+    if (viaPasskey && connected && passkeySession == null) return false;
+    if (viaPasskey && !connected) {
       try {
         final result = await passkey(client, endpoint('fleet'));
         if (!mounted) return false;
         bearer = result['token'] as String;
+        passkeySession = result['passkeySession'] as String?;
         renewAt = DateTime.now().add(const Duration(hours: 3, minutes: 58));
         return true;
       } catch (_) {
@@ -1883,7 +1908,9 @@ class _ConsoleState extends State<Console> {
           ..followRedirects = false
           ..headers['Content-Type'] = 'application/json'
           ..body = jsonEncode(
-            viaTelegram
+            viaPasskey
+                ? {'passkeySession': passkeySession}
+                : viaTelegram
                 ? {
                     'initData': telegram,
                     if (binding) 'accessToken': token.text.trim(),
