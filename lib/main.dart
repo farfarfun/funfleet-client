@@ -3358,9 +3358,8 @@ class _ConsoleState extends State<Console> {
           if (fraction != null)
             LinearProgressIndicator(
               value: fraction,
-              semanticsLabel: '上下文用量',
-              semanticsValue:
-                  '${compactTokens(used!)} / ${compactTokens(window!)}，剩余 ${100 - percent!}%',
+              semanticsLabel:
+                  '上下文用量 ${compactTokens(used!)} / ${compactTokens(window!)}，剩余 ${100 - percent!}%',
               color: contextColor(fraction),
             ),
         ],
