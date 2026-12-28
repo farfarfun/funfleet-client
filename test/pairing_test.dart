@@ -1,7 +1,26 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/pairing.dart';
 
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:funfleet_client/pairing_scan.dart';
+
 void main() {
+  test('scanner requires one unambiguous QR code', () {
+    const raw = 'hapicompanion://bind?hub=https://hub.example&code=fixture';
+    const valid = Barcode(format: BarcodeFormat.qrCode, rawValue: raw);
+    expect(scannedLink([valid]), raw);
+    expect(scannedLink([valid, valid]), isNull);
+    expect(scannedLink([const Barcode(rawValue: raw)]), isNull);
+    expect(
+      scannedLink([
+        const Barcode(
+          format: BarcodeFormat.qrCode,
+          rawValue: 'https://hub.example',
+        ),
+      ]),
+      isNull,
+    );
+  });
   test('opaque pairing credentials and fragment priority', () {
     const expected = (origin: 'https://hub.example', code: 'opaque+:team');
     for (final link in [

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, listEquals, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -18,6 +19,7 @@ import 'question.dart';
 import 'context_usage.dart';
 import 'passkeys.dart';
 import 'pairing.dart';
+import 'pairing_scan.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
@@ -2194,8 +2196,12 @@ class _ConsoleState extends State<Console> {
       if (mounted) setState(() => error = '无法读取剪贴板，请手动填写地址和令牌');
       return;
     }
+    fillPairing(data?.text ?? '');
+  }
+
+  void fillPairing(String raw) {
     if (!mounted || connected || refreshing) return;
-    final pair = pairingLink(data?.text ?? '');
+    final pair = pairingLink(raw);
     if (pair == null) {
       setState(() => error = '配对链接无效，请核对 HTTPS 地址与配对码');
       return;
@@ -2228,6 +2234,20 @@ class _ConsoleState extends State<Console> {
             const Text('多机 Agent 控制台', textAlign: TextAlign.center),
             const SizedBox(height: 30),
             if (!kIsWeb) ...[
+              if ([
+                TargetPlatform.android,
+                TargetPlatform.iOS,
+              ].contains(defaultTargetPlatform))
+                TextButton.icon(
+                  onPressed: refreshing
+                      ? null
+                      : () async {
+                          final text = await scanPairing(context);
+                          if (text != null) fillPairing(text);
+                        },
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('扫描配对二维码'),
+                ),
               TextField(
                 controller: server,
                 enabled: !refreshing,
