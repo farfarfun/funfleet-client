@@ -1087,6 +1087,9 @@ void main() {
       await tester.tap(find.text('目标 · alpha / default').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('可能包含敏感信息'), findsOneWidget);
+      await tester.ensureVisible(find.text('复制草稿清单和草稿附件'));
+      await tester.tap(find.text('复制草稿清单和草稿附件'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -1098,6 +1101,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent.last['messageId'], 'turn');
       expect(sent.last['boundary'], 'after');
+      expect(sent.last['copyScratch'], true);
       expect(sent.last['targetMachine'], 'alpha');
       expect(sent.last['targetWorkspace'], 'default');
       expect(sent.last['instruction'], 'new work');

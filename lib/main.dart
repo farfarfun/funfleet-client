@@ -1655,6 +1655,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     var instruction = '';
     var target = agent == 'claude' ? 'claude' : 'codex';
     var include = true;
+    var copyScratch = false;
     var separate = worktree != null;
     final destinations = <(String, String), bool>{
       for (final m in machines)
@@ -1749,6 +1750,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           ],
                           onChanged: (value) => update(() {
                             destination = value!;
+                            copyScratch = false;
                             if (destinations[destination] != true)
                               separate = false;
                             else if (worktree != null)
@@ -1758,6 +1760,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       if (destination != here)
                         const Text(
                           '将向目标机器发送选定的对话文本，可能包含敏感信息。请确认目标可信。项目文件不会随之复制。',
+                        ),
+                      if (destination != here)
+                        CheckboxListTile(
+                          value: copyScratch,
+                          onChanged: (value) =>
+                              update(() => copyScratch = value == true),
+                          title: const Text('复制草稿清单和草稿附件'),
+                          subtitle: const Text('只复制到 Hub 新会话，不随指令发送给执行机。'),
                         ),
                       DropdownButton<String>(
                         value: target,
@@ -1810,6 +1820,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (destination != here) ...{
         'targetMachine': destination.$1,
         'targetWorkspace': destination.$2,
+        if (copyScratch) 'copyScratch': true,
       },
       'messageId': message['id'],
       'boundary': include ? 'after' : 'before',
