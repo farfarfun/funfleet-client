@@ -284,6 +284,7 @@ void main() {
               ? [
                   {
                     'prompt': 'first',
+                    if (steered) 'sentFrom': 'hapi-system',
                     'tools': [
                       {
                         'id': 't1',
@@ -567,6 +568,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent.removeLast()['text'], 'focus');
       expect(find.textContaining('估算生成速率 8.0 tokens/s'), findsOneWidget);
+      expect(find.text('后台任务通知 · first', findRichText: true), findsOneWidget);
       expect(find.textContaining('已接收'), findsOneWidget);
       expect(find.text('fixture tool'), findsOneWidget);
       await tester.tap(find.byTooltip('精简视图'));

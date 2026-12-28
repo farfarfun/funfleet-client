@@ -3187,10 +3187,16 @@ class _ConsoleState extends State<Console> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            SelectableText(
-                              m['prompt'],
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
+                            if (m['sentFrom'] == 'hapi-system')
+                              SelectableText(
+                                "后台任务通知 · ${m['prompt']}",
+                                style: Theme.of(context).textTheme.bodySmall,
+                              )
+                            else
+                              SelectableText(
+                                m['prompt'],
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
                             for (final name in m['files'] ?? [])
                               Text('📎 $name'),
                             Wrap(
