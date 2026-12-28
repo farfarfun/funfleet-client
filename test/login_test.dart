@@ -148,10 +148,16 @@ void main() {
           await tester.pump(const Duration(milliseconds: 550));
         }
         expect(ids.take(3), [null, null, 'fixture:2']);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         final count = ids.length;
         await tester.pump(const Duration(seconds: 40));
         expect(ids.length, count);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
