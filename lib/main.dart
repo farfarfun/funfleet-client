@@ -1982,19 +1982,71 @@ class _ConsoleState extends State<Console> {
     );
   }
 
-  String turnUsage(Map usage, int? seconds) {
+  Widget turnUsage(Map usage, int? seconds) {
     final output = usage['outputTokens'] as int;
-    final rate = seconds != null && seconds > 0
+    final generation = usage['generationMs'] as int?;
+    final turns = usage['turns'];
+    final rate = generation != null && generation > 0
+        ? ' · 估算生成速率 ${(1000 * output / generation).toStringAsFixed(1)} tokens/s'
+        : seconds != null && seconds > 0
         ? ' · 全轮平均 ${(output / seconds).toStringAsFixed(1)} tokens/s'
         : '';
-    final window = usage['contextWindow'];
-    final used = usage['contextUsed'];
-    final context = window == null
+    final window = usage['contextWindow'] as int?;
+    final used = usage['contextUsed'] as int?;
+    final fraction = window != null && window > 0 && used != null
+        ? (used / window).clamp(0.0, 1.0)
+        : null;
+    final label = window == null
         ? ''
         : used == null
         ? ' · 上下文窗口 $window'
         : ' · 上下文 $used / $window';
-    return "输入 ${usage['inputTokens']} · 输出 $output$rate$context";
+    return InkWell(
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('本轮用量'),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                [
+                  if (seconds != null) '总耗时 $seconds 秒',
+                  if (generation != null) '估算生成时间 $generation 毫秒',
+                  if (turns != null) '模型轮数 $turns',
+                  if (window != null && used != null && window > 0)
+                    '剩余上下文 ${(window - used).clamp(0, window)} tokens',
+                  "缓存读取 ${usage['cacheReadTokens'] ?? 0} · 写入 ${usage['cacheCreationTokens'] ?? 0}",
+                ].join('\n'),
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "输入 ${usage['inputTokens']} · 输出 $output$rate$label",
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (fraction != null)
+            LinearProgressIndicator(
+              value: fraction,
+              semanticsLabel: '上下文用量',
+              color: fraction >= 0.9
+                  ? Colors.red
+                  : fraction >= 0.7
+                  ? Colors.amber
+                  : null,
+            ),
+        ],
+      ),
+    );
   }
 
   String jobSummary(Map job) {
@@ -2361,10 +2413,7 @@ class _ConsoleState extends State<Console> {
                                       receipt!['readThroughRevision'])
                                 SizedBox(key: outputTail, height: 1),
                               if (m['usage'] != null)
-                                Text(
-                                  turnUsage(m['usage'], m['elapsedSeconds']),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
+                                turnUsage(m['usage'], m['elapsedSeconds']),
                             ],
                           ],
                         ),

@@ -213,6 +213,7 @@ void main() {
                       'outputTokens': 4,
                       'contextWindow': 200000,
                       'contextUsed': 14,
+                      if (steered) 'generationMs': 500,
                     },
                     'elapsedSeconds': 2,
                     'output': 'reply',
@@ -313,6 +314,11 @@ void main() {
       expect(reads, 1);
       expect(find.textContaining('上下文 14 / 200000'), findsOneWidget);
       expect(find.textContaining('全轮平均 2.0 tokens/s'), findsOneWidget);
+      await tester.tap(find.textContaining('上下文 14 / 200000'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('剩余上下文 199986 tokens'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('未收尾任务'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Review plan'));
@@ -336,6 +342,7 @@ void main() {
       await tester.tap(find.text('追加'));
       await tester.pumpAndSettle();
       expect(sent.removeLast()['text'], 'focus');
+      expect(find.textContaining('估算生成速率 8.0 tokens/s'), findsOneWidget);
       expect(find.textContaining('已接收'), findsOneWidget);
       expect(find.text('fixture tool'), findsOneWidget);
       await tester.tap(find.byTooltip('精简视图'));
