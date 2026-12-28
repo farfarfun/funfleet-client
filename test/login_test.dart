@@ -42,7 +42,13 @@ void main() {
       await emit(link.replaceFirst(code, 'permanent'));
       expect(find.text('填入配对码'), findsNothing);
       await emit(link);
-      expect(find.textContaining('https://hub.example'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('https://hub.example'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(input).controller!.text, 'manual');
@@ -51,6 +57,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(input).controller!.text, code);
       expect(find.text('连接 Hub'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Hub 地址'),
+        'https://other.example',
+      );
+      expect(tester.widget<TextField>(input).controller!.text, isEmpty);
       await tester.pumpWidget(const SizedBox());
     },
   );

@@ -2552,6 +2552,13 @@ class _ConsoleState extends State<Console> {
                 ),
               TextField(
                 controller: server,
+                onChanged: (_) {
+                  token.clear();
+                  bearer = null;
+                  pairedOrigin = null;
+                  renewAt = null;
+                  cloudflare = viaPasskey = viaTelegram = false;
+                },
                 enabled: !refreshing,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
