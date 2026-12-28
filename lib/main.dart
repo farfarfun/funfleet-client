@@ -789,7 +789,12 @@ class _ConsoleState extends State<Console> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    return LayoutBuilder(
+      builder: (context, constraints) => layout(constraints.maxWidth >= 760),
+    );
+  }
+
+  Widget layout(bool wide) {
     if (!connected) return Scaffold(body: login());
     return Scaffold(
       key: scaffold,

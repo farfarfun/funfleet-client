@@ -82,7 +82,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(360, 740));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.menu));
+      await tester.tap(find.byType(DrawerButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
