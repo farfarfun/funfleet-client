@@ -9,6 +9,31 @@ void main() {
     expect(inlineLimit(5242880), 5242880);
     expect(inlineLimit(52428800), 8388608);
   });
+  testWidgets('new attachments scroll into view on narrow screens', (
+    tester,
+  ) async {
+    final files = [
+      {'name': 'one.png'},
+    ];
+    Widget strip() => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 240,
+          child: AttachmentStrip(files, enabled: true, onChanged: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpWidget(strip());
+    files.addAll([
+      {'name': 'two.png'},
+      {'name': 'three.png'},
+      {'name': 'new.jpg'},
+    ]);
+    await tester.pumpWidget(strip());
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('new.jpg')).right, lessThanOrEqualTo(240));
+    expect(tester.getRect(find.text('one.png')).right, lessThan(0));
+  });
   testWidgets(
     'duplicate names retain their own content through reorder and removal',
     (tester) async {
