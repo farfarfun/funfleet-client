@@ -507,10 +507,14 @@ class _ConsoleState extends State<Console> {
     },
   );
 
-  Future<void> mention([String trigger = '@']) async {
+  Future<void> mention([String trigger = '@', bool openSession = false]) async {
     final reference = trigger == '@';
     final builtin = trigger == '/' && agent == 'codex';
-    if (sending || scratch || !connected) return;
+    if (sending ||
+        scratch && !openSession ||
+        !connected ||
+        !prompt.value.composing.isCollapsed)
+      return;
     final before = prompt.value;
     final cursor = before.selection.isValid
         ? before.selection.start
@@ -529,6 +533,7 @@ class _ConsoleState extends State<Console> {
     var loading = false, failed = false, inactive = true;
     final scope = readPrefix;
     final canList =
+        !openSession &&
         worktree == null &&
         (!reference || ['codex', 'copilot'].contains(agent)) &&
         machines.any(
@@ -569,7 +574,9 @@ class _ConsoleState extends State<Console> {
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: Text(
-            reference
+            openSession
+                ? '搜索会话'
+                : reference
                 ? '引用会话或文件'
                 : trigger == '/'
                 ? builtin
@@ -678,7 +685,11 @@ class _ConsoleState extends State<Console> {
                         autofocus: true,
                         onSubmitted: (_) => choose(),
                         decoration: InputDecoration(
-                          hintText: reference ? '筛选会话或项目文件' : '按名称筛选',
+                          hintText: openSession
+                              ? '按标题、机器或编号筛选'
+                              : reference
+                              ? '筛选会话或项目文件'
+                              : '按名称筛选',
                           suffixIcon: !reference || nextPage < 0
                               ? null
                               : IconButton(
@@ -821,6 +832,14 @@ class _ConsoleState extends State<Console> {
         machine != target ||
         before.text != prompt.text)
       return;
+    if (openSession) {
+      final row = references[value.substring(1)];
+      if (row != null && !sending) {
+        navigate(() => select(row));
+        closeDrawer();
+      }
+      return;
+    }
     if (reference && references.containsKey(value.substring(1))) {
       referenceTitles[value] = references[value.substring(1)]['title'];
     }
@@ -3853,8 +3872,56 @@ class _ConsoleState extends State<Console> {
     );
   }
 
+  String? lastQuestion;
+  void nextAttention() {
+    if (sending || !prompt.value.composing.isCollapsed) return;
+    final questions = approvals.where((a) => a['question'] == 1).toList();
+    final local = questions.where((a) => a['thread'] == selected).toList();
+    if (questions.isNotEmpty) {
+      final request = local.isEmpty
+          ? questions.first
+          : local[(local.indexWhere((a) => a['key'] == lastQuestion) + 1) %
+                local.length];
+      lastQuestion = request['key'];
+      review(request);
+      return;
+    }
+    final target = sessionTarget(sessions, selected);
+    if (target != null) {
+      navigate(() => select(target));
+      closeDrawer();
+    }
+  }
+
   Widget layout(bool wide) {
     if (!connected) return Scaffold(body: login());
+    return CallbackShortcuts(
+      bindings: {
+        for (final meta in [true, false]) ...{
+          SingleActivator(
+            LogicalKeyboardKey.keyK,
+            control: !meta,
+            meta: meta,
+            includeRepeats: false,
+          ): () =>
+              mention('@', true),
+          SingleActivator(
+            LogicalKeyboardKey.keyG,
+            control: !meta,
+            meta: meta,
+            includeRepeats: false,
+          ): nextAttention,
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: connectedScaffold(wide),
+      ),
+    );
+  }
+
+  Widget connectedScaffold(bool wide) {
     return Scaffold(
       key: scaffold,
       drawer: wide ? null : Drawer(child: sidebar()),
@@ -3925,4 +3992,19 @@ class _ConsoleState extends State<Console> {
 class LoginException implements Exception {
   const LoginException(this.message);
   final String message;
+}
+
+Map? sessionTarget(List sessions, String? selected) {
+  if (sessions.isEmpty) return null;
+  final start = sessions.indexWhere((s) => s['thread'] == selected);
+  for (var i = 1; i <= sessions.length; i++) {
+    final row = sessions[(start + i) % sessions.length];
+    if (row['thread'] != selected && row['unread'] == 1) return row;
+  }
+  final recent = [...sessions]
+    ..sort((a, b) => ((b['created'] ?? 0) as int).compareTo(a['created'] ?? 0));
+  final top = recent.take(10).toList();
+  final index = top.indexWhere((s) => s['thread'] == selected);
+  final next = top[(index + 1) % top.length];
+  return next['thread'] == selected ? null : next;
 }

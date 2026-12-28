@@ -9,6 +9,19 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('next session wraps unread before cycling the ten most recent', () {
+    final rows = [
+      for (var i = 0; i < 12; i++) {'thread': 's$i', 'created': i, 'unread': 0},
+    ];
+    expect(sessionTarget([], null), isNull);
+    expect(sessionTarget([rows.first], 's0'), isNull);
+    expect(sessionTarget(rows, 's2'), rows.last);
+    expect(sessionTarget(rows, 's11'), rows[10]);
+    rows[0]['unread'] = 1;
+    rows[5]['unread'] = 1;
+    expect(sessionTarget(rows, 's0'), rows[5]);
+    expect(sessionTarget(rows, 's5'), rows.first);
+  });
   test('count only new decisions and observed completion transitions', () {
     const pending = [
       {'task': 'a', 'key': 'k'},
@@ -406,9 +419,23 @@ void main() {
       await tester.pump();
       await chord(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.keyS);
       await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.enter);
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyK);
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyG);
+      expect(find.text('搜索会话'), findsNothing);
       expect(sent.length, beforeCommands);
       expect(find.text('ni'), findsOneWidget);
       await tester.enterText(input, '');
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyK);
+      expect(find.text('搜索会话'), findsOneWidget);
+      expect(find.text('Example · alpha'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('取消'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(input);
       await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyM);
       expect(find.textContaining('已切换到 gpt-5.4'), findsOneWidget);
       await tester.enterText(input, '/');
