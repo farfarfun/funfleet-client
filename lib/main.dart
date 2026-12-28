@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
 import 'storage.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
@@ -636,7 +637,48 @@ class _ConsoleState extends State<Console> {
 
   final drafts = <String?, String>{};
 
+  String? speech;
+  void dictate() {
+    if (speech != null) {
+      stopDictation();
+      return;
+    }
+    if (sending || scratch || !canDictate) return;
+    setState(() => speech = '');
+    startDictation((text, error, done) {
+      if (!mounted || speech == null) return;
+      setState(() => speech = done ? null : text);
+      if (!done) return;
+      if (error.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
+        return;
+      }
+      final cursor = prompt.selection.isValid
+          ? prompt.selection.end
+          : prompt.text.length;
+      final draft = prompt.text.replaceRange(cursor, cursor, text);
+      if (utf8.encode(draft).length > 16384) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('加入听写将超过消息长度上限，请缩短草稿。')));
+        return;
+      }
+      prompt.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: cursor + text.length),
+      );
+    });
+  }
+
+  void cancelSpeech() {
+    if (speech == null) return;
+    speech = null;
+    cancelDictation();
+  }
+
   void toggleNotes() {
+    cancelSpeech();
     if (selected == null || sending) return;
     navigate(() {
       scratch = !scratch;
@@ -764,6 +806,7 @@ class _ConsoleState extends State<Console> {
   );
 
   bool get canSend =>
+      speech == null &&
       !sending &&
       connected &&
       error == null &&
@@ -782,6 +825,7 @@ class _ConsoleState extends State<Console> {
   }
 
   void select([Map? item]) {
+    cancelSpeech();
     if (connected) {
       drafts[selected] = prompt.text;
       if (files.isNotEmpty) fileDrafts[selected] = [...files];
@@ -1519,6 +1563,7 @@ class _ConsoleState extends State<Console> {
 
   @override
   void dispose() {
+    cancelSpeech();
     disconnect();
     client.close();
     server.dispose();
@@ -2615,6 +2660,12 @@ class _ConsoleState extends State<Console> {
                 ),
         ),
         const Divider(),
+        if (speech != null)
+          Text(
+            speech!.isEmpty ? '正在本机听写，点击麦克风结束…' : speech!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
         if (!scratch && files.isNotEmpty)
           SizedBox(
             height: 48,
@@ -2653,6 +2704,20 @@ class _ConsoleState extends State<Console> {
         const SizedBox(height: 8),
         CallbackShortcuts(
           bindings: {
+            if (canDictate && !scratch) ...{
+              const SingleActivator(
+                LogicalKeyboardKey.keyD,
+                control: true,
+                shift: true,
+                includeRepeats: false,
+              ): dictate,
+              const SingleActivator(
+                LogicalKeyboardKey.keyD,
+                meta: true,
+                shift: true,
+                includeRepeats: false,
+              ): dictate,
+            },
             if (enterSends && !scratch)
               const SingleActivator(
                 LogicalKeyboardKey.enter,
@@ -2774,6 +2839,15 @@ class _ConsoleState extends State<Console> {
                       model = effort = '';
                     }),
             ),
+            if (canDictate && !scratch)
+              IconButton(
+                tooltip: speech == null ? '本机听写' : '停止听写',
+                onPressed: sending && speech == null ? null : dictate,
+                icon: Icon(
+                  speech == null ? Icons.mic_none : Icons.mic,
+                  color: speech == null ? null : Colors.red,
+                ),
+              ),
             IconButton(
               tooltip: '模型设置 $model $effort',
               onPressed: sending ? null : configure,

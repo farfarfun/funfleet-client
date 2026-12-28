@@ -13,6 +13,45 @@ const {chromium} = require('playwright-core');
     await page.goto(origin + '/?pairing#hub=' + encodeURIComponent(origin) + '&token=fixture');
     assert.equal(page.url(), origin + '/');
     assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), 'fixture');
+    const speech = await page.evaluate(async () => {
+      const calls = [];
+      const events = [];
+      const callback = (...args) => events.push(args);
+      Object.defineProperty(navigator, 'userAgentData', {value: {mobile:false, platform:'Linux'}});
+      let available = 'unavailable';
+      window.SpeechRecognition = class {
+        static async available(options) {
+          if (!options.processLocally) throw Error('network fallback');
+          return available;
+        }
+        get processLocally() { return this.local; }
+        set processLocally(value) { this.local = value; }
+        start() {
+          calls.push(this.local);
+          this.onresult({results:[{0:{transcript:'临时'},isFinal:false}]});
+        }
+        stop() {
+          this.onresult({results:[{0:{transcript:'保留草稿'},isFinal:true}]});
+          this.onend();
+        }
+        abort() { this.onend(); }
+      };
+      const script=document.createElement('script');
+      script.src='/dictation.js';
+      await new Promise(resolve=>{script.onload=resolve;document.head.append(script);});
+      await window.funfleetStartDictation(callback);
+      available='available';
+      await window.funfleetStartDictation(callback);
+      window.funfleetStopDictation();
+      await window.funfleetStartDictation(callback);
+      window.funfleetCancelDictation();
+      return {calls,events};
+    });
+    assert.deepEqual(speech.calls,[true,true]);
+    assert.equal(speech.events.length,5);
+    assert.ok(speech.events[0][1].includes('语言包'));
+    assert.deepEqual(speech.events[3],['保留草稿','',true]);
+    assert.deepEqual(speech.events[4],['临时','',false]);
     await page.unroute('**/flutter_bootstrap.js');
     assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), null);
     const manifest = await page.evaluate(async () => {
