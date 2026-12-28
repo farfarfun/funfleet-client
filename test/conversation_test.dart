@@ -120,6 +120,12 @@ void main() {
           headers: {'content-type': 'text/event-stream'},
         );
       }
+      if (request.url.path == '/api/v1/sessions/root/screen') {
+        return http.Response(
+          '{"text":"pane fixture","cols":92,"rows":12,"readOnly":true}',
+          200,
+        );
+      }
       if (request.url.path == '/api/sessions/root/jobs')
         return http.Response(
           jsonEncode({
@@ -893,6 +899,16 @@ void main() {
       expect(sent.last.containsKey('fast'), isFalse);
       expect(sent.last.containsKey('model'), isFalse);
       await tester.ensureVisible(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('只读终端'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('只读终端'));
+      await tester.pumpAndSettle();
+      expect(find.text('92 × 12'), findsOneWidget);
+      expect(find.text('pane fixture'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
