@@ -13,6 +13,7 @@ import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
 import 'storage.dart';
 import 'github.dart';
+import 'job_meter.dart';
 import 'passkeys.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
@@ -2738,18 +2739,6 @@ class _ConsoleState extends State<Console> {
     );
   }
 
-  String jobSummary(Map job) {
-    final done = job['done'];
-    final total = job['total'];
-    final remaining = job['remaining'];
-    final meter = done != null && total != null
-        ? ' · $done/$total'
-        : remaining != null
-        ? " · 剩余 $remaining${job['unit'] ?? ''}"
-        : '';
-    return "\n${job['stale'] == 1 ? '心跳超时' : '后台运行'} · ${job['label']}$meter";
-  }
-
   Widget sidebar() => Material(
     color: const Color(0xff12213a),
     child: Theme(
@@ -2909,8 +2898,15 @@ class _ConsoleState extends State<Console> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text(
-                    "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${s['attachedJob'] == null ? '' : jobSummary(s['attachedJob'])}",
+                  subtitle: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}",
+                      ),
+                      if (s['attachedJob'] != null) JobMeter(s['attachedJob']),
+                    ],
                   ),
                   trailing: PopupMenuButton<String>(
                     enabled: !sending,
