@@ -292,19 +292,20 @@ class _ConsoleState extends State<Console> {
                     value: quick,
                     onChanged: (checked) => update(() => quick = checked!),
                   ),
-                if (agent == 'codex' || agent == 'claude' || agent == 'pi')
-                  DropdownButtonFormField<String>(
-                    initialValue: effort,
-                    decoration: const InputDecoration(labelText: '推理强度'),
-                    items: [
-                      for (final key in ['', 'low', 'medium', 'high'])
-                        DropdownMenuItem(
-                          value: key,
-                          child: Text(key.isEmpty ? '默认' : key),
-                        ),
-                    ],
-                    onChanged: (value) => level = value ?? '',
-                  ),
+                if (agent != null && !['codex', 'claude', 'pi'].contains(agent))
+                  const Text('ACP 仅接受已声明的推理强度。若不支持，该轮会在发送前失败。'),
+                DropdownButtonFormField<String>(
+                  initialValue: effort,
+                  decoration: const InputDecoration(labelText: '推理强度'),
+                  items: [
+                    for (final key in ['', 'low', 'medium', 'high'])
+                      DropdownMenuItem(
+                        value: key,
+                        child: Text(key.isEmpty ? '默认' : key),
+                      ),
+                  ],
+                  onChanged: (value) => level = value ?? '',
+                ),
                 CheckboxListTile(
                   title: const Text('允许会话协作写入（仅本轮）'),
                   subtitle: const Text(
