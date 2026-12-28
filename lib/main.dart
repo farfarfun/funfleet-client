@@ -162,6 +162,7 @@ class _ConsoleState extends State<Console> {
   }
 
   String? incoming;
+  String progressPin = 'jobs';
   bool concise = false, enterSends = kIsWeb;
   SharedPreferences? preferences;
 
@@ -185,6 +186,11 @@ class _ConsoleState extends State<Console> {
       preferences = prefs;
       final saved = prefs.getString('sessionFilter');
       setState(() {
+        progressPin = switch (prefs.get('pinInProgress')) {
+          true || 'all' => 'all',
+          false || 'off' => 'off',
+          _ => 'jobs',
+        };
         concise = prefs.getBool('concise') ?? false;
         enterSends = prefs.getBool('enterSends') ?? kIsWeb;
         if (['all', 'active', 'unread'].contains(saved)) filter = saved!;
@@ -201,10 +207,14 @@ class _ConsoleState extends State<Console> {
       machines.where((m) => m['name'] == machine).firstOrNull?['workspaces'] ??
       ['default'];
 
-  Map<(String, String), List> get groups {
-    final result = <(String, String), List>{};
+  Map<(bool, String, String), List> get groups {
+    final result = <(bool, String, String), List>{};
     for (final s in sessions) {
       final key = (
+        !archived &&
+            progressPin != 'off' &&
+            (s['attachedJob'] != null ||
+                progressPin == 'all' && s['active'] == 1),
         s['machine'] as String,
         (s['workspace'] ?? 'default') as String,
       );
@@ -368,6 +378,7 @@ class _ConsoleState extends State<Console> {
   Uri get snapshot => endpoint('fleet').replace(
     queryParameters: {
       'q': search,
+      'progress': progressPin,
       'compact': 'true',
       if (scratch) 'notes': 'true',
       if (filter != 'all') filter: 'true',
@@ -2846,19 +2857,40 @@ class _ConsoleState extends State<Console> {
                     select();
                   }),
           ),
-          DropdownButton<String>(
-            value: filter,
-            isExpanded: true,
-            items: const [
-              DropdownMenuItem(value: 'all', child: Text('全部会话')),
-              DropdownMenuItem(value: 'unread', child: Text('仅未读')),
-              DropdownMenuItem(value: 'active', child: Text('运行中和排队中')),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButton<String>(
+                  value: filter,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'all', child: Text('全部会话')),
+                    DropdownMenuItem(value: 'unread', child: Text('仅未读')),
+                    DropdownMenuItem(value: 'active', child: Text('运行中和排队中')),
+                  ],
+                  onChanged: (value) => navigate(() {
+                    filter = value!;
+                    preferences?.setString('sessionFilter', filter);
+                    offset = 0;
+                  }),
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: '置顶进行中的会话',
+                icon: const Icon(Icons.vertical_align_top),
+                initialValue: progressPin,
+                onSelected: (value) => navigate(() {
+                  progressPin = value;
+                  preferences?.setString('pinInProgress', value);
+                  offset = 0;
+                }),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'off', child: Text('关闭自动置顶')),
+                  PopupMenuItem(value: 'jobs', child: Text('置顶后台任务')),
+                  PopupMenuItem(value: 'all', child: Text('置顶后台任务、执行中和排队中')),
+                ],
+              ),
             ],
-            onChanged: (value) => navigate(() {
-              filter = value!;
-              preferences?.setString('sessionFilter', filter);
-              offset = 0;
-            }),
           ),
           if (offset > 0)
             TextButton(
@@ -2868,10 +2900,21 @@ class _ConsoleState extends State<Console> {
           for (final group in groups.entries) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-              child: Text(
-                "${group.key.$1} / ${group.key.$2}",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Row(
+                children: [
+                  if (group.key.$1)
+                    const Text(
+                      '进行中 · ',
+                      style: TextStyle(color: Colors.tealAccent),
+                    ),
+                  Expanded(
+                    child: Text(
+                      "${group.key.$2} / ${group.key.$3}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
             for (final s in group.value)

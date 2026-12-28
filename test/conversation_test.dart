@@ -462,6 +462,13 @@ void main() {
         'active',
       );
       expect(find.textContaining('心跳超时 · import · 2/10'), findsOneWidget);
+      expect(find.text('进行中 · '), findsOneWidget);
+      await tester.tap(find.byTooltip('置顶进行中的会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('关闭自动置顶'));
+      await tester.pumpAndSettle();
+      expect(saved.getString('pinInProgress'), 'off');
+      expect(find.text('进行中 · '), findsNothing);
       expect(reads, 0);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.tap(find.text('Example'));
