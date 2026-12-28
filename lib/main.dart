@@ -75,11 +75,15 @@ class _ConsoleState extends State<Console> {
   Future<void> listen() async {
     if (!connected || events != null) return;
     final stop = Completer<void>();
-    assert(() {
-      debugPrint("SSE connecting");
-      return true;
-    }());
     events = stop;
+    void retry() {
+      if (events != stop || !mounted) return;
+      events = null;
+      stop.complete();
+      live = false;
+      reconnect = Timer(const Duration(seconds: 5), listen);
+    }
+
     try {
       final request = http.AbortableRequest(
         'GET',
@@ -90,48 +94,36 @@ class _ConsoleState extends State<Console> {
       final response = await client
           .send(request)
           .timeout(const Duration(seconds: 8));
+      if (stop.isCompleted) return;
       if (response.statusCode != 200 ||
           !(response.headers['content-type'] ?? '').startsWith(
             'text/event-stream',
           )) {
-        await response.stream.drain<void>();
+        await response.stream.listen(null).cancel();
+        retry();
         return;
       }
       String? cursor;
-      await for (final line
-          in response.stream
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())
-              .timeout(const Duration(seconds: 35))) {
-        if (stop.isCompleted || !mounted) return;
-        assert(() {
-          debugPrint("SSE line received");
-          return true;
-        }());
-        if (line.startsWith('id: ')) cursor = line.substring(4);
-        if (line == 'data: refresh') {
-          eventId = cursor;
-          live = true;
-          refresh();
-        }
-      }
+      response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(const Duration(seconds: 35))
+          .listen(
+            (line) {
+              if (stop.isCompleted || !mounted) return;
+              if (line.startsWith('id: ')) cursor = line.substring(4);
+              if (line == 'data: refresh') {
+                eventId = cursor;
+                live = true;
+                refresh();
+              }
+            },
+            onError: (Object _) => retry(),
+            onDone: retry,
+            cancelOnError: true,
+          );
     } catch (_) {
-      assert(() {
-        debugPrint("SSE disconnected");
-        return true;
-      }());
-      // Periodic snapshots keep the console usable behind buffering proxies.
-    } finally {
-      if (events == stop) {
-        stop.complete();
-        events = null;
-        live = false;
-        assert(() {
-          debugPrint("SSE retry scheduled");
-          return true;
-        }());
-        reconnect = Timer(const Duration(seconds: 5), listen);
-      }
+      retry();
     }
   }
 
