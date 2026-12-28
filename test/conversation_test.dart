@@ -686,7 +686,7 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       expect(snapshots, greaterThan(first));
-      for (var i = 0; i < 26 && cursors.length < 3; i++) {
+      for (var i = 0; i < 26 && !cursors.contains('fixture:1'); i++) {
         await tester.pump(const Duration(seconds: 3));
       }
       await tester.pumpAndSettle();
