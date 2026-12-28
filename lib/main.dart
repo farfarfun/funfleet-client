@@ -474,9 +474,17 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     var choices = catalog;
     var loadingModels = false;
     final kind = agent;
-    final label = kind == 'pi' ? 'Pi' : 'Claude';
+    final label = switch (kind) {
+      'pi' => 'Pi',
+      'opencode' => 'OpenCode',
+      _ => 'Claude',
+    };
     final catalogMachine =
-        (kind == 'pi' || kind == 'claude') &&
+        (kind == 'pi' ||
+                kind == 'claude' ||
+                (kind == 'opencode' &&
+                    currentMachine?['opencodeModels'] == 1 &&
+                    worktree == null)) &&
             currentMachine?['project'] == 1 &&
             currentMachine?['online'] == 1
         ? machine
@@ -522,7 +530,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                               final response = await client
                                   .get(
                                     endpoint('fleet')
-                                        .resolve('/api/$path/$kind-models'),
+                                        .resolve('/api/$path/$kind-models')
+                                        .replace(
+                                          queryParameters:
+                                              kind == 'opencode' &&
+                                                  selected == null
+                                              ? {'cwd': workspaceName}
+                                              : null,
+                                        ),
                                     headers: headers,
                                   )
                                   .timeout(const Duration(seconds: 15));
@@ -533,6 +548,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 for (final item in data['availableModels']) {
                                   final id = kind == 'claude'
                                       ? item['value'] as String
+                                      : kind == 'opencode'
+                                      ? item['modelId'] as String
                                       : "${item['provider']}/${item['modelId']}";
                                   final supported =
                                       item[kind == 'claude'

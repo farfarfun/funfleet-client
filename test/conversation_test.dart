@@ -102,6 +102,13 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/machines/alpha/opencode-models') {
+        expectSync(request.url.queryParameters['cwd'], isNotEmpty);
+        return http.Response(
+          '{"success":true,"availableModels":[{"modelId":"provider/demo"}]}',
+          200,
+        );
+      }
       if (request.url.path == '/api/machines/alpha/claude-models') {
         expectSync(request.method, 'GET');
         return http.Response(
@@ -470,6 +477,7 @@ void main() {
             {
               'name': 'alpha',
               'project': 1,
+              'opencodeModels': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
               'codexCatalog': [
@@ -1233,6 +1241,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('opencode').last);
       await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查询 OpenCode 可用模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('从执行机选择模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('provider/demo').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
       await tester.enterText(input, 'deny test');
       await chord(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
@@ -1240,6 +1258,7 @@ void main() {
       await tester.tap(find.text('发送'));
       await tester.pumpAndSettle();
       expect(sent.last['denyToolRequests'], true);
+      expect(sent.last['model'], 'provider/demo');
       expect(find.text('本轮拒绝工具审批请求'), findsNothing);
       await tester.binding.setSurfaceSize(const Size(360, 740));
       addTearDown(() => tester.binding.setSurfaceSize(null));
