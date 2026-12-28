@@ -286,7 +286,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   String? incoming;
-  (String, String)? incomingFile;
+  (String, String, int)? incomingFile;
   String progressPin = 'jobs';
   bool concise = false, enterSends = kIsWeb;
   Map<String, String> chatKeys = chatDefaults;
@@ -320,12 +320,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   } else if (mounted &&
                       text is Map &&
                       text['id'] is String &&
+                      text['count'] is int &&
+                      (text['count'] as int) >= 1 &&
+                      (text['count'] as int) <= 8 &&
                       const ['png', 'jpg', 'txt'].contains(text['ext'])) {
                     setState(() {
                       incoming = null;
                       incomingFile = (
                         text['id'] as String,
                         text['ext'] as String,
+                        text['count'] as int,
                       );
                     });
                   }
@@ -1049,32 +1053,38 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     );
   }
 
-  Future<List<XFile>> readSharedFile((String, String) share) async {
-    final (id, ext) = share;
-    final data = await const MethodChannel('funfleet/shared-file')
-        .invokeMethod<Uint8List>('read', id)
+  Future<List<XFile>> readSharedFile((String, String, int) share) async {
+    final (id, ext, count) = share;
+    final batch = await const MethodChannel('funfleet/shared-file')
+        .invokeListMethod<Uint8List>('read', id)
         .timeout(const Duration(seconds: 10));
-    if (data == null ||
-        data.isEmpty ||
-        data.length > 1048576 ||
-        ext == 'png' &&
-            !listEquals(data.take(8).toList(), const [
-              137,
-              80,
-              78,
-              71,
-              13,
-              10,
-              26,
-              10,
-            ]) ||
-        ext == 'jpg' &&
-            !listEquals(data.take(3).toList(), const [255, 216, 255]))
-      throw const FormatException();
-    return [XFile.fromData(data, path: 'shared.$ext', name: 'shared.$ext')];
+    if (batch == null || batch.length != count) throw const FormatException();
+    var remaining = 1048576;
+    return batch.indexed.map((entry) {
+      final (i, data) = entry;
+      remaining -= data.length;
+      if (data.isEmpty ||
+          remaining < 0 ||
+          ext == 'png' &&
+              !listEquals(data.take(8).toList(), const [
+                137,
+                80,
+                78,
+                71,
+                13,
+                10,
+                26,
+                10,
+              ]) ||
+          ext == 'jpg' &&
+              !listEquals(data.take(3).toList(), const [255, 216, 255]))
+        throw const FormatException();
+      final name = count == 1 ? 'shared.$ext' : 'shared-${i + 1}.$ext';
+      return XFile.fromData(data, path: name, name: name);
+    }).toList();
   }
 
-  Future<void> attach({(String, String)? share}) async {
+  Future<void> attach({(String, String, int)? share}) async {
     if (sending || scheduled != null) return;
     setState(() => sending = true);
     final session = selected;
@@ -5060,7 +5070,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           ),
         if (incomingFile case final share?)
           ListTile(
-            title: Text('收到分享文件（${share.$2}）'),
+            title: Text('收到分享文件（${share.$3} 个 ${share.$2}）'),
             subtitle: const Text('点击读取并加入本地附件，最多 1 MiB，不会自动发送。'),
             trailing: IconButton(
               tooltip: '忽略文件',

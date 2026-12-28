@@ -14,7 +14,7 @@ import io.flutter.plugin.common.EventChannel
 class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
     private var shares: EventChannel.EventSink? = null
 
-    private var pending: Pair<String, Uri>? = null
+    private var pending: Pair<String, List<Uri>>? = null
     private val reader = Executors.newSingleThreadExecutor()
 
     override fun onDestroy() {
@@ -36,17 +36,21 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
                 pending = null
                 reader.execute {
                     val data = runCatching {
-                        contentResolver.openInputStream(item.second)?.use { stream ->
-                            val buffer = ByteArray(1048577)
-                            var size = 0
-                            while (size < buffer.size) {
-                                val n = stream.read(buffer, size, buffer.size - size)
-                                if (n < 0) break
-                                require(n > 0)
-                                size += n
+                        val buffer = ByteArray(1048577)
+                        var remaining = buffer.size - 1
+                        item.second.map { uri ->
+                            requireNotNull(contentResolver.openInputStream(uri)).use { stream ->
+                                var size = 0
+                                while (size <= remaining) {
+                                    val n = stream.read(buffer, size, remaining + 1 - size)
+                                    if (n < 0) break
+                                    require(n > 0)
+                                    size += n
+                                }
+                                require(size in 1..remaining)
+                                remaining -= size
+                                buffer.copyOf(size)
                             }
-                            require(size in 1..1048576)
-                            buffer.copyOf(size)
                         }
                     }.getOrNull()
                     runOnUiThread {
@@ -73,7 +77,19 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
 
     private fun receive(source: Intent) {
         val sink = shares ?: return
-        if (source.action != Intent.ACTION_SEND) return
+        if (source.action != Intent.ACTION_SEND && source.action != Intent.ACTION_SEND_MULTIPLE) return
+        try {
+            parse(source, sink)
+        } catch (_: RuntimeException) {
+            // Other apps may provide malformed parcelables.
+            sink.error("invalid", "Invalid share", null)
+        } finally {
+            source.action = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun parse(source: Intent, sink: EventChannel.EventSink) {
         pending = null
         val ext = when (source.type) {
             "image/png" -> "png"
@@ -81,18 +97,28 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
             "text/plain" -> "txt"
             else -> return
         }
+        val uris = linkedSetOf<Uri>()
         if (source.hasExtra(Intent.EXTRA_STREAM)) {
-            @Suppress("DEPRECATION")
-            val uri = runCatching { source.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) }.getOrNull()
+            if (source.action == Intent.ACTION_SEND_MULTIPLE) {
+                uris.addAll(requireNotNull(source.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)))
+            } else {
+                uris.add(requireNotNull(source.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)))
+            }
             source.removeExtra(Intent.EXTRA_STREAM)
+        }
+        source.clipData?.let { clip ->
+            repeat(clip.itemCount) { clip.getItemAt(it).uri?.let(uris::add) }
+        }
+        if (uris.isNotEmpty()) {
             val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
-            if (uri == null || uri.scheme != "content" || uri.authority.isNullOrBlank() ||
-                (source.flags and read) == 0 ||
-                checkUriPermission(uri, Process.myPid(), Process.myUid(), read) != PackageManager.PERMISSION_GRANTED
-            ) return
+            require(uris.size <= 8 && (source.flags and read) != 0)
+            for (uri in uris) {
+                require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
+                require(checkUriPermission(uri, Process.myPid(), Process.myUid(), read) == PackageManager.PERMISSION_GRANTED)
+            }
             val id = UUID.randomUUID().toString()
-            pending = id to uri
-            sink.success(mapOf("id" to id, "ext" to ext))
+            pending = id to uris.toList()
+            sink.success(mapOf("id" to id, "ext" to ext, "count" to uris.size))
             return
         }
         if (ext != "txt") return
