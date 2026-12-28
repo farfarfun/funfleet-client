@@ -1646,7 +1646,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   String? branchKey, branchBody;
-  Future<void> branch(Map message) async {
+  Future<void> branch(Map message, {bool native = false}) async {
     final source = selected;
     if (source == null || sending || machine == null) return;
     var instruction = '';
@@ -1664,83 +1664,102 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     destinations.putIfAbsent(here, () => false);
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('从这条消息创建分支'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('把此前的对话文本作为参考交给新会话，保留原会话。文件不会回退。含图片或附件的历史暂不支持。'),
-                if (destinations.length > 1)
-                  DropdownButton<(String, String)>(
-                    value: destination,
-                    isExpanded: true,
-                    items: [
-                      for (final pair in destinations.keys)
-                        DropdownMenuItem(
-                          value: pair,
-                          child: Text(
-                            '目标 · ${pair.$1} / ${pair.$2}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) => update(() {
-                      destination = value!;
-                      if (destinations[destination] != true)
-                        separate = false;
-                      else if (worktree != null)
-                        separate = true;
-                    }),
-                  ),
-                if (destination != here)
-                  const Text('将向目标机器发送选定的对话文本，可能包含敏感信息。请确认目标可信。项目文件不会随之复制。'),
-                DropdownButton<String>(
-                  value: target,
-                  isExpanded: true,
-                  items: [
-                    for (final id in ['codex', 'claude'])
-                      DropdownMenuItem(value: id, child: Text(id)),
-                  ],
-                  onChanged: (value) => update(() => target = value!),
+      builder: (context) => native
+          ? AlertDialog(
+              title: const Text('创建 Codex 原生分支？'),
+              content: const Text('复制最新完成的对话，保留原会话。两个会话共用当前工作目录，不会自动发送新消息。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
                 ),
-                CheckboxListTile(
-                  title: const Text('包含这条消息及回复'),
-                  value: include,
-                  onChanged: (value) => update(() => include = value!),
-                ),
-                if (destinations[destination] == true)
-                  CheckboxListTile(
-                    title: const Text('从 HEAD 创建独立工作树'),
-                    value: separate,
-                    onChanged: (value) => update(() => separate = value!),
-                  ),
-                if (destination == here && worktree != null && !separate)
-                  const Text('新会话将沿用原工作树，能看到未提交的修改。两个会话共享文件，任务依次执行。'),
-                TextField(
-                  maxLines: 3,
-                  maxLength: 4096,
-                  decoration: const InputDecoration(labelText: '新分支指令'),
-                  onChanged: (text) => instruction = text.trim(),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('创建并打开'),
                 ),
               ],
+            )
+          : StatefulBuilder(
+              builder: (context, update) => AlertDialog(
+                title: const Text('从这条消息创建分支'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        '把此前的对话文本作为参考交给新会话，保留原会话。文件不会回退。含图片或附件的历史暂不支持。',
+                      ),
+                      if (destinations.length > 1)
+                        DropdownButton<(String, String)>(
+                          value: destination,
+                          isExpanded: true,
+                          items: [
+                            for (final pair in destinations.keys)
+                              DropdownMenuItem(
+                                value: pair,
+                                child: Text(
+                                  '目标 · ${pair.$1} / ${pair.$2}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) => update(() {
+                            destination = value!;
+                            if (destinations[destination] != true)
+                              separate = false;
+                            else if (worktree != null)
+                              separate = true;
+                          }),
+                        ),
+                      if (destination != here)
+                        const Text(
+                          '将向目标机器发送选定的对话文本，可能包含敏感信息。请确认目标可信。项目文件不会随之复制。',
+                        ),
+                      DropdownButton<String>(
+                        value: target,
+                        isExpanded: true,
+                        items: [
+                          for (final id in ['codex', 'claude'])
+                            DropdownMenuItem(value: id, child: Text(id)),
+                        ],
+                        onChanged: (value) => update(() => target = value!),
+                      ),
+                      CheckboxListTile(
+                        title: const Text('包含这条消息及回复'),
+                        value: include,
+                        onChanged: (value) => update(() => include = value!),
+                      ),
+                      if (destinations[destination] == true)
+                        CheckboxListTile(
+                          title: const Text('从 HEAD 创建独立工作树'),
+                          value: separate,
+                          onChanged: (value) => update(() => separate = value!),
+                        ),
+                      if (destination == here && worktree != null && !separate)
+                        const Text('新会话将沿用原工作树，能看到未提交的修改。两个会话共享文件，任务依次执行。'),
+                      TextField(
+                        maxLines: 3,
+                        maxLength: 4096,
+                        decoration: const InputDecoration(labelText: '新分支指令'),
+                        onChanged: (text) => instruction = text.trim(),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      if (instruction.isNotEmpty) Navigator.pop(context, true);
+                    },
+                    child: const Text('创建并发送'),
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (instruction.isNotEmpty) Navigator.pop(context, true);
-              },
-              child: const Text('创建并发送'),
-            ),
-          ],
-        ),
-      ),
     );
     if (confirm != true || !mounted || !connected || source != selected) return;
     final body = {
@@ -1755,7 +1774,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'instruction': instruction,
     };
     final signature = jsonEncode([source, body]);
-    if (branchBody != signature) {
+    if (!native && branchBody != signature) {
       branchKey = const Uuid().v4();
       branchBody = signature;
     }
@@ -1763,13 +1782,24 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     try {
       final response = await client
           .post(
-            endpoint('fleet').resolve('/api/sessions/$source/branch'),
+            endpoint('fleet')
+                .resolve('/api/sessions/$source/${native ? "fork" : "branch"}'),
             headers: headers,
-            body: jsonEncode({...body, 'requestId': branchKey}),
+            body: jsonEncode(
+              native
+                  ? {'latestCompleted': true}
+                  : {...body, 'requestId': branchKey},
+            ),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(Duration(seconds: native ? 16 : 8));
       if (!mounted || !connected || source != selected) return;
-      if ([400, 404, 409, 413].contains(response.statusCode)) {
+      if (native && response.statusCode == 409) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法复制当前会话，请刷新并检查执行机及最新消息。')),
+        );
+        return;
+      }
+      if (!native && [400, 404, 409, 413].contains(response.statusCode)) {
         final reason = jsonDecode(utf8.decode(response.bodyBytes))['error'];
         final message = switch (reason) {
           'Source machine offline' => '源机器离线，请在机器上线后重试。',
@@ -1804,8 +1834,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('未确认分支结果。请检查会话是否空闲、历史大小与目标 Agent，原样重试可避免重复。'),
+          SnackBar(
+            content: Text(
+              native
+                  ? '未确认原生分支结果，请先刷新会话列表，避免重复创建。'
+                  : '未确认分支结果。请检查会话是否空闲、历史大小与目标 Agent，原样重试可避免重复。',
+            ),
           ),
         );
     } finally {
@@ -4571,6 +4605,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                   TextButton(
                                     onPressed: sending ? null : () => branch(m),
                                     child: const Text('创建分支'),
+                                  ),
+                                if (m['canForkLatest'] == true)
+                                  TextButton(
+                                    onPressed: sending
+                                        ? null
+                                        : () => branch(m, native: true),
+                                    child: const Text('原生分支'),
                                   ),
                                 if (m['planMode'] == true)
                                   const Text(' · 计划模式'),

@@ -341,6 +341,10 @@ void main() {
         sent.add(body);
         return http.Response(jsonEncode({'entry': body}), 201);
       }
+      if (request.url.path == '/api/sessions/root/fork') {
+        sent.add(jsonDecode(request.body));
+        return http.Response('', 409);
+      }
       if (request.url.path == '/api/sessions/root/branch') {
         sent.add(jsonDecode(request.body));
         return http.Response('{"sessionId":"branch-child"}', 200);
@@ -463,6 +467,7 @@ void main() {
                     'chatOutput': 'reply',
                     'chatSummary': 'review now',
                     'id': 'turn',
+                    'canForkLatest': steered && !desktop,
                     'state': steered ? 'done' : 'running',
                     'steerable': 1,
                     if (steered)
@@ -843,6 +848,15 @@ void main() {
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);
       expect(find.text('fixture tool'), findsNothing);
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      await tester.ensureVisible(find.text('原生分支'));
+      await tester.tap(find.text('原生分支'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('创建并打开'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast(), {'latestCompleted': true});
+      expect(find.textContaining('无法复制当前会话'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('草稿清单'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '输入草稿…'), 'note');
