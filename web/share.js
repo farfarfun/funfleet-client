@@ -12,13 +12,15 @@ if (location.hash.startsWith('#share=')) {
 }
 
 window.funfleetTakePairingToken = (() => {
-  const fields = new URLSearchParams(location.hash.slice(1));
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const fields = fragment.has('token') ? fragment : new URLSearchParams(location.search);
   let token = null;
   if (fields.has('token')) {
     history.replaceState(null, '', location.pathname);
     try {
       const hub = new URL(fields.get('hub'));
-      if (hub.origin === location.origin && hub.pathname === '/' &&
+      if (fields.getAll('token').length === 1 && fields.getAll('hub').length === 1 &&
+          hub.origin === location.origin && hub.pathname === '/' &&
           !hub.username && !hub.password && !hub.search && !hub.hash) {
         token = fields.get('token');
       }

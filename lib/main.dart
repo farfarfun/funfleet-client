@@ -17,6 +17,7 @@ import 'job_meter.dart';
 import 'question.dart';
 import 'context_usage.dart';
 import 'passkeys.dart';
+import 'pairing.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
@@ -194,7 +195,8 @@ class _ConsoleState extends State<Console> {
   @override
   void initState() {
     super.initState();
-    token.text = takePairingToken() ?? "";
+    final pairingToken = takePairingToken();
+    if (kIsWeb && preset.isEmpty) token.text = pairingToken ?? "";
     if (kIsWeb && preset.isEmpty && Uri.base.scheme == 'https') {
       telegram = takeTelegram();
     }
@@ -2184,6 +2186,30 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  Future<void> pastePairing() async {
+    ClipboardData? data;
+    try {
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } on PlatformException {
+      if (mounted) setState(() => error = '无法读取剪贴板，请手动填写地址和令牌');
+      return;
+    }
+    if (!mounted || connected || refreshing) return;
+    final pair = pairingLink(data?.text ?? '');
+    if (pair == null) {
+      setState(() => error = '配对链接无效，请核对 HTTPS 地址与配对码');
+      return;
+    }
+    setState(() {
+      server.text = pair.origin;
+      token.text = pair.code;
+      cloudflare = viaTelegram = viaPasskey = false;
+      error = null;
+    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('请核对 Hub 地址，确认可信后再连接。')));
+  }
+
   Widget login() => Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -2207,7 +2233,12 @@ class _ConsoleState extends State<Console> {
                 enabled: !refreshing,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
+                  suffixIcon: IconButton(
+                    onPressed: refreshing ? null : pastePairing,
+                    icon: const Icon(Icons.content_paste),
+                    tooltip: '粘贴配对链接',
+                  ),
                   labelText: 'Hub 地址',
                   hintText: 'https://hub.example.com',
                 ),
