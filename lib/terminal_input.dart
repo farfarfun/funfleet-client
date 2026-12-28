@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 class TerminalInput extends StatefulWidget {
   const TerminalInput({required this.challenge, required this.send, super.key});
   final String challenge;
-  final Future<bool> Function(String, String, Map<String, String>) send;
+  final Future<bool> Function(String, String, Map<String, Object>) send;
 
   @override
   State<TerminalInput> createState() => _TerminalInputState();
@@ -30,11 +30,16 @@ class _TerminalInputState extends State<TerminalInput> {
       return;
     }
     setState(() => busy = true);
-    final ok = await widget.send(
-      code.text.trim(),
-      challenge,
-      key == null ? {'text': text.text} : {'key': key},
-    );
+    final ok = await widget.send(code.text.trim(), challenge, switch (key) {
+      null => {'text': text.text},
+      '80x24' => {
+        'resize': [80, 24],
+      },
+      '120x36' => {
+        'resize': [120, 36],
+      },
+      _ => {'key': key},
+    });
     if (!mounted) return;
     setState(() {
       busy = false;
@@ -92,10 +97,18 @@ class _TerminalInputState extends State<TerminalInput> {
                   'Left',
                   'Right',
                   'C-c',
+                  '80x24',
+                  '120x36',
+                  'Disconnect',
                 ])
                   PopupMenuItem(
                     value: key,
-                    child: Text(key == 'Enter' ? 'Enter · 回车执行' : key),
+                    child: Text(switch (key) {
+                      'Enter' => 'Enter · 回车执行',
+                      'Disconnect' => '停止共享并关闭专用终端',
+                      '80x24' || '120x36' => '调整窗口 · $key',
+                      _ => key,
+                    }),
                   ),
               ],
             ),

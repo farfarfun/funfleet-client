@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('typing and enter require separate challenges', (tester) async {
-    final sent = <Map<String, String>>[];
+    final sent = <Map<String, Object>>[];
     Future<void> show(String challenge) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -46,5 +46,14 @@ void main() {
       {'text': 'hello'},
       {'key': 'Enter'},
     ]);
+    await show('third');
+    await tester.tap(find.byTooltip('发送按键'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('调整窗口 · 80x24'));
+    await tester.tap(find.text('调整窗口 · 80x24'));
+    await tester.pumpAndSettle();
+    expect(sent.last, {
+      'resize': [80, 24],
+    });
   });
 }
