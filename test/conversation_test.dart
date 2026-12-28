@@ -1100,6 +1100,10 @@ void main() {
       await tester.ensureVisible(find.text('复制草稿清单和草稿附件'));
       await tester.tap(find.text('复制草稿清单和草稿附件'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('向目标 Agent 发送历史消息附件'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('向目标 Agent 发送历史消息附件'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
           of: find.byType(AlertDialog),

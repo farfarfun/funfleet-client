@@ -1660,6 +1660,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     var target = agent == 'claude' ? 'claude' : 'codex';
     var include = true;
     var copyScratch = false;
+    var sendAttachments = false;
     var separate = worktree != null;
     final destinations = <(String, String), bool>{
       for (final m in machines)
@@ -1735,9 +1736,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                        '把此前的对话文本作为参考交给新会话，保留原会话。文件不会回退。含图片或附件的历史暂不支持。',
-                      ),
+                      const Text('把此前的对话文本作为参考交给新会话，保留原会话。文件不会回退。默认拒绝含附件的历史。'),
                       if (destinations.length > 1)
                         DropdownButton<(String, String)>(
                           value: destination,
@@ -1755,6 +1754,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           onChanged: (value) => update(() {
                             destination = value!;
                             copyScratch = false;
+                            sendAttachments = false;
                             if (destinations[destination] != true)
                               separate = false;
                             else if (worktree != null)
@@ -1773,6 +1773,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           title: const Text('复制草稿清单和草稿附件'),
                           subtitle: const Text('只复制到 Hub 新会话，不随指令发送给执行机。'),
                         ),
+                      if (destination != here)
+                        CheckboxListTile(
+                          value: sendAttachments,
+                          onChanged: (value) =>
+                              update(() => sendAttachments = value == true),
+                          title: const Text('向目标 Agent 发送历史消息附件'),
+                          subtitle: const Text(
+                            '将选定范围内的附件交给目标机器和模型，最多 8 个，共 1 MiB。请先核对敏感内容。',
+                          ),
+                        ),
                       DropdownButton<String>(
                         value: target,
                         isExpanded: true,
@@ -1780,12 +1790,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           for (final id in ['codex', 'claude'])
                             DropdownMenuItem(value: id, child: Text(id)),
                         ],
-                        onChanged: (value) => update(() => target = value!),
+                        onChanged: (value) => update(() {
+                          target = value!;
+                          sendAttachments = false;
+                        }),
                       ),
                       CheckboxListTile(
                         title: const Text('包含这条消息及回复'),
                         value: include,
-                        onChanged: (value) => update(() => include = value!),
+                        onChanged: (value) => update(() {
+                          include = value!;
+                          sendAttachments = false;
+                        }),
                       ),
                       if (destinations[destination] == true)
                         CheckboxListTile(
@@ -1825,6 +1841,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         'targetMachine': destination.$1,
         'targetWorkspace': destination.$2,
         if (copyScratch) 'copyScratch': true,
+        if (sendAttachments) 'sendAttachments': true,
       },
       'messageId': message['id'],
       'boundary': include ? 'after' : 'before',
