@@ -16,6 +16,12 @@ class _QuestionDialogState extends State<QuestionDialog> {
   final options = <String, String>{};
   final selected = <String>{};
   String text = '';
+  final input = TextEditingController();
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -61,7 +67,10 @@ class _QuestionDialogState extends State<QuestionDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text("会话 ${request['thread']}"),
-            if (optional) const Text('可选回答，当前任务仍在进行'),
+            if (request['afterTurn'] == 1)
+              const Text('当前轮已结束。回答会在原会话排队发起新一轮，可能产生费用。')
+            else if (optional)
+              const Text('可选回答，当前任务仍在进行'),
             SelectableText(question),
             for (final item in options.entries)
               if (multiple)
@@ -77,6 +86,16 @@ class _QuestionDialogState extends State<QuestionDialog> {
                     }
                   }),
                 )
+              else if (request['afterTurn'] == 1)
+                ListTile(
+                  title: Text(item.key),
+                  subtitle: item.value.isEmpty ? null : Text(item.value),
+                  selected: text == item.key,
+                  onTap: () => setState(() {
+                    text = item.key;
+                    input.text = text;
+                  }),
+                )
               else
                 ListTile(
                   title: Text(item.key),
@@ -84,6 +103,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
                   onTap: () => Navigator.pop(context, item.key),
                 ),
             TextField(
+              controller: input,
               maxLength: 1000,
               decoration: InputDecoration(
                 labelText: multiple ? '补充回答（请勿输入凭据）' : '回答（请勿输入凭据）',

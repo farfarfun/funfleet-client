@@ -5,6 +5,38 @@ import 'package:funfleet_client/question.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('late answer requires a separate submission', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuestionDialog({
+            'thread': 'thread',
+            'machine': 'alpha',
+            'agent': 'codex',
+            'afterTurn': 1,
+            'details': jsonEncode({
+              'isBlocking': false,
+              'question': 'Continue?',
+              'options': [
+                {'label': 'Go'},
+              ],
+            }),
+          }),
+        ),
+      ),
+    );
+    expect(find.textContaining('可能产生费用'), findsOneWidget);
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Go',
+    );
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
+  });
   testWidgets(
     'multi-select waits for confirmation and sends options in display order',
     (tester) async {
