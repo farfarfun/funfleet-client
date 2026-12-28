@@ -33,11 +33,14 @@ void main() {
     tester,
   ) async {
     const pendingKey = 'read:https://fixture.example:space:previous';
+    const racingKey = 'read:https://fixture.example:space:race';
     const otherKey = 'read:https://fixture.example:other:previous';
     SharedPreferences.setMockInitialValues({
       pendingKey: <String>['2', '3'],
+      racingKey: <String>['1', '2', 'old'],
       otherKey: <String>['0', '1'],
     });
+    var races = 0;
     var deliveries = 0;
     final sent = <Map>[];
     final cursors = <String?>[];
@@ -144,6 +147,17 @@ void main() {
         snapshots++;
         if (snapshots == 2) return http.Response("", 401);
         activeFilter = request.url.queryParameters['active'] == 'true';
+      }
+      if (request.url.path == '/api/sessions/race/read-state') {
+        races++;
+        final prefs = await SharedPreferences.getInstance();
+        if (races == 1) {
+          expectSync(jsonDecode(request.body)['readRevision'], 2);
+          await prefs.setStringList(racingKey, ['1', '3', 'new']);
+          return http.Response('{}', 200);
+        }
+        expectSync(jsonDecode(request.body)['readRevision'], 3);
+        return http.Response('{}', 403);
       }
       if (request.url.path == '/api/sessions/previous/read-state') {
         expectSync(jsonDecode(request.body), {
@@ -407,6 +421,8 @@ void main() {
       expect(deliveries, 2);
       final saved = await SharedPreferences.getInstance();
       expect(saved.containsKey(pendingKey), isFalse);
+      expect(races, 2);
+      expect(saved.containsKey(racingKey), isFalse);
       expect(saved.containsKey(otherKey), isTrue);
       expect(find.byTooltip('用量与存储'), findsOneWidget);
       await tester.tap(find.text('全部会话').last);

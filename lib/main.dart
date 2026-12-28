@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -1378,11 +1378,11 @@ class _ConsoleState extends State<Console> {
       if (!mounted || !connected || prefix != readPrefix) return;
       final id = key.substring(prefix.length);
       final entry = prefs.getStringList(key);
-      if (entry == null || entry.length != 2) continue;
+      if (entry == null || (entry.length != 2 && entry.length != 3)) continue;
       final version = int.tryParse(entry.first);
-      final revision = int.tryParse(entry.last);
+      final revision = int.tryParse(entry[1]);
       if (version != null && revision != null) {
-        await markRead(id, version, revision, automatic: true, replay: true);
+        await markRead(id, version, revision, automatic: true, replay: entry);
       }
     }
   }
@@ -1392,7 +1392,7 @@ class _ConsoleState extends State<Console> {
     int version,
     int? revision, {
     bool automatic = false,
-    bool replay = false,
+    List<String>? replay,
   }) async {
     if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) return;
     final prefix = readPrefix;
@@ -1402,9 +1402,10 @@ class _ConsoleState extends State<Console> {
     final uri = endpoint('fleet').resolve('/api/sessions/$id/read-state');
     final auth = headers;
     try {
-      if (automatic && !replay && prefs != null) {
+      final operation = replay ?? ['$version', '$revision', const Uuid().v4()];
+      if (automatic && replay == null && prefs != null) {
         try {
-          await prefs.setStringList(key, ['$version', '$revision']);
+          await prefs.setStringList(key, operation);
         } catch (_) {}
       }
       if (!mounted || !connected || prefix != readPrefix) return;
@@ -1419,13 +1420,16 @@ class _ConsoleState extends State<Console> {
             }),
           )
           .timeout(const Duration(seconds: 8));
-      if (prefs != null && [200, 400, 404, 409].contains(response.statusCode)) {
+      if (automatic &&
+          prefs != null &&
+          [200, 400, 403, 404, 409].contains(response.statusCode) &&
+          listEquals(prefs.getStringList(key), operation)) {
         try {
           await prefs.remove(key);
         } catch (_) {}
       }
       if (response.statusCode != 200) throw const FormatException();
-      if (!replay && mounted && connected && prefix == readPrefix)
+      if (replay == null && mounted && connected && prefix == readPrefix)
         await refresh();
     } catch (_) {
       if (!automatic && mounted)
