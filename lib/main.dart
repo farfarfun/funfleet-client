@@ -502,6 +502,76 @@ class _ConsoleState extends State<Console> {
     ),
   );
 
+  Future<void> project(String machine, String action) async {
+    final body = {'action': action};
+    if (action == 'search' || action == 'show') {
+      var input = '';
+      final value = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(action == 'search' ? '搜索 HEAD 文本' : '读取 HEAD 中的文件'),
+          content: TextField(
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: action == 'search' ? '关键词' : '相对路径',
+            ),
+            onChanged: (s) => input = s,
+            onSubmitted: (s) => Navigator.pop(context, s),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, input),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || value == null || value.trim().isEmpty) return;
+      body[action == 'search' ? 'query' : 'path'] = value;
+    }
+    setState(() => sending = true);
+    try {
+      final response = await client
+          .post(
+            endpoint('machines/${Uri.encodeComponent(machine)}/project'),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (!mounted || !connected) return;
+      if (response.statusCode != 200) throw const FormatException();
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      final output = data['output'] as String;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('$machine · $action${data["success"] ? "" : " 执行失败"}'),
+          content: SizedBox(
+            width: 760,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                output.isEmpty ? '无结果' : output,
+                style: const TextStyle(fontFamily: 'monospace'),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('项目查询失败，请检查路径或机器状态。')));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   Widget sidebar() => Material(
     color: const Color(0xff12213a),
     child: Theme(
@@ -529,6 +599,21 @@ class _ConsoleState extends State<Console> {
                 color: m['online'] == 1 ? Colors.tealAccent : Colors.grey,
               ),
               title: Text(m['name']),
+              trailing: m['project'] == 1 && m['online'] == 1
+                  ? PopupMenuButton<String>(
+                      enabled: !sending,
+                      tooltip: '查看 Git 项目',
+                      icon: const Icon(Icons.folder_open),
+                      onSelected: (action) => project(m['name'], action),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'status', child: Text('Git 状态')),
+                        PopupMenuItem(value: 'diff', child: Text('与 HEAD 的差异')),
+                        PopupMenuItem(value: 'files', child: Text('文件列表')),
+                        PopupMenuItem(value: 'show', child: Text('查看文件')),
+                        PopupMenuItem(value: 'search', child: Text('搜索内容')),
+                      ],
+                    )
+                  : null,
               subtitle: Text(m['online'] == 1 ? m['agents'].join(' · ') : '离线'),
               onTap: sending
                   ? null
