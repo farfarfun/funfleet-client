@@ -3980,7 +3980,12 @@ class _ConsoleState extends State<Console> {
                         (text[cursor - 1] == r'$' && agent == 'codex') ||
                         (cursor == 1 &&
                             text[0] == '/' &&
-                            ['codex', 'claude', 'copilot'].contains(agent))) &&
+                            [
+                              'codex',
+                              'claude',
+                              'copilot',
+                              'opencode',
+                            ].contains(agent))) &&
                     (cursor == 1 || text[cursor - 2].trim().isEmpty))
                   mention(text[cursor - 1]);
               },
