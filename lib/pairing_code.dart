@@ -29,13 +29,16 @@ class _PairingCodeState extends State<PairingCode> {
             Text(widget.origin),
             const Text('二维码含长期访问令牌。仅在可信设备上扫描，请勿截图或分享。'),
             if (reveal)
-              QrImageView(
-                data: data,
-                size: 244,
-                backgroundColor: Colors.white,
-                padding: const EdgeInsets.all(16),
-                semanticsLabel: '设备配对二维码',
-                errorStateBuilder: (_, _) => const Text('无法生成二维码，请手动填写配对信息。'),
+              SizedBox.square(
+                dimension: 244,
+                child: QrImageView(
+                  data: data,
+
+                  backgroundColor: Colors.white,
+                  padding: const EdgeInsets.all(16),
+                  semanticsLabel: '设备配对二维码',
+                  errorStateBuilder: (_, _) => const Text('无法生成二维码，请手动填写配对信息。'),
+                ),
               ),
           ],
         ),
