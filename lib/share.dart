@@ -13,3 +13,5 @@ String? takeTelegram() => null;
 bool get passkeysSupported => false;
 Future<String> credential(bool register, String raw) =>
     throw UnsupportedError('Web only');
+Future<String> popupCredential(String authorization, String name) =>
+    throw UnsupportedError('Web only');

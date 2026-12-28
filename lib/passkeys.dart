@@ -10,7 +10,12 @@ Future<Map> passkey(
   Uri base, {
   Map<String, String>? headers,
   String? name,
+  bool popup = false,
 }) async {
+  if (popup)
+    return jsonDecode(
+      await popupCredential(headers?['Authorization'] ?? '', name ?? ''),
+    ) as Map;
   final register = headers != null;
   final operation = register ? 'register' : 'login';
   Future<Map> post(String path, Map body) async {
@@ -63,7 +68,11 @@ class _PasskeyDialogState extends State<PasskeyDialog> {
     load();
   }
 
-  Future<void> load({bool add = false, String? remove}) async {
+  Future<void> load({
+    bool add = false,
+    bool popup = false,
+    String? remove,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -78,6 +87,7 @@ class _PasskeyDialogState extends State<PasskeyDialog> {
           client,
           uri,
           headers: headers,
+          popup: popup,
           name: name.trim().isEmpty ? 'Passkey' : name.trim(),
         );
       if (remove != null) {
@@ -141,6 +151,10 @@ class _PasskeyDialogState extends State<PasskeyDialog> {
       TextButton(
         onPressed: busy ? null : () => Navigator.pop(context),
         child: const Text('关闭'),
+      ),
+      TextButton(
+        onPressed: busy ? null : () => load(add: true, popup: true),
+        child: const Text('在弹窗中注册'),
       ),
       FilledButton(
         onPressed: busy ? null : () => load(add: true),

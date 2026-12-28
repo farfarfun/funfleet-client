@@ -33,3 +33,8 @@ Future<String> credential(bool register, String raw) async =>
     (await _credential(register, raw.toJS).toDart).toDart;
 
 bool get androidShares => false;
+
+@JS('funfleetBrowserPasskey')
+external JSPromise<JSString> _popup(JSString authorization, JSString name);
+Future<String> popupCredential(String authorization, String name) async =>
+    (await _popup(authorization.toJS, name.toJS).toDart).toDart;

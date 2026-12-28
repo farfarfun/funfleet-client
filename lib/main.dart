@@ -3312,7 +3312,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   bool get allowPasskey => kIsWeb && preset.isEmpty && passkeysSupported;
-  bool viaPasskey = false;
+  bool viaPasskey = false, popupPasskey = false;
   String? passkeySession;
   String? telegram, telegramId;
   bool viaTelegram = false;
@@ -3330,7 +3330,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     if (viaPasskey && connected && passkeySession == null) return false;
     if (viaPasskey && !connected) {
       try {
-        final result = await passkey(client, endpoint('fleet'));
+        final result = await passkey(
+          client,
+          endpoint('fleet'),
+          popup: popupPasskey,
+        );
         if (!mounted) return false;
         bearer = result['token'] as String;
         passkeySession = result['passkeySession'] as String?;
@@ -3871,17 +3875,19 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               child: Text(refreshing ? '连接中…' : '连接 Hub'),
             ),
             if (allowPasskey)
-              TextButton(
-                onPressed: refreshing
-                    ? null
-                    : () {
-                        viaTelegram = cloudflare = false;
-                        token.clear();
-                        viaPasskey = true;
-                        refresh();
-                      },
-                child: const Text('使用通行密钥登录'),
-              ),
+              for (final popup in [false, true])
+                TextButton(
+                  onPressed: refreshing
+                      ? null
+                      : () {
+                          viaTelegram = cloudflare = false;
+                          token.clear();
+                          viaPasskey = true;
+                          popupPasskey = popup;
+                          refresh();
+                        },
+                  child: Text(popup ? '在弹窗中使用通行密钥登录' : '使用通行密钥登录'),
+                ),
             if (telegram != null) ...[
               if (telegramId != null)
                 Text(
