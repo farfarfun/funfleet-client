@@ -61,3 +61,52 @@
     }
   });
 })();
+
+(() => {
+  const mimeType = 'audio/webm;codecs=opus';
+  window.funfleetCanRecord = Boolean(isSecureContext && navigator.mediaDevices?.getUserMedia &&
+    window.MediaRecorder?.isTypeSupported(mimeType));
+  let active;
+  window.funfleetStopRecording = discard => {
+    const session = active;
+    if (!session) return;
+    if (discard) session.finish(null);
+    else if (session.recorder?.state === 'recording') session.recorder.stop();
+  };
+  window.funfleetRecord = ready => new Promise((resolve, reject) => {
+    if (active || !window.funfleetCanRecord || document.hidden) return reject(new Error());
+    const session = active = {
+      finish(bytes, error) {
+        if (active !== session) return;
+        active = null;
+        clearTimeout(session.timer);
+        session.stream?.getTracks().forEach(track => track.stop());
+        if (error) reject(error);
+        else resolve(bytes);
+      }
+    };
+    navigator.mediaDevices.getUserMedia({audio:true}).then(stream => {
+      if (active !== session) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      session.stream = stream;
+      const recorder = session.recorder = new MediaRecorder(stream, {mimeType});
+      recorder.onerror = event => session.finish(null, event.error || new Error());
+      recorder.ondataavailable = async ({data}) => {
+        if (active !== session) return;
+        try {
+          if (!data.size || data.size > 25 * 1024 * 1024) throw new Error();
+          session.finish(new Uint8Array(await data.arrayBuffer()));
+        } catch (error) { session.finish(null, error); }
+      };
+      recorder.start();
+      session.timer = setTimeout(() => window.funfleetStopRecording(false), 60000);
+      ready();
+    }).catch(error => session.finish(null, error));
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) window.funfleetStopRecording(true);
+  });
+  window.addEventListener('pagehide', () => window.funfleetStopRecording(true));
+})();

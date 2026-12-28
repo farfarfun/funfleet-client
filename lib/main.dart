@@ -152,6 +152,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   void disconnect() {
+    cancelSpeech();
     if (notify) clearNotifications();
     notify = false;
     timer?.cancel();
@@ -1189,7 +1190,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   List transcriptionProviders = const [];
   bool get canTranscribe => owner && transcriptionProviders.isNotEmpty;
 
-  Future<void> transcribeAudio() async {
+  bool recording = false, requestingMic = false;
+  Future<void> transcribeAudio({bool microphone = false}) async {
     if (!canTranscribe || sending || scratch || speech != null) return;
     final thread = selected;
     final scope = readPrefix;
@@ -1204,7 +1206,37 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         endpoint('fleet').origin == uri.origin;
     setState(() => sending = true);
     try {
-      final picked = await openFiles();
+      final List<XFile> picked;
+      if (microphone) {
+        setState(() => requestingMic = true);
+        try {
+          final audio = await recordAudio(() {
+            if (mounted)
+              setState(() {
+                requestingMic = false;
+                recording = true;
+              });
+          });
+          if (audio == null || !current()) return;
+          picked = [
+            XFile.fromData(
+              audio,
+              name: 'recording.webm',
+              path: 'recording.webm',
+            ),
+          ];
+        } catch (_) {
+          if (current())
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('录音失败，请检查麦克风权限和设备。')));
+          return;
+        } finally {
+          if (mounted) setState(() => recording = requestingMic = false);
+        }
+      } else {
+        picked = await openFiles();
+      }
       if (!current() || picked.isEmpty) return;
       const types = {
         'wav': 'wav',
@@ -1287,6 +1319,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   void cancelSpeech() {
+    if (recording || requestingMic) stopRecording(true);
     if (speech == null) return;
     speech = null;
     cancelDictation();
@@ -3105,7 +3138,6 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     linkSubscription?.cancel();
     shareSubscription?.cancel();
-    cancelSpeech();
     disconnect();
     client.close();
     server.dispose();
@@ -5387,6 +5419,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 ),
         ),
         const Divider(),
+        if (recording || requestingMic)
+          Wrap(
+            children: [
+              Text(recording ? '录音中，最多 60 秒。离开页面会丢弃录音。' : '等待麦克风授权…'),
+              if (recording)
+                TextButton(
+                  onPressed: () => stopRecording(false),
+                  child: const Text('停止并选择转写服务'),
+                ),
+              TextButton(
+                onPressed: () => stopRecording(true),
+                child: const Text('取消录音'),
+              ),
+            ],
+          ),
         if (speech != null)
           Text(
             speech!.isEmpty ? '正在本机听写，点击麦克风结束…' : speech!,
@@ -5568,6 +5615,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       model = effort = '';
                     }),
             ),
+            if (canTranscribe && canRecord && !scratch)
+              IconButton(
+                tooltip: '录音转写，上传前需确认',
+                icon: const Icon(Icons.mic_external_on),
+                onPressed: sending || speech != null
+                    ? null
+                    : () => transcribeAudio(microphone: true),
+              ),
             if (canTranscribe && !scratch)
               IconButton(
                 tooltip: '转写音频文件',

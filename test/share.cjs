@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {chromium} = require('playwright-core');
 
 (async () => {
-  const browser = await chromium.launchPersistentContext('', {executablePath:process.env.CHROME_BIN});
+  const browser = await chromium.launchPersistentContext('', {executablePath:process.env.CHROME_BIN,args:['--use-fake-device-for-media-stream']});
   try {
     const page = await browser.newPage();
     const origin = 'http://127.0.0.1:8301';
@@ -43,6 +43,25 @@ const {chromium} = require('playwright-core');
     });
     assert.match(notices[0][1].tag,/^funfleet-activity:.+$/);
     assert.deepEqual(notices,[['FunFleet',{body:'待处理请求 2 · 已结束任务 1 · 待确认提醒 3',tag:notices[0][1].tag}]]);
+    await browser.grantPermissions(['microphone'],{origin});
+    const recording = await page.evaluate(async () => {
+      const devices = navigator.mediaDevices;
+      const capture = devices.getUserMedia.bind(devices);
+      let stream;
+      devices.getUserMedia = async options => stream = await capture(options);
+      const bytes = await window.funfleetRecord(() => setTimeout(() => window.funfleetStopRecording(false),500));
+      if (stream.active) throw Error('microphone still on after stop');
+      const discarded = await window.funfleetRecord(() => window.funfleetStopRecording(true));
+      if (stream.active || discarded !== null) throw Error('microphone still on after cancellation');
+      const hidden = await window.funfleetRecord(() => {
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+      });
+      if (stream.active || hidden !== null) throw Error('background recording');
+      return Array.from(bytes.slice(0,4));
+    });
+    assert.deepEqual(recording,[0x1a,0x45,0xdf,0xa3]);
     const speech = await page.evaluate(async () => {
       const calls = [];
       const events = [];
