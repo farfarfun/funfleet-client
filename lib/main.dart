@@ -214,53 +214,88 @@ class _ConsoleState extends State<Console> {
   List approvals = [], machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
+  bool fast = false;
   Future<void> configure() async {
+    final currentMachine = machines
+        .where((m) => m['name'] == machine)
+        .firstOrNull;
+    final List? catalog = agent == 'codex' && currentMachine != null
+        ? currentMachine['codexModels']
+        : null;
+    var selection = 0;
+    var quick = fast && catalog != null;
     var name = model;
     var level = effort;
     final save = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('模型设置'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                initialValue: model,
-                maxLength: 100,
-                decoration: const InputDecoration(labelText: '模型 ID（留空使用默认值）'),
-                onChanged: (value) => name = value.trim(),
-              ),
-              if (agent == 'codex' || agent == 'claude' || agent == 'pi')
-                DropdownButtonFormField<String>(
-                  initialValue: effort,
-                  decoration: const InputDecoration(labelText: '推理强度'),
-                  items: [
-                    for (final key in ['', 'low', 'medium', 'high'])
-                      DropdownMenuItem(
-                        value: key,
-                        child: Text(key.isEmpty ? '默认' : key),
-                      ),
-                  ],
-                  onChanged: (value) => level = value ?? '',
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('模型设置'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (catalog != null && catalog.isNotEmpty)
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    hint: const Text('从执行机选择模型'),
+                    items: [
+                      for (final id in catalog.toSet())
+                        DropdownMenuItem<String>(value: id, child: Text(id)),
+                    ],
+                    onChanged: (id) => update(() {
+                      name = id!;
+                      selection++;
+                    }),
+                  ),
+                TextFormField(
+                  key: ValueKey(selection),
+                  initialValue: name,
+                  maxLength: 100,
+                  decoration: const InputDecoration(
+                    labelText: '模型 ID（留空使用默认值）',
+                  ),
+                  onChanged: (value) => name = value.trim(),
                 ),
-            ],
+                if (catalog != null)
+                  CheckboxListTile(
+                    title: const Text('快速模式（仅本轮）'),
+                    subtitle: const Text('可能额外计费，取决于模型和账户权限'),
+                    value: quick,
+                    onChanged: (checked) => update(() => quick = checked!),
+                  ),
+                if (agent == 'codex' || agent == 'claude' || agent == 'pi')
+                  DropdownButtonFormField<String>(
+                    initialValue: effort,
+                    decoration: const InputDecoration(labelText: '推理强度'),
+                    items: [
+                      for (final key in ['', 'low', 'medium', 'high'])
+                        DropdownMenuItem(
+                          value: key,
+                          child: Text(key.isEmpty ? '默认' : key),
+                        ),
+                    ],
+                    onChanged: (value) => level = value ?? '',
+                  ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('保存'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('保存'),
-          ),
-        ],
       ),
     );
     if (save == true && mounted)
       setState(() {
+        fast = quick;
         model = name;
         effort = level;
       });
@@ -627,6 +662,7 @@ class _ConsoleState extends State<Console> {
     notes = [];
     noteKey = noteBody = null;
 
+    fast = false;
     model = effort = '';
     parent = null;
     selected = item?['thread'];
@@ -1194,6 +1230,7 @@ class _ConsoleState extends State<Console> {
       if (parent != null) 'parentSessionId': parent,
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
       if (files.isNotEmpty) 'files': files,
+      if (fast) 'fast': true,
       if (model.isNotEmpty) 'model': model,
       if (effort.isNotEmpty) 'effort': effort,
       if (selected != null) 'thread': selected,
@@ -1216,6 +1253,7 @@ class _ConsoleState extends State<Console> {
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (res.statusCode != 200) throw const FormatException();
+      fast = false;
       selected ??= retryKey;
       parent = null;
       files.clear();
@@ -1833,6 +1871,7 @@ class _ConsoleState extends State<Console> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(m['state']),
+                                if (m['fast'] == 1) const Text(' · 快速模式'),
                                 if (m['model'] != null)
                                   Text(" · ${m['model']}"),
                                 if (m['effort'] != null)
@@ -2051,6 +2090,7 @@ class _ConsoleState extends State<Console> {
                   ? null
                   : (a) => setState(() {
                       agent = a;
+                      fast = false;
                       model = effort = '';
                     }),
             ),

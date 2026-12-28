@@ -121,6 +121,7 @@ void main() {
             {
               'name': 'alpha',
               'project': 1,
+              'codexModels': ['gpt-5.4'],
               'workspaces': ['default', 'docs'],
               'online': 1,
               'agents': ['codex'],
@@ -290,6 +291,8 @@ void main() {
         ),
         'gpt-5.4',
       );
+      await tester.tap(find.text('快速模式（仅本轮）'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('默认').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('medium').last);
@@ -315,6 +318,8 @@ void main() {
       expect(sent.first['thread'], 'root');
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');
+      expect(sent.first['fast'], true);
+      expect(sent.last.containsKey('fast'), isFalse);
       expect(sent.last.containsKey('model'), isFalse);
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
