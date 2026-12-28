@@ -147,7 +147,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     approvals = [];
     machines = [];
     machine = agent = null;
-    piLevels.clear();
+    modelLevels.clear();
     branchKey = branchBody = null;
     error = retryKey = null;
     retryBody = null;
@@ -467,14 +467,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       ..showSnackBar(SnackBar(content: Text('已切换到 $model')));
   }
 
-  final piLevels = <(String, String), List<String>>{};
+  final modelLevels = <(String, String, String), List<String>>{};
 
   Future<void> configure() async {
     final catalog = modelCatalog;
     var choices = catalog;
     var loadingModels = false;
-    final piMachine =
-        agent == 'pi' &&
+    final kind = agent;
+    final label = kind == 'pi' ? 'Pi' : 'Claude';
+    final catalogMachine =
+        (kind == 'pi' || kind == 'claude') &&
             currentMachine?['project'] == 1 &&
             currentMachine?['online'] == 1
         ? machine
@@ -505,21 +507,22 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     value: separate,
                     onChanged: (checked) => update(() => separate = checked!),
                   ),
-                if (piMachine != null && (choices == null || choices!.isEmpty))
+                if (catalogMachine != null &&
+                    (choices == null || choices!.isEmpty))
                   TextButton(
                     onPressed: loadingModels
                         ? null
                         : () async {
                             update(() => loadingModels = true);
-                            final path = selected == null
-                                ? 'machines/${Uri.encodeComponent(piMachine)}'
+                            final path = selected == null || kind == 'claude'
+                                ? 'machines/${Uri.encodeComponent(catalogMachine)}'
                                 : 'sessions/${Uri.encodeComponent(selected!)}';
                             final levels = <String, List<String>>{};
                             try {
                               final response = await client
                                   .get(
                                     endpoint('fleet')
-                                        .resolve('/api/$path/pi-models'),
+                                        .resolve('/api/$path/$kind-models'),
                                     headers: headers,
                                   )
                                   .timeout(const Duration(seconds: 15));
@@ -528,10 +531,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                   utf8.decode(response.bodyBytes),
                                 );
                                 for (final item in data['availableModels']) {
-                                  final id =
-                                      "${item['provider']}/${item['modelId']}";
+                                  final id = kind == 'claude'
+                                      ? item['value'] as String
+                                      : "${item['provider']}/${item['modelId']}";
                                   final supported =
-                                      item['supportedReasoningEfforts']
+                                      item[kind == 'claude'
+                                              ? 'effortLevels'
+                                              : 'supportedReasoningEfforts']
                                           as List?;
                                   levels[id] = [
                                     '',
@@ -546,11 +552,17 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                             if (context.mounted)
                               update(() {
                                 choices = levels.keys.toList();
-                                piLevels.removeWhere(
-                                  (key, _) => key.$1 == piMachine,
+                                modelLevels.removeWhere(
+                                  (key, _) =>
+                                      key.$1 == catalogMachine &&
+                                      key.$2 == kind,
                                 );
                                 for (final entry in levels.entries) {
-                                  piLevels[(piMachine, entry.key)] =
+                                  modelLevels[(
+                                        catalogMachine,
+                                        kind!,
+                                        entry.key,
+                                      )] =
                                       entry.value;
                                 }
                                 if (!levelsFor(name).contains(level))
@@ -561,10 +573,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           },
                     child: Text(
                       loadingModels
-                          ? '正在查询 Pi 模型…'
+                          ? '正在查询 $label 模型…'
                           : choices == null
-                          ? '查询 Pi 可用模型'
-                          : '未获取到 Pi 模型，点击重试或手动填写',
+                          ? '查询 $label 可用模型'
+                          : '未获取到 $label 模型，点击重试或手动填写',
                     ),
                   ),
                 if (choices != null && choices!.isNotEmpty)
@@ -5800,8 +5812,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   List<String> get effortLevels => levelsFor(model);
 
   List<String> levelsFor(String id) {
+    if (agent == 'claude' && machine != null)
+      return modelLevels[(machine!, 'claude', id)] ??
+          ['', 'low', 'medium', 'high'];
     if (agent == 'pi' && machine != null)
-      return piLevels[(machine!, id)] ??
+      return modelLevels[(machine!, 'pi', id)] ??
           ['', 'off', 'minimal', 'low', 'medium', 'high'];
     if (agent == 'codex') {
       final catalog = currentMachine?['codexCatalog'] as List?;

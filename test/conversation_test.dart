@@ -101,6 +101,13 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/machines/alpha/claude-models') {
+        expectSync(request.method, 'GET');
+        return http.Response(
+          '{"success":true,"availableModels":[{"value":"opus","effortLevels":["medium","max"]}]}',
+          200,
+        );
+      }
       if (request.url.path == '/api/machines/alpha/pi-models') {
         expectSync(request.method, 'GET');
         return http.Response(
@@ -468,7 +475,7 @@ void main() {
               'codexPlan': true,
               'workspaces': ['default', 'docs'],
               'online': 1,
-              'agents': ['codex', 'opencode', 'pi'],
+              'agents': ['codex', 'opencode', 'pi', 'claude'],
               'toolApprovalAgents': ['opencode'],
             },
           ],
@@ -1174,6 +1181,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('模型设置 local/demo max'), findsOneWidget);
       await tester.tap(find.widgetWithText(DropdownButton<String>, 'pi').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('claude').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查询 Claude 可用模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('从执行机选择模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('opus').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(DropdownButtonFormField<String>, '推理强度'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('low'), findsNothing);
+      await tester.tap(find.text('max').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('模型设置 opus max'), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(DropdownButton<String>, 'claude').last,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('opencode').last);
       await tester.pumpAndSettle();
