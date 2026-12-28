@@ -619,7 +619,7 @@ class _ConsoleState extends State<Console> {
     final scope = readPrefix;
     final canList =
         !openSession &&
-        worktree == null &&
+        (worktree == null || session != null) &&
         (!reference || ['codex', 'copilot'].contains(agent)) &&
         machines.any(
           (m) => m['name'] == target && m['project'] == 1 && m['online'] == 1,
@@ -634,6 +634,7 @@ class _ConsoleState extends State<Console> {
             headers: headers,
             body: jsonEncode({
               'action': reference ? 'references' : 'suggestions',
+              if (worktree != null) 'worktree': worktree,
               if (!reference) 'agent': agent,
               'workspace': workspaceName,
             }),
