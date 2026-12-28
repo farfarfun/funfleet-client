@@ -4,7 +4,32 @@ import 'package:funfleet_client/pairing.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:funfleet_client/pairing_scan.dart';
 
+import 'package:funfleet_client/pairing_code.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
 void main() {
+  testWidgets(
+    'pairing QR needs explicit reveal and round-trips an opaque secret',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PairingCode('https://hub.example:444', 'test+:space'),
+          ),
+        ),
+      );
+      expect(find.byType(QrImageView), findsNothing);
+      await tester.tap(find.text('显示二维码'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.textContaining('test+:space'), findsNothing);
+      expect(
+        pairingLink(companionLink('https://hub.example:444', 'test+:space')),
+        (origin: 'https://hub.example:444', code: 'test+:space'),
+      );
+    },
+  );
   test('scanner requires one unambiguous QR code', () {
     const raw = 'hapicompanion://bind?hub=https://hub.example&code=fixture';
     const valid = Barcode(format: BarcodeFormat.qrCode, rawValue: raw);

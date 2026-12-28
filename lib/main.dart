@@ -20,6 +20,7 @@ import 'context_usage.dart';
 import 'passkeys.dart';
 import 'pairing.dart';
 import 'pairing_scan.dart';
+import 'pairing_code.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
@@ -2471,6 +2472,20 @@ class _ConsoleState extends State<Console> {
                           : null,
                     ),
                   const Text('后续消息默认排队，工具权限沿用 Runner 限制。'),
+                  if (uri.scheme == 'https' &&
+                      !viaTelegram &&
+                      !viaPasskey &&
+                      !cloudflare &&
+                      token.text.trim().isNotEmpty)
+                    TextButton.icon(
+                      icon: const Icon(Icons.qr_code),
+                      label: const Text('配对移动设备'),
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) =>
+                            PairingCode(uri.origin, token.text.trim()),
+                      ),
+                    ),
                   if (allowPasskey)
                     TextButton(
                       onPressed: () => showDialog<void>(
