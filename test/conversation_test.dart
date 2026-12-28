@@ -965,7 +965,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    String? displayName;
+    String? displayName, summary;
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
@@ -974,6 +974,11 @@ void main() {
       if (request.url.path == '/api/machines/alpha' &&
           request.method == 'PATCH') {
         displayName = jsonDecode(request.body)['displayName'];
+        return http.Response('{"ok":true}', 200);
+      }
+      if (request.url.path == '/api/sessions/root/summary' &&
+          request.method == 'PATCH') {
+        summary = jsonDecode(request.body)['text'];
         return http.Response('{"ok":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/directory') {
@@ -1047,6 +1052,9 @@ void main() {
               'machine': 'alpha',
               'agent': 'codex',
               'title': 'Export me',
+              'metadata': {
+                'summary': summary == null ? null : {'text': summary},
+              },
               'state': 'done',
               'resumable': 1,
             },
@@ -1084,6 +1092,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(displayName, 'Builder');
       expect(find.text('Builder · alpha'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('编辑摘要'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑摘要'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        '  Release notes  ',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(summary, 'Release notes');
+      expect(find.text('Release notes'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));

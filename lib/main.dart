@@ -2284,6 +2284,15 @@ class _ConsoleState extends State<Console> {
         await update(item['thread'], {}, remove: true);
       return;
     }
+    if (op == 'summary') {
+      return patchLabel(
+        '/api/sessions/${Uri.encodeComponent(item['thread'])}/summary',
+        'text',
+        '会话摘要',
+        item['metadata']?['summary']?['text'] ?? '',
+        255,
+      );
+    }
     if (op == 'titleLocked') {
       return update(item['thread'], {
         'titleLocked': item['metadata']?['titleLocked'] != true,
@@ -2330,32 +2339,42 @@ class _ConsoleState extends State<Console> {
     );
   }
 
-  Future<void> renameMachine(Map item) async {
+  Future<void> renameMachine(Map item) => patchLabel(
+    '/api/machines/${Uri.encodeComponent(item['name'])}',
+    'displayName',
+    '机器显示名（留空恢复原名）',
+    item['displayName'] ?? '',
+    64,
+  );
+
+  Future<void> patchLabel(
+    String path,
+    String field,
+    String heading,
+    String value,
+    int limit,
+  ) async {
     final auth = headers;
     final scope = readPrefix;
-    final uri = endpoint('fleet')
-        .resolve('/api/machines/${Uri.encodeComponent(item['name'])}');
+    final uri = endpoint('fleet').resolve(path);
     bool current() =>
         mounted &&
         connected &&
         scope == readPrefix &&
         headers['Authorization'] == auth['Authorization'];
-    final label = await editLabel(
-      '机器显示名（留空恢复原名）',
-      item['displayName'] ?? '',
-      64,
-    );
-    if (label == null || !current()) return;
+    final label = await editLabel(heading, value, limit);
+    if (label == null || !current() || field == 'text' && label.isEmpty) return;
     try {
       final response = await client
-          .patch(uri, headers: auth, body: jsonEncode({'displayName': label}))
+          .patch(uri, headers: auth, body: jsonEncode({field: label}))
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) throw const FormatException();
       if (current()) await refresh();
     } catch (_) {
       if (current())
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('机器显示名保存失败。')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(field == 'text' ? '会话摘要保存失败。' : '机器显示名保存失败。')),
+        );
     }
   }
 
@@ -4001,6 +4020,13 @@ class _ConsoleState extends State<Console> {
                       Text(
                         "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}",
                       ),
+                      if (s['metadata']?['summary']?['text'] != null &&
+                          s['metadata']['summary']['text'] != s['title'])
+                        Text(
+                          s['metadata']['summary']['text'],
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       if (s['attachedJob'] != null) JobMeter(s['attachedJob']),
                     ],
                   ),
@@ -4055,6 +4081,11 @@ class _ConsoleState extends State<Console> {
                           ),
                         ),
                       const PopupMenuItem(value: 'title', child: Text('重命名')),
+                      if (s['metadata']?.containsKey('summary') == true)
+                        const PopupMenuItem(
+                          value: 'summary',
+                          child: Text('编辑摘要'),
+                        ),
                       if (!archived &&
                           (kIsWeb ||
                               [
