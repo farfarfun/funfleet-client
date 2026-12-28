@@ -58,7 +58,7 @@ class _ConsoleState extends State<Console> {
                 decoration: const InputDecoration(labelText: '模型 ID（留空使用默认值）'),
                 onChanged: (value) => name = value.trim(),
               ),
-              if (agent == 'codex' || agent == 'claude')
+              if (agent == 'codex' || agent == 'claude' || agent == 'pi')
                 DropdownButtonFormField<String>(
                   initialValue: effort,
                   decoration: const InputDecoration(labelText: '推理强度'),
