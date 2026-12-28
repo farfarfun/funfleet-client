@@ -3370,6 +3370,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final defaults = data['peerSpawnDefaults'];
       final editable = data['canEdit'] == true;
       var preferSteer = data['followUpDefault'] == 'steer';
+      var showSummary = data['sessionSummaryInChat'] == true;
       var nameOnce = data['agentTitlePolicy'] == 'name_once';
       var choice = defaults['agent'] as String;
       final models = Map<String, String>.from(defaults['models']);
@@ -3428,6 +3429,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       value: preferSteer,
                       onChanged: editable
                           ? (v) => update(() => preferSteer = v)
+                          : null,
+                    ),
+                  if (data['sessionSummaryInChat'] != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('在聊天中显示 Agent 摘要'),
+                      subtitle: const Text('仅显示回复附带的摘要，不会生成新摘要。'),
+                      value: showSummary,
+                      onChanged: editable
+                          ? (v) => update(() => showSummary = v)
                           : null,
                     ),
                   const Text('工具权限沿用 Runner 限制。'),
@@ -3517,6 +3528,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 'agentTitlePolicy': nameOnce ? 'name_once' : 'allow_rename',
               if (data['followUpDefault'] != null)
                 'followUpDefault': preferSteer ? 'steer' : 'queue',
+              if (data['sessionSummaryInChat'] != null &&
+                  showSummary != data['sessionSummaryInChat'])
+                'sessionSummaryInChat': showSummary,
               'peerSpawnDefaults': {
                 'agent': choice,
                 'models': {choice: models[choice] ?? ''},
@@ -3525,6 +3539,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           )
           .timeout(const Duration(seconds: 8));
       if (result.statusCode != 200) throw const FormatException();
+      if (mounted &&
+          connected &&
+          showSummary != data['sessionSummaryInChat'] &&
+          data['sessionSummaryInChat'] != null)
+        await refresh();
       if (mounted)
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('已保存 Hub 设置')));
@@ -4473,7 +4492,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 (m['state'] != 'running' &&
                                     m['state'] != 'queued')) ...[
                               const Divider(),
-                              Answer(m['output'] == '' ? '暂无输出' : m['output']),
+                              if ((m['chatOutput'] ?? m['output']) != '')
+                                Answer(m['chatOutput'] ?? m['output'])
+                              else if (m['chatSummary'] == null)
+                                const Text('暂无输出'),
+                              if (m['chatSummary'] != null)
+                                SelectableText(
+                                  "Agent 摘要 · ${m['chatSummary']}",
+                                ),
                               if (receipt != null &&
                                   receipt!['readThroughRevision'] > 0 &&
                                   m['contentRevision'] ==

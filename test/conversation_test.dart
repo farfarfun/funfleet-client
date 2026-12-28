@@ -146,7 +146,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
           200,
         );
       }
@@ -674,8 +674,13 @@ void main() {
       await tester.ensureVisible(find.text('优先转向运行中的会话'));
       await tester.tap(find.text('优先转向运行中的会话'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('在聊天中显示 Agent 摘要'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('在聊天中显示 Agent 摘要'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
+      expect(sent.last['sessionSummaryInChat'], true);
       expect(sent.last['followUpDefault'], 'steer');
       expect(sent.last['agentTitlePolicy'], 'name_once');
       expect(
