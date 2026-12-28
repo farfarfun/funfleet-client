@@ -112,7 +112,7 @@ void main() {
       }
       if (request.url.path.endsWith('/events')) {
         cursors.add(request.headers['Last-Event-ID']);
-        if (cursors.length == 1)
+        if (cursors.length == 1 || snapshots < 2 || cursors.last != null)
           return http.Response('temporarily unavailable', 503);
         return http.Response(
           'id: fixture:1\ndata: refresh\n\n',
