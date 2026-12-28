@@ -638,6 +638,7 @@ class _ConsoleState extends State<Console> {
           (m) => m['name'] == target && m['project'] == 1 && m['online'] == 1,
         );
     if (!reference && !canList && !builtin) return;
+    final descriptions = <String, String>{};
     Future<List<String>> files() async {
       if (builtin) return [...commands, ...localOnly];
       if (target == null || !canList) return [];
@@ -656,6 +657,9 @@ class _ConsoleState extends State<Console> {
       if (response.statusCode != 200) throw const FormatException();
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (data['success'] != true) throw const FormatException();
+      if (!reference && data['descriptions'] is Map) {
+        descriptions.addAll(Map<String, String>.from(data['descriptions']));
+      }
       return (data['output'] as String)
           .split('\x00')
           .where((s) => s.isNotEmpty && !s.contains(RegExp(r'[\x00-\x1f]')))
@@ -844,7 +848,11 @@ class _ConsoleState extends State<Console> {
                               .where(
                                 (entry) =>
                                     entry.$1.toLowerCase().contains(search) ||
-                                    entry.$2.toLowerCase().contains(search),
+                                    entry.$2.toLowerCase().contains(search) ||
+                                    (descriptions[entry.$2]
+                                            ?.toLowerCase()
+                                            .contains(search) ??
+                                        false),
                               )
                               .toList();
                       return Column(
@@ -893,10 +901,12 @@ class _ConsoleState extends State<Console> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   subtitle:
-                                      !reference || entry.$2.startsWith('@"')
+                                      descriptions[entry.$2] == null &&
+                                          (!reference ||
+                                              entry.$2.startsWith('@"'))
                                       ? null
                                       : Text(
-                                          entry.$2,
+                                          descriptions[entry.$2] ?? entry.$2,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),

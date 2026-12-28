@@ -288,7 +288,11 @@ void main() {
         if (jsonDecode(request.body)['action'] == 'suggestions') {
           expectSync(jsonDecode(request.body)['agent'], 'codex');
           return http.Response(
-            jsonEncode({'success': true, 'output': r'$format'}),
+            jsonEncode({
+              'success': true,
+              'output': r'$format',
+              'descriptions': {r'$format': 'Format sources'},
+            }),
             200,
           );
         }
@@ -605,6 +609,7 @@ void main() {
       expect(find.text('@root '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), r'$');
       await tester.pumpAndSettle();
+      expect(find.text('Format sources'), findsOneWidget);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(find.text(r'$format '), findsOneWidget);
