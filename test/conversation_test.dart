@@ -53,6 +53,21 @@ void main() {
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
       expect(find.text('reply'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'gpt-5.4',
+      );
+      await tester.tap(find.text('默认').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('medium').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
       for (final text in ['continue', 'fresh']) {
         await tester.enterText(find.widgetWithText(TextField, '输入消息…'), text);
         await tester.tap(find.text('发送'));
@@ -61,6 +76,18 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(sent.first['thread'], 'root');
+      expect(sent.first['model'], 'gpt-5.4');
+      expect(sent.first['effort'], 'medium');
+      expect(sent.last.containsKey('model'), isFalse);
+      await tester.binding.setSurfaceSize(const Size(360, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Example'));
+      await tester.pumpAndSettle();
+      expect(find.text('reply'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       expect(sent.last.containsKey('thread'), isFalse);
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
