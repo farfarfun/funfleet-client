@@ -8,7 +8,7 @@ int? estimatedWindow(String? agent, String? model) {
     case 'pi':
       return 190000;
     case 'claude':
-      if (['opus', 'fable', 'sonnet', 'haiku'].contains(name) ||
+      if (['default', 'opus', 'fable', 'sonnet', 'haiku'].contains(name) ||
           name.endsWith('[1m]') ||
           name.startsWith('claude-fable'))
         return 990000;
@@ -33,3 +33,9 @@ Color? contextColor(double fraction) => fraction >= .9
     : fraction >= .7
     ? Colors.amber
     : null;
+
+String compactTokens(int count) {
+  if (count >= 1000000) return '${(count / 1000000).toStringAsFixed(1)}M';
+  if (count >= 1000) return '${(count / 1000).round()}k';
+  return count.toString();
+}

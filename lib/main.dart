@@ -3326,6 +3326,10 @@ class _ConsoleState extends State<Console> {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 [
+                  if (turnModel != null && turnModel.isNotEmpty)
+                    '模型 $turnModel',
+                  if (agent == 'opencode' && turns == null)
+                    'OpenCode 仅报告最后一次调用的用量，速率按整轮生成时间估算。',
                   if (seconds != null) '总耗时 $seconds 秒',
                   if (generation != null) '估算生成时间 $generation 毫秒',
                   if (turns != null) '模型轮数 $turns',
@@ -3355,6 +3359,8 @@ class _ConsoleState extends State<Console> {
             LinearProgressIndicator(
               value: fraction,
               semanticsLabel: '上下文用量',
+              semanticsValue:
+                  '${compactTokens(used!)} / ${compactTokens(window!)}，剩余 ${100 - percent!}%',
               color: contextColor(fraction),
             ),
         ],
