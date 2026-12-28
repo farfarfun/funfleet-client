@@ -39,6 +39,23 @@ void main() {
           headers: {'content-type': 'text/event-stream'},
         );
       }
+      if (request.url.path == '/api/sessions/root/jobs')
+        return http.Response(
+          jsonEncode({
+            'jobs': [
+              {
+                'key': 'import',
+                'status': 'running',
+                'label': 'sample',
+                'stale': true,
+                'runId': 'r',
+                'startedAt': 10,
+                'heartbeatAt': 20,
+              },
+            ],
+          }),
+          200,
+        );
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
@@ -336,6 +353,17 @@ void main() {
       expect(sent.last.containsKey('model'), isFalse);
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('后台任务'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清除记录'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast(), {
+        'runId': 'r',
+        'startedAt': 10,
+        'heartbeatAt': 20,
+      });
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('新建子会话'));

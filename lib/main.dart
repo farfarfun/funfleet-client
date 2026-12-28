@@ -928,7 +928,95 @@ class _ConsoleState extends State<Console> {
     markRead(selected!, receipt!['version'], revision, automatic: true);
   }
 
+  Future<void> jobs(Map item) async {
+    final path = "/api/sessions/${item['thread']}/jobs";
+    final uri = endpoint('fleet').resolve(path);
+    setState(() => sending = true);
+    try {
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) throw const FormatException();
+      final entries =
+          jsonDecode(utf8.decode(response.bodyBytes))['jobs'] as List;
+      if (!mounted || !connected) return;
+      final clear = await showDialog<Map>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('会话后台任务'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (entries.isEmpty) const Text('暂无后台任务'),
+                  for (final job in entries)
+                    ListTile(
+                      title: Text(job['label']),
+                      subtitle: Text(
+                        [
+                          job['stale'] == true
+                              ? '心跳超时'
+                              : switch (job['status']) {
+                                  'completed' => '已完成',
+                                  'failed' => '失败',
+                                  _ => '运行中',
+                                },
+                          if (job['done'] != null) "已完成 ${job['done']}",
+                          if (job['total'] != null) "共 ${job['total']}",
+                          if (job['remaining'] != null)
+                            "剩余 ${job['remaining']}",
+                          if (job['detail'] != null) job['detail'],
+                        ].join(' · '),
+                      ),
+                      trailing: job['stale'] == true
+                          ? TextButton(
+                              onPressed: () => Navigator.pop(context, job),
+                              child: const Text('清除记录'),
+                            )
+                          : null,
+                    ),
+                  if (entries.any((job) => job['stale'] == true))
+                    const Text('清除超时记录不会停止执行机上的进程。'),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+      if (clear == null || !mounted || !connected) return;
+      final result = await client
+          .post(
+            uri.resolve(
+              "$path/${Uri.encodeComponent(clear['key'])}/clear-stale",
+            ),
+            headers: headers,
+            body: jsonEncode({
+              for (final field in ['startedAt', 'heartbeatAt', 'runId'])
+                field: clear[field],
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (result.statusCode != 200) throw const FormatException();
+      if (mounted && connected) await refresh();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('后台任务可能已更新，请重新查看。')));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   Future<void> action(Map item, String op) async {
+    if (op == 'jobs') return jobs(item);
     if (op == 'child') {
       setState(() {
         select();
@@ -1788,6 +1876,7 @@ class _ConsoleState extends State<Console> {
                       value: 'unread',
                       child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
                     ),
+                    const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
                     const PopupMenuItem(value: 'title', child: Text('重命名')),
                     PopupMenuItem(
                       value: 'pinned',
