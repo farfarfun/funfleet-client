@@ -3227,7 +3227,14 @@ class _ConsoleState extends State<Console> {
                                   }),
                                   children: [
                                     SelectableText("调用 ID · ${tool['id']}"),
-                                    SelectableText(tool['title']),
+                                    if (tool['durationMs'] != null)
+                                      Text("耗时 ${tool['durationMs']} 毫秒"),
+                                    if (tool['exitCode'] != null)
+                                      Text("退出码 ${tool['exitCode']}"),
+                                    if (tool['command'] != null)
+                                      SelectableText("命令\n${tool['command']}"),
+                                    if (tool['output'] != null)
+                                      SelectableText("输出\n${tool['output']}"),
                                   ],
                                 ),
                             if (!concise ||

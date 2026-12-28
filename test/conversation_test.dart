@@ -289,6 +289,10 @@ void main() {
                       {
                         'id': 't1',
                         'title': 'fixture tool',
+                        'durationMs': 153,
+                        'exitCode': 0,
+                        'command': 'pwd',
+                        'output': '/example',
                         'status': 'completed',
                       },
                     ],
@@ -571,6 +575,15 @@ void main() {
       expect(find.text('后台任务通知 · first', findRichText: true), findsOneWidget);
       expect(find.textContaining('已接收'), findsOneWidget);
       expect(find.text('fixture tool'), findsOneWidget);
+      await tester.ensureVisible(find.text('fixture tool'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('fixture tool'));
+      await tester.pumpAndSettle();
+      expect(find.text('耗时 153 毫秒'), findsOneWidget);
+      expect(find.text('退出码 0'), findsOneWidget);
+      expect(find.text('输出\n/example', findRichText: true), findsOneWidget);
+      await tester.tap(find.text('fixture tool'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('精简视图'));
       await tester.pumpAndSettle();
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);
