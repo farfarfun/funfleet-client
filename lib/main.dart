@@ -2572,9 +2572,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       }
       return update(item['thread'], {'translateInput': !enabled});
     }
-    if (op == 'titleLocked') {
+    if (op == 'titleLocked' || op == 'keepTitleLocked') {
       return update(item['thread'], {
-        'titleLocked': item['metadata']?['titleLocked'] != true,
+        'titleLocked':
+            op == 'keepTitleLocked' || item['metadata']?['titleLocked'] != true,
       });
     }
     if (op == 'unread' && item['readState'] != null) {
@@ -3622,7 +3623,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Agent 仅可命名一次'),
-                      subtitle: const Text('首次命名后锁定，用户仍可改名或解锁'),
+                      subtitle: const Text('关闭时解除自动锁定，保留手动锁定的标题'),
                       value: nameOnce,
                       onChanged: editable
                           ? (value) => update(() => nameOnce = value)
@@ -4517,6 +4518,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 ? '关闭本会话英文翻译'
                                 : '开启本会话英文翻译',
                           ),
+                        ),
+                      if (s['metadata']?['titleLockSource'] == 'name_once')
+                        const PopupMenuItem(
+                          value: 'keepTitleLocked',
+                          child: Text('改为手动锁定标题'),
                         ),
                       if (s['metadata']?['titleLocked'] != null)
                         PopupMenuItem(

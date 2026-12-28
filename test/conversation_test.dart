@@ -1114,6 +1114,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     String? displayName, summary;
     bool global = false;
+    bool manualLock = false;
     bool? translate;
     var mode = 'default';
     final exports = <Uri>[];
@@ -1133,7 +1134,10 @@ void main() {
       }
       if (request.url.path == '/api/v1/sessions/root' &&
           request.method == 'POST') {
-        translate = jsonDecode(request.body)['translateInput'];
+        final patch = jsonDecode(request.body);
+        if (patch.containsKey('translateInput'))
+          translate = patch['translateInput'];
+        if (patch.containsKey('titleLocked')) manualLock = patch['titleLocked'];
         return http.Response('{"ok":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/pin' &&
@@ -1232,6 +1236,8 @@ void main() {
                     'url': 'https://github.com/owner/repo/pull/8',
                   },
                 ],
+                'titleLocked': true,
+                'titleLockSource': manualLock ? 'user' : 'name_once',
                 'translateInput': translate,
                 'summary': summary == null ? null : {'text': summary},
               },
@@ -1320,6 +1326,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('改为手动锁定标题'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('改为手动锁定标题'));
+      await tester.pumpAndSettle();
+      expect(manualLock, isTrue);
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('改为手动锁定标题'), findsNothing);
       await tester.ensureVisible(find.text('编辑摘要'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('编辑摘要'));
