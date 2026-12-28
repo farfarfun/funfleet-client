@@ -146,7 +146,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"githubPrAwareness":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
           200,
         );
       }
@@ -689,9 +689,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('在聊天中显示 Agent 摘要'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('允许关联 GitHub PR'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('允许关联 GitHub PR'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(sent.last['translateInputByDefault'], true);
+      expect(sent.last['githubPrAwareness'], true);
       expect(sent.last['sessionSummaryContract'], true);
       expect(sent.last['sessionSummaryInChat'], true);
       expect(sent.last['followUpDefault'], 'steer');

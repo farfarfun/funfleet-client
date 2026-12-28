@@ -3425,6 +3425,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       var preferSteer = data['followUpDefault'] == 'steer';
       var translate = data['translateInputByDefault'] == true;
       var requestSummary = data['sessionSummaryContract'] == true;
+      var linkPr = data['githubPrAwareness'] == true;
       var showSummary = data['sessionSummaryInChat'] == true;
       var nameOnce = data['agentTitlePolicy'] == 'name_once';
       var choice = defaults['agent'] as String;
@@ -3516,6 +3517,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       value: showSummary,
                       onChanged: editable
                           ? (v) => update(() => showSummary = v)
+                          : null,
+                    ),
+                  if (data['githubPrAwareness'] != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('允许关联 GitHub PR'),
+                      subtitle: const Text(
+                        '允许各空间的运行中任务关联自身会话。仅保存链接，不访问 GitHub。',
+                      ),
+                      value: linkPr,
+                      onChanged: editable
+                          ? (v) => update(() => linkPr = v)
                           : null,
                     ),
                   const Text('工具权限沿用 Runner 限制。'),
@@ -3611,6 +3624,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               if (data['sessionSummaryContract'] != null &&
                   requestSummary != data['sessionSummaryContract'])
                 'sessionSummaryContract': requestSummary,
+              if (data['githubPrAwareness'] != null &&
+                  linkPr != data['githubPrAwareness'])
+                'githubPrAwareness': linkPr,
               if (data['sessionSummaryInChat'] != null &&
                   showSummary != data['sessionSummaryInChat'])
                 'sessionSummaryInChat': showSummary,
@@ -4244,6 +4260,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      for (final ref
+                          in s['metadata']?['externalRefs'] ?? const [])
+                        if (ref['kind'] == 'github_pr' &&
+                            ref['role'] == 'primary')
+                          Text(
+                            "${ref['repo']}#${ref['number']}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                       if (s['attachedJob'] != null) JobMeter(s['attachedJob']),
                     ],
                   ),
