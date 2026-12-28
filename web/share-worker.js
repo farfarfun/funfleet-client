@@ -1,3 +1,4 @@
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 // Share only to the local composer. Never cache authenticated API responses.
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);

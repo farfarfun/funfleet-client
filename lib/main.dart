@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'response.dart';
@@ -53,6 +54,8 @@ class _ConsoleState extends State<Console> {
     connected = false;
     incoming = null;
     drafts.clear();
+    files.clear();
+    fileDrafts.clear();
     reload = false;
     select();
     archived = false;
@@ -247,6 +250,60 @@ class _ConsoleState extends State<Console> {
   bool scratch = false;
   List notes = [];
   String? noteKey, noteBody;
+  final files = <Map<String, String>>[];
+  final fileDrafts = <String?, List<Map<String, String>>>{};
+
+  Future<void> attach() async {
+    if (sending || scratch || scheduled != null) return;
+    setState(() => sending = true);
+    final session = selected;
+    try {
+      final picked = await openFiles();
+      if (!mounted || !connected || selected != session) return;
+      final pending = [...files];
+      if (picked.length + pending.length > 8) throw const FormatException();
+      var bytes = pending.fold<int>(
+        0,
+        (total, f) => total + base64Decode(f['data']!).length,
+      );
+      for (final file in picked) {
+        if (await file.length() > 1048576 - bytes)
+          throw const FormatException();
+        final data = await file.readAsBytes();
+        bytes += data.length;
+        if (data.isEmpty || bytes > 1048576) throw const FormatException();
+        final name = file.name.toLowerCase();
+        final mime = name.endsWith('.png')
+            ? 'image/png'
+            : name.endsWith('.jpg') || name.endsWith('.jpeg')
+            ? 'image/jpeg'
+            : 'text/plain';
+        if (mime == 'text/plain') {
+          if (data.contains(0)) throw const FormatException();
+          utf8.decode(data);
+        }
+        pending.add({
+          'name': file.name,
+          'mime': mime,
+          'data': base64Encode(data),
+        });
+      }
+      if (!mounted || !connected || selected != session) return;
+      files
+        ..clear()
+        ..addAll(pending);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('请选择 UTF-8 文本、PNG 或 JPEG，最多 8 个，合计不超过 1 MiB。'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   final drafts = <String?, String>{};
 
   void toggleNotes() {
@@ -392,7 +449,10 @@ class _ConsoleState extends State<Console> {
   }
 
   void select([Map? item]) {
-    if (connected) drafts[selected] = prompt.text;
+    if (connected) {
+      drafts[selected] = prompt.text;
+      if (files.isNotEmpty) fileDrafts[selected] = [...files];
+    }
     scratch = false;
     notes = [];
     noteKey = noteBody = null;
@@ -400,6 +460,9 @@ class _ConsoleState extends State<Console> {
     model = effort = '';
     selected = item?['thread'];
     prompt.text = drafts.remove(selected) ?? '';
+    files
+      ..clear()
+      ..addAll(fileDrafts.remove(selected) ?? []);
     messages = [];
     pages.clear();
     scheduled = null;
@@ -681,11 +744,12 @@ class _ConsoleState extends State<Console> {
       [];
 
   Future<void> send() async {
-    if (prompt.text.trim().isEmpty) return;
+    if (prompt.text.trim().isEmpty && files.isEmpty) return;
     final body = {
       'machine': machine,
       'agent': agent,
-      'prompt': prompt.text.trim(),
+      'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
+      if (files.isNotEmpty) 'files': files,
       if (model.isNotEmpty) 'model': model,
       if (effort.isNotEmpty) 'effort': effort,
       if (selected != null) 'thread': selected,
@@ -709,6 +773,7 @@ class _ConsoleState extends State<Console> {
       if (!mounted) return;
       if (res.statusCode != 200) throw const FormatException();
       selected ??= retryKey;
+      files.clear();
       pages.clear();
       scheduled = null;
       archived = false;
@@ -1067,6 +1132,8 @@ class _ConsoleState extends State<Console> {
                               m['prompt'],
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
+                            for (final name in m['files'] ?? [])
+                              Text('📎 $name'),
                             Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
@@ -1126,6 +1193,22 @@ class _ConsoleState extends State<Console> {
                 ),
         ),
         const Divider(),
+        if (!scratch && files.isNotEmpty)
+          SizedBox(
+            height: 48,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final f in files)
+                  InputChip(
+                    label: Text(f['name']!),
+                    onDeleted: sending
+                        ? null
+                        : () => setState(() => files.remove(f)),
+                  ),
+              ],
+            ),
+          ),
         if (scheduled != null)
           Align(
             alignment: Alignment.centerLeft,
@@ -1190,11 +1273,18 @@ class _ConsoleState extends State<Console> {
               onPressed: sending ? null : configure,
               icon: const Icon(Icons.tune),
             ),
-            IconButton(
-              tooltip: '定时发送',
-              onPressed: sending ? null : schedule,
-              icon: const Icon(Icons.schedule),
-            ),
+            if (!scratch)
+              IconButton(
+                tooltip: '添加附件',
+                onPressed: sending || scheduled != null ? null : attach,
+                icon: const Icon(Icons.attach_file),
+              ),
+            if (!scratch)
+              IconButton(
+                tooltip: '定时发送',
+                onPressed: sending || files.isNotEmpty ? null : schedule,
+                icon: const Icon(Icons.schedule),
+              ),
             FilledButton.icon(
               icon: Icon(scratch ? Icons.add : Icons.send, size: 17),
               label: Text(scratch ? '添加草稿' : '发送'),

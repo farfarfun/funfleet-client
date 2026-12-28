@@ -14,7 +14,7 @@ const {chromium} = require('playwright-core');
     assert.equal(manifest.display, 'standalone');
     assert.equal(manifest.share_target.action, '/share');
     await page.reload();
-    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/share-worker.js'));
     const msg = '智舰 + test # a&b';
     await page.evaluate(text => {
       const form = document.createElement('form');
