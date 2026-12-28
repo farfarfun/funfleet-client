@@ -439,6 +439,7 @@ class _ConsoleState extends State<Console> {
 
   Future<void> mention([String trigger = '@']) async {
     final reference = trigger == '@';
+    final builtin = trigger == '/' && agent == 'codex';
     if (sending || scratch || !connected) return;
     final before = prompt.value;
     final cursor = before.selection.isValid
@@ -463,8 +464,9 @@ class _ConsoleState extends State<Console> {
         machines.any(
           (m) => m['name'] == target && m['project'] == 1 && m['online'] == 1,
         );
-    if (!reference && !canList) return;
+    if (!reference && !canList && !builtin) return;
     Future<List<String>> files() async {
+      if (builtin) return [...commands, ...localOnly];
       if (target == null || !canList) return [];
       final response = await client
           .post(
@@ -500,7 +502,9 @@ class _ConsoleState extends State<Console> {
             reference
                 ? '引用会话或文件'
                 : trigger == '/'
-                ? '项目命令'
+                ? builtin
+                      ? 'Codex 命令'
+                      : '项目命令'
                 : '项目技能',
           ),
           content: SizedBox(
@@ -1909,7 +1913,81 @@ class _ConsoleState extends State<Console> {
           .firstOrNull?['agents'] ??
       [];
 
+  static const commands = [
+    '/help',
+    '/status',
+    '/model',
+    '/effort',
+    '/reasoning',
+    '/fast',
+  ];
+  static const localOnly = [
+    '/compat',
+    '/diff',
+    '/init',
+    '/login',
+    '/logout',
+    '/mcp',
+    '/new',
+    '/prompts',
+    '/quit',
+    '/redo',
+    '/review',
+    '/undo',
+  ];
+
+  bool handleCodexCommand() {
+    if (agent != 'codex' || !prompt.text.trimLeft().startsWith('/'))
+      return false;
+    final parts = prompt.text.trim().split(RegExp(r'\s+'));
+    final command = parts.first.toLowerCase();
+    final arg = parts.skip(1).join(' ');
+    if (!commands.contains(command) && !localOnly.contains(command))
+      return false;
+    String? warning;
+    if (localOnly.contains(command)) {
+      warning = '$command 需要在本机 Codex 终端运行，或改用自然语言说明任务。';
+    } else if (files.isNotEmpty || scheduled != null) {
+      warning = '设置命令不能带附件或定时发送。';
+    } else if (command == '/model' && arg.isNotEmpty) {
+      if (arg == 'auto') {
+        model = '';
+      } else if (RegExp(r'^[A-Za-z0-9._:][A-Za-z0-9._:-]{0,99}$')
+          .hasMatch(arg)) {
+        model = arg;
+      } else {
+        warning = '请输入有效的模型 ID 或 auto。';
+      }
+    } else if ((command == '/effort' || command == '/reasoning') &&
+        arg.isNotEmpty) {
+      if (['auto', 'default', 'low', 'medium', 'high'].contains(arg)) {
+        effort = ['auto', 'default'].contains(arg) ? '' : arg;
+      } else {
+        warning = '推理强度支持 low、medium、high 或 default。';
+      }
+    } else if (command == '/fast' && arg != 'status') {
+      if (!['', 'on', 'off'].contains(arg)) {
+        warning = '用法 /fast on、off 或 status';
+      } else if (modelCatalog == null && arg != 'off') {
+        warning = '当前执行机未启用 Codex 快速模式。';
+      } else {
+        fast = arg != 'off';
+      }
+    } else if ((command == '/help' || command == '/status') && arg.isNotEmpty) {
+      warning = '$command 不接受参数';
+    }
+    if (warning == null) setState(prompt.clear);
+    final info = command == '/help'
+        ? commands.join(' · ')
+        : "Codex · ${model.isEmpty ? '自动' : model} · 推理 ${effort.isEmpty ? '默认' : effort} · ${fast ? '本轮快速（可能额外计费）' : '标准'}";
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(warning ?? info)));
+    return true;
+  }
+
   Future<void> send() async {
+    if (handleCodexCommand()) return;
     if (prompt.text.trim().isEmpty && files.isEmpty) return;
     final body = {
       'machine': machine,
@@ -3115,7 +3193,7 @@ class _ConsoleState extends State<Console> {
                         (text[cursor - 1] == r'$' && agent == 'codex') ||
                         (cursor == 1 &&
                             text[0] == '/' &&
-                            ['claude', 'copilot'].contains(agent))) &&
+                            ['codex', 'claude', 'copilot'].contains(agent))) &&
                     (cursor == 1 || text[cursor - 2].trim().isEmpty))
                   mention(text[cursor - 1]);
               },

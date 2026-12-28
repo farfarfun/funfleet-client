@@ -317,6 +317,28 @@ void main() {
         'allow': true,
         'answer': 'Blue',
       });
+      final input = find.widgetWithText(TextField, '输入消息…');
+      final beforeCommands = sent.length;
+      await tester.enterText(input, '/');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('/model'));
+      await tester.pumpAndSettle();
+      expect(find.text('/model '), findsOneWidget);
+      await tester.enterText(input, '/model demo');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Codex · demo'), findsOneWidget);
+      await tester.enterText(input, '/undo');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('需要在本机 Codex'), findsOneWidget);
+      expect(find.text('/undo'), findsOneWidget);
+      expect(sent.length, beforeCommands);
+      await tester.enterText(input, '/model auto');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '@');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Example · alpha'));
