@@ -138,6 +138,7 @@ void main() {
             {
               'name': 'alpha',
               'project': 1,
+              'worktrees': 1,
               'codexModels': ['gpt-5.4'],
               'workspaces': ['default', 'docs'],
               'online': 1,
@@ -330,6 +331,14 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       for (final text in ['continue', 'fresh']) {
+        if (text == 'fresh') {
+          await tester.tap(find.byIcon(Icons.tune));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('隔离 Git 工作树'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('保存'));
+          await tester.pumpAndSettle();
+        }
         await tester.enterText(find.widgetWithText(TextField, '输入消息…'), text);
         if (text == 'continue') {
           await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -345,6 +354,7 @@ void main() {
       expect(find.text('alpha / docs'), findsOneWidget);
       expect(sent.first['workspace'], 'docs');
       expect(sent.last['workspace'], 'default');
+      expect(sent.last['worktreeName'], 'session');
       expect(sent.first['thread'], 'root');
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');

@@ -215,6 +215,7 @@ class _ConsoleState extends State<Console> {
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
   bool fast = false;
+  String? worktree;
   Future<void> configure() async {
     final currentMachine = machines
         .where((m) => m['name'] == machine)
@@ -224,6 +225,7 @@ class _ConsoleState extends State<Console> {
         : null;
     var selection = 0;
     var quick = fast && catalog != null;
+    var separate = worktree != null;
     var name = model;
     var level = effort;
     final save = await showDialog<bool>(
@@ -235,6 +237,13 @@ class _ConsoleState extends State<Console> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (selected == null && currentMachine?['worktrees'] == 1)
+                  CheckboxListTile(
+                    title: const Text('隔离 Git 工作树'),
+                    subtitle: const Text('从 HEAD 新建分支，不复制未提交修改。归档后保留目录。'),
+                    value: separate,
+                    onChanged: (checked) => update(() => separate = checked!),
+                  ),
                 if (catalog != null && catalog.isNotEmpty)
                   DropdownButton<String>(
                     isExpanded: true,
@@ -296,6 +305,7 @@ class _ConsoleState extends State<Console> {
     if (save == true && mounted)
       setState(() {
         fast = quick;
+        if (selected == null) worktree = separate ? 'session' : null;
         model = name;
         effort = level;
       });
@@ -342,6 +352,7 @@ class _ConsoleState extends State<Console> {
           ("${row['title']} · ${row['machine']}", "@${row['thread']}"),
     ];
     final canList =
+        worktree == null &&
         ['codex', 'copilot'].contains(agent) &&
         machines.any(
           (m) => m['name'] == target && m['project'] == 1 && m['online'] == 1,
@@ -666,6 +677,7 @@ class _ConsoleState extends State<Console> {
     model = effort = '';
     parent = null;
     selected = item?['thread'];
+    worktree = item?['worktree'];
     workspaceName = item?['workspace'] ?? 'default';
     prompt.text = drafts.remove(selected) ?? '';
     files
@@ -1319,6 +1331,7 @@ class _ConsoleState extends State<Console> {
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
       if (files.isNotEmpty) 'files': files,
       if (fast) 'fast': true,
+      if (selected == null && worktree != null) 'worktreeName': worktree,
       if (model.isNotEmpty) 'model': model,
       if (effort.isNotEmpty) 'effort': effort,
       if (selected != null) 'thread': selected,
@@ -1856,7 +1869,7 @@ class _ConsoleState extends State<Console> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  "${s['machine']} · ${s['agent']} · ${s['state']}${s['attachedJob'] == null ? '' : jobSummary(s['attachedJob'])}",
+                  "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${s['attachedJob'] == null ? '' : jobSummary(s['attachedJob'])}",
                 ),
                 trailing: PopupMenuButton<String>(
                   enabled: !sending,
