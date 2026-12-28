@@ -146,7 +146,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"githubPrAwareness":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"githubPrAwareness":false,"piSummaryContract":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
           200,
         );
       }
@@ -681,9 +681,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('默认将输入翻译为英文'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('请求 Claude 和 Pi 生成摘要'));
+      await tester.ensureVisible(find.text('请求 Claude 生成摘要'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('请求 Claude 和 Pi 生成摘要'));
+      await tester.tap(find.text('请求 Claude 生成摘要'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('请求 Pi 生成摘要'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('请求 Pi 生成摘要'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('在聊天中显示 Agent 摘要'));
       await tester.pumpAndSettle();
@@ -697,6 +701,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent.last['translateInputByDefault'], true);
       expect(sent.last['githubPrAwareness'], true);
+      expect(sent.last['piSummaryContract'], true);
       expect(sent.last['sessionSummaryContract'], true);
       expect(sent.last['sessionSummaryInChat'], true);
       expect(sent.last['followUpDefault'], 'steer');

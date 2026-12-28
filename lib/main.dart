@@ -3436,6 +3436,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final editable = data['canEdit'] == true;
       var preferSteer = data['followUpDefault'] == 'steer';
       var translate = data['translateInputByDefault'] == true;
+      var requestPiSummary = data['piSummaryContract'] == true;
       var requestSummary = data['sessionSummaryContract'] == true;
       var linkPr = data['githubPrAwareness'] == true;
       var showSummary = data['sessionSummaryInChat'] == true;
@@ -3514,11 +3515,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   if (data['sessionSummaryContract'] != null)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('请求 Claude 和 Pi 生成摘要'),
+                      title: const Text('请求 Claude 生成摘要'),
                       subtitle: const Text('对后续任务追加摘要指令，可能增加用量。其他 Agent 不受影响。'),
                       value: requestSummary,
                       onChanged: editable
                           ? (v) => update(() => requestSummary = v)
+                          : null,
+                    ),
+                  if (data['piSummaryContract'] != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('请求 Pi 生成摘要'),
+                      subtitle: const Text('对后续 Pi 任务追加摘要指令，可能增加用量。'),
+                      value: requestPiSummary,
+                      onChanged: editable
+                          ? (v) => update(() => requestPiSummary = v)
                           : null,
                     ),
                   if (data['sessionSummaryInChat'] != null)
@@ -3633,6 +3644,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               if (data['translateInputByDefault'] != null &&
                   translate != data['translateInputByDefault'])
                 'translateInputByDefault': translate,
+              if (data['piSummaryContract'] != null &&
+                  requestPiSummary != data['piSummaryContract'])
+                'piSummaryContract': requestPiSummary,
               if (data['sessionSummaryContract'] != null &&
                   requestSummary != data['sessionSummaryContract'])
                 'sessionSummaryContract': requestSummary,
