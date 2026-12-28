@@ -101,6 +101,13 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/machines/alpha/pi-models') {
+        expectSync(request.method, 'GET');
+        return http.Response(
+          '{"success":true,"availableModels":[{"provider":"local","modelId":"demo"}]}',
+          200,
+        );
+      }
       if (request.url.path == '/api/voice/transcription') {
         transcripts++;
         expectSync(request.body, contains('filename="audio.wav"'));
@@ -1142,6 +1149,22 @@ void main() {
       await tester.tap(
         find.widgetWithText(DropdownButton<String>, 'codex').last,
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('pi').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查询 Pi 可用模型'));
+      await tester.pumpAndSettle();
+      expect(find.text('快速模式（仅本轮）'), findsNothing);
+      await tester.tap(find.text('从执行机选择模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('local/demo').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('模型设置 local/demo '), findsOneWidget);
+      await tester.tap(find.widgetWithText(DropdownButton<String>, 'pi').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('opencode').last);
       await tester.pumpAndSettle();

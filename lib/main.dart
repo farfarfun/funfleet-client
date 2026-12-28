@@ -467,6 +467,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
 
   Future<void> configure() async {
     final catalog = modelCatalog;
+    var choices = catalog;
+    var loadingModels = false;
+    final piMachine =
+        agent == 'pi' &&
+            currentMachine?['project'] == 1 &&
+            currentMachine?['online'] == 1
+        ? machine
+        : null;
     var sendOnEnter = enterSends;
     var bindings = chatKeys;
     var selection = 0;
@@ -493,12 +501,56 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     value: separate,
                     onChanged: (checked) => update(() => separate = checked!),
                   ),
-                if (catalog != null && catalog.isNotEmpty)
+                if (piMachine != null && (choices == null || choices!.isEmpty))
+                  TextButton(
+                    onPressed: loadingModels
+                        ? null
+                        : () async {
+                            update(() => loadingModels = true);
+                            final path = selected == null
+                                ? 'machines/${Uri.encodeComponent(piMachine)}'
+                                : 'sessions/${Uri.encodeComponent(selected!)}';
+                            List<String> ids = [];
+                            try {
+                              final response = await client
+                                  .get(
+                                    endpoint('fleet')
+                                        .resolve('/api/$path/pi-models'),
+                                    headers: headers,
+                                  )
+                                  .timeout(const Duration(seconds: 15));
+                              if (response.statusCode == 200) {
+                                final data = jsonDecode(
+                                  utf8.decode(response.bodyBytes),
+                                );
+                                ids = [
+                                  for (final item in data['availableModels'])
+                                    "${item['provider']}/${item['modelId']}",
+                                ];
+                              }
+                            } catch (_) {
+                              // Manual model entry remains available when the runner cannot list models.
+                            }
+                            if (context.mounted)
+                              update(() {
+                                choices = ids;
+                                loadingModels = false;
+                              });
+                          },
+                    child: Text(
+                      loadingModels
+                          ? '正在查询 Pi 模型…'
+                          : choices == null
+                          ? '查询 Pi 可用模型'
+                          : '未获取到 Pi 模型，点击重试或手动填写',
+                    ),
+                  ),
+                if (choices != null && choices!.isNotEmpty)
                   DropdownButton<String>(
                     isExpanded: true,
                     hint: const Text('从执行机选择模型'),
                     items: [
-                      for (final id in catalog.toSet())
+                      for (final id in choices!.toSet())
                         DropdownMenuItem<String>(value: id, child: Text(id)),
                     ],
                     onChanged: (id) => update(() {
