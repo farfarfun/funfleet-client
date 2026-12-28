@@ -164,7 +164,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"githubPrAwareness":false,"piSummaryContract":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"githubPrAwareness":false,"piSummaryContract":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","permissionMode":"default","models":{}}}',
           200,
         );
       }
@@ -757,6 +757,10 @@ void main() {
         ),
         'provider/model',
       );
+      await tester.ensureVisible(find.text('新协作会话使用计划模式'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新协作会话使用计划模式'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Agent 仅可命名一次'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Agent 仅可命名一次'));
@@ -795,6 +799,7 @@ void main() {
       expect(sent.last['agentTitlePolicy'], 'name_once');
       expect(sent.removeLast()['peerSpawnDefaults'], {
         'agent': 'opencode',
+        'permissionMode': 'plan',
         'models': {'codex': 'gpt-5.4', 'opencode': 'provider/model'},
       });
       final first = snapshots;

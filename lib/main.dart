@@ -3932,6 +3932,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       var showSummary = data['sessionSummaryInChat'] == true;
       var nameOnce = data['agentTitlePolicy'] == 'name_once';
       var choice = defaults['agent'] as String;
+      var planDefaults = defaults['permissionMode'] == 'plan';
       final models = Map<String, String>.from(defaults['models']);
       if (!mounted || !connected) return;
       final save = await showDialog<bool>(
@@ -3957,7 +3958,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         DropdownMenuItem(value: name, child: Text(name)),
                     ],
                     onChanged: editable
-                        ? (value) => update(() => choice = value!)
+                        ? (value) => update(() {
+                            choice = value!;
+                            if (!const ['claude', 'opencode'].contains(choice))
+                              planDefaults = false;
+                          })
                         : null,
                   ),
                   TextFormField(
@@ -3970,6 +3975,19 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     ),
                     onChanged: (text) => models[choice] = text.trim(),
                   ),
+                  if (defaults['permissionMode'] != null &&
+                      const ['claude', 'opencode'].contains(choice))
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('新协作会话使用计划模式'),
+                      subtitle: const Text(
+                        '适用于机器模式 spawn-peer 及未指定 Agent 的新建会话。不会放宽工具权限。',
+                      ),
+                      value: planDefaults,
+                      onChanged: editable
+                          ? (v) => update(() => planDefaults = v)
+                          : null,
+                    ),
                   if (data['agentTitlePolicy'] != null)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -4151,9 +4169,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         if (data['sessionSummaryInChat'] != null &&
             showSummary != data['sessionSummaryInChat'])
           'sessionSummaryInChat': showSummary,
-        if (choice != defaults['agent'] || changedModels.isNotEmpty)
+        if (choice != defaults['agent'] ||
+            changedModels.isNotEmpty ||
+            planDefaults != (defaults['permissionMode'] == 'plan'))
           'peerSpawnDefaults': {
             if (choice != defaults['agent']) 'agent': choice,
+            if (planDefaults != (defaults['permissionMode'] == 'plan'))
+              'permissionMode': planDefaults ? 'plan' : 'default',
             if (changedModels.isNotEmpty) 'models': changedModels,
           },
       };
