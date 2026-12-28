@@ -363,6 +363,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(r'$format '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
+      await tester.binding.setSurfaceSize(const Size(360, 740));
+      await tester.pumpAndSettle();
+      for (final option in ['Example · alpha', 'file with spaces.md']) {
+        await tester.tap(find.byTooltip('引用会话或文件'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(option));
+        await tester.tap(find.text(option));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast()['prompt'], '@root @"file with spaces.md"');
+      await tester.binding.setSurfaceSize(null);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新会话'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Hub 设置'));
       await tester.pumpAndSettle();
       await tester.enterText(
