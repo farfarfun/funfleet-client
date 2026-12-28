@@ -49,6 +49,7 @@ class _ConsoleState extends State<Console> {
 
   void logout() {
     disconnect();
+    owner = false;
     bearer = null;
     renewAt = null;
     token.clear();
@@ -980,6 +981,7 @@ class _ConsoleState extends State<Console> {
     super.dispose();
   }
 
+  bool owner = false;
   String? bearer;
   DateTime? renewAt;
   Future<bool> exchange() async {
@@ -1038,6 +1040,7 @@ class _ConsoleState extends State<Console> {
       if (response.statusCode != 200) throw const FormatException();
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
+      owner = data['owner'] == true;
       approvals = data['approvals'] ?? [];
       notes = data['notes'] ?? [];
       messages = data['messages'];
@@ -1477,11 +1480,13 @@ class _ConsoleState extends State<Console> {
         padding: const EdgeInsets.all(12),
         children: [
           ListTile(
-            trailing: IconButton(
-              tooltip: '用量与存储',
-              icon: const Icon(Icons.bar_chart),
-              onPressed: showUsage,
-            ),
+            trailing: !owner
+                ? null
+                : IconButton(
+                    tooltip: '用量与存储',
+                    icon: const Icon(Icons.bar_chart),
+                    onPressed: showUsage,
+                  ),
             leading: const Icon(Icons.hub_rounded),
             title: const Text(
               'FunFleet',

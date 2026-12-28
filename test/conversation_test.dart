@@ -97,6 +97,7 @@ void main() {
       }
       return http.Response(
         jsonEncode({
+          'owner': exchanges == 2,
           'machines': [
             {
               'name': 'alpha',
@@ -159,6 +160,7 @@ void main() {
       );
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('用量与存储'), findsNothing);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '@');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Example · alpha'));
@@ -195,6 +197,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(cursors, contains('fixture:1'));
       expect(exchanges, 2);
+      expect(find.byTooltip('用量与存储'), findsOneWidget);
       await tester.tap(find.text('全部会话').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('运行中和排队中').last);
