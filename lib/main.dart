@@ -1646,7 +1646,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   String? branchKey, branchBody;
-  Future<void> branch(Map message, {bool native = false}) async {
+  Future<void> branch(
+    Map message, {
+    bool native = false,
+    bool before = false,
+  }) async {
     final source = selected;
     if (source == null || sending || machine == null) return;
     var instruction = '';
@@ -1662,7 +1666,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     final here = (machine!, workspaceName);
     var destination = here;
     destinations.putIfAbsent(here, () => false);
+    final cut = {if (before) 'messageId': message['id']};
     Map? boundary;
+    var excluded = 0;
     var count = 0;
     if (native) {
       setState(() => sending = true);
@@ -1671,15 +1677,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             .post(
               endpoint('fleet').resolve('/api/sessions/$source/fork-preview'),
               headers: headers,
-              body: jsonEncode({'intent': 'current'}),
+              body: jsonEncode({
+                'intent': before ? 'message' : 'current',
+                ...cut,
+              }),
             )
             .timeout(const Duration(seconds: 8));
         if (response.statusCode != 200) throw const FormatException();
         final preview = jsonDecode(utf8.decode(response.bodyBytes));
         boundary = preview['boundary'] as Map;
         count = preview['counts']['kept'] as int;
-        if (preview['mode'] != 'latestCompleted' ||
-            preview['counts']['excluded'] != 0)
+        excluded = preview['counts']['excluded'] as int;
+        if (preview['mode'] != (before ? 'message' : 'latestCompleted') ||
+            (before
+                ? excluded <= 0 || boundary['messageId'] != message['id']
+                : excluded != 0))
           throw const FormatException();
       } catch (_) {
         if (mounted)
@@ -1697,7 +1709,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           ? AlertDialog(
               title: const Text('创建 Codex 原生分支？'),
               content: Text(
-                '复制最新完成的对话（共 $count 条消息），保留原会话。两个会话共用当前工作目录，不会自动发送新消息。',
+                before
+                    ? '仅复制这条消息之前的 $count 条消息，排除本条及之后的 $excluded 条消息。原会话保留，两个会话共用当前工作目录。'
+                    : '复制最新完成的对话（共 $count 条消息），保留原会话。两个会话共用当前工作目录，不会自动发送新消息。',
               ),
               actions: [
                 TextButton(
@@ -1818,7 +1832,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             headers: headers,
             body: jsonEncode(
               native
-                  ? {'latestCompleted': true, 'boundary': boundary}
+                  ? {
+                      if (!before) 'latestCompleted': true,
+                      ...cut,
+                      'boundary': boundary,
+                    }
                   : {...body, 'requestId': branchKey},
             ),
           )
@@ -4636,6 +4654,17 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                   TextButton(
                                     onPressed: sending ? null : () => branch(m),
                                     child: const Text('创建分支'),
+                                  ),
+                                if (m['canForkBefore'] == true)
+                                  TextButton(
+                                    onPressed: sending
+                                        ? null
+                                        : () => branch(
+                                            m,
+                                            native: true,
+                                            before: true,
+                                          ),
+                                    child: const Text('在此条前分支'),
                                   ),
                                 if (m['canForkLatest'] == true)
                                   TextButton(

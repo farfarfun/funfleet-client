@@ -342,6 +342,13 @@ void main() {
         return http.Response(jsonEncode({'entry': body}), 201);
       }
       if (request.url.path == '/api/sessions/root/fork-preview') {
+        if (jsonDecode(request.body)['intent'] == 'message') {
+          expect(jsonDecode(request.body)['messageId'], 'turn');
+          return http.Response(
+            '{"mode":"message","boundary":{"messageId":"turn"},"counts":{"kept":2,"excluded":2}}',
+            200,
+          );
+        }
         expect(jsonDecode(request.body), {'intent': 'current'});
         return http.Response(
           '{"mode":"latestCompleted","boundary":{"tailSeq":255},"counts":{"kept":2,"excluded":0}}',
@@ -475,6 +482,7 @@ void main() {
                     'chatSummary': 'review now',
                     'id': 'turn',
                     'canForkLatest': steered && !desktop,
+                    'canForkBefore': steered && !desktop,
                     'state': steered ? 'done' : 'running',
                     'steerable': 1,
                     if (steered)
@@ -855,6 +863,12 @@ void main() {
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);
       expect(find.text('fixture tool'), findsNothing);
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      await tester.ensureVisible(find.text('在此条前分支'));
+      await tester.tap(find.text('在此条前分支'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('排除本条及之后的 2 条消息'), findsOneWidget);
+      await tester.tap(find.text('取消').last);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('原生分支'));
       await tester.tap(find.text('原生分支'));
       await tester.pumpAndSettle();
