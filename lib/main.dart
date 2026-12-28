@@ -962,13 +962,15 @@ class _ConsoleState extends State<Console> {
           throw const FormatException();
         final data = await file.readAsBytes();
         bytes += data.length;
-        if (data.isEmpty || bytes > fileLimit) throw const FormatException();
+        if (bytes > fileLimit) throw const FormatException();
         final name = file.name.toLowerCase();
         final mime = name.endsWith('.png')
             ? 'image/png'
             : name.endsWith('.jpg') || name.endsWith('.jpeg')
             ? 'image/jpeg'
             : 'text/plain';
+        if (data.isEmpty && (scratch || mime != 'text/plain'))
+          throw const FormatException();
         if (mime == 'text/plain') {
           if (data.contains(0)) throw const FormatException();
           utf8.decode(data);
