@@ -16,6 +16,7 @@ void main() {
     final sent = <Map>[];
     final cursors = <String?>[];
     var exchanges = 0;
+    var storageReads = 0;
     var snapshots = 0;
     var reads = 0;
     var steered = false;
@@ -79,8 +80,13 @@ void main() {
           }),
           200,
         );
-      if (request.url.path == '/api/storage/sqlite')
-        return http.Response('{"totalBytes":456}', 200);
+      if (request.url.path == '/api/storage/sqlite') {
+        storageReads++;
+        return http.Response(
+          '{"totalBytes":456,"path":"funfleet.sqlite","databaseBytes":228,"walBytes":128,"shmBytes":100}',
+          200,
+        );
+      }
       if (request.url.path == '/api/usage/summary')
         return http.Response(
           jsonEncode({
@@ -328,6 +334,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('codex · 14 tokens'), findsOneWidget);
       expect(find.text('SQLite 共 456 字节'), findsOneWidget);
+      expect(find.text('50.0%'), findsOneWidget);
+      expect(find.text('预写日志 WAL · 128 字节'), findsOneWidget);
+      await tester.tap(find.text('刷新统计'));
+      await tester.pumpAndSettle();
+      expect(storageReads, 2);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('补充指令'));

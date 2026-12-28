@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'response.dart';
+import 'storage.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
@@ -1959,9 +1960,7 @@ class _ConsoleState extends State<Console> {
                               ),
                             const Divider(),
                           ],
-                          Text(
-                            "SQLite 共 ${result.requireData.last['totalBytes']} 字节",
-                          ),
+                          StorageUsage(result.requireData.last),
                           const Text('仅统计保留会话中已上报的用量。账户配额暂不可用。'),
                         ],
                       );
@@ -1972,6 +1971,10 @@ class _ConsoleState extends State<Console> {
             ),
           ),
           actions: [
+            TextButton(
+              onPressed: () => update(() => data = fetch()),
+              child: const Text('刷新统计'),
+            ),
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('关闭'),
