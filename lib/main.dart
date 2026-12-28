@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'response.dart';
 
@@ -38,7 +39,7 @@ class Console extends StatefulWidget {
 class _ConsoleState extends State<Console> {
   final token = TextEditingController(), prompt = TextEditingController();
   final client = http.Client();
-  Timer? timer, reconnect;
+  Timer? timer, reconnect, watchdog;
   Completer<void>? events;
   bool live = false;
   String? eventId;
@@ -53,7 +54,7 @@ class _ConsoleState extends State<Console> {
     select();
     archived = false;
     offset = 0;
-    filter = 'all';
+    filter = preferences?.getString('sessionFilter') ?? 'all';
     search = '';
     sessions = [];
     approvals = [];
@@ -65,6 +66,7 @@ class _ConsoleState extends State<Console> {
   void disconnect() {
     timer?.cancel();
     reconnect?.cancel();
+    watchdog?.cancel();
     timer = null;
     eventId = null;
     events?.complete();
@@ -78,6 +80,7 @@ class _ConsoleState extends State<Console> {
     events = stop;
     void retry() {
       if (events != stop || !mounted) return;
+      watchdog?.cancel();
       events = null;
       stop.complete();
       live = false;
@@ -99,18 +102,26 @@ class _ConsoleState extends State<Console> {
           !(response.headers['content-type'] ?? '').startsWith(
             'text/event-stream',
           )) {
-        await response.stream.listen(null).cancel();
+        unawaited(
+          response.stream.listen(null, onError: (Object _) {}).cancel(),
+        );
         retry();
         return;
       }
       String? cursor;
+      void heartbeat() {
+        watchdog?.cancel();
+        watchdog = Timer(const Duration(seconds: 35), retry);
+      }
+
+      heartbeat();
       response.stream
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .timeout(const Duration(seconds: 35))
           .listen(
             (line) {
               if (stop.isCompleted || !mounted) return;
+              heartbeat();
               if (line.startsWith('id: ')) cursor = line.substring(4);
               if (line == 'data: refresh') {
                 eventId = cursor;
@@ -124,6 +135,31 @@ class _ConsoleState extends State<Console> {
           );
     } catch (_) {
       retry();
+    }
+  }
+
+  bool concise = false;
+  SharedPreferences? preferences;
+
+  @override
+  void initState() {
+    super.initState();
+    loadDisplay();
+  }
+
+  Future<void> loadDisplay() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      preferences = prefs;
+      final saved = prefs.getString('sessionFilter');
+      setState(() {
+        concise = prefs.getBool('concise') ?? false;
+        if (['all', 'active', 'unread'].contains(saved)) filter = saved!;
+      });
+      if (connected) refresh();
+    } catch (_) {
+      // Private browsing may disable local preference storage.
     }
   }
 
@@ -872,6 +908,7 @@ class _ConsoleState extends State<Console> {
             ],
             onChanged: (value) => navigate(() {
               filter = value!;
+              preferences?.setString('sessionFilter', filter);
               offset = 0;
             }),
           ),
@@ -1009,8 +1046,12 @@ class _ConsoleState extends State<Console> {
                                   ),
                               ],
                             ),
-                            const Divider(),
-                            Answer(m['output'] == '' ? '暂无输出' : m['output']),
+                            if (!concise ||
+                                (m['state'] != 'running' &&
+                                    m['state'] != 'queued')) ...[
+                              const Divider(),
+                              Answer(m['output'] == '' ? '暂无输出' : m['output']),
+                            ],
                           ],
                         ),
                       ),
@@ -1119,6 +1160,14 @@ class _ConsoleState extends State<Console> {
       appBar: AppBar(
         title: const Text('会话控制台'),
         actions: [
+          IconButton(
+            tooltip: concise ? '显示执行过程' : '精简视图',
+            onPressed: () => setState(() {
+              concise = !concise;
+              preferences?.setBool('concise', concise);
+            }),
+            icon: Icon(concise ? Icons.unfold_more : Icons.unfold_less),
+          ),
           IconButton(
             tooltip: scratch ? '返回会话' : '草稿清单',
             onPressed: selected == null || sending ? null : toggleNotes,

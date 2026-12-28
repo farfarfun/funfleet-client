@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/main.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +12,7 @@ void main() {
   testWidgets('continue a selected thread and start a separate one', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
     final sent = <Map>[];
     final cursors = <String?>[];
     var snapshots = 0;
@@ -75,6 +77,10 @@ void main() {
       expect(cursors, contains('fixture:1'));
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
+      expect(find.text('reply', findRichText: true), findsOneWidget);
+      await tester.tap(find.byTooltip('精简视图'));
+      await tester.pumpAndSettle();
+      expect((await SharedPreferences.getInstance()).getBool('concise'), true);
       expect(find.text('reply', findRichText: true), findsOneWidget);
       await tester.tap(find.byTooltip('草稿清单'));
       await tester.pumpAndSettle();
