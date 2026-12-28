@@ -12,7 +12,7 @@ class QuestionDialog extends StatefulWidget {
 
 class _QuestionDialogState extends State<QuestionDialog> {
   late String question;
-  bool multiple = false;
+  bool multiple = false, optional = false;
   final options = <String, String>{};
   final selected = <String>{};
   String text = '';
@@ -25,6 +25,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
       final data = jsonDecode(question);
       if (data is! Map || data['question'] is! String) return;
       question = data['question'];
+      optional = data['isBlocking'] == false;
       multiple =
           widget.request['agent'] == 'claude' && data['multiSelect'] == true;
       if (data['options'] is List) {
@@ -60,6 +61,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text("会话 ${request['thread']}"),
+            if (optional) const Text('可选回答，当前任务仍在进行'),
             SelectableText(question),
             for (final item in options.entries)
               if (multiple)
