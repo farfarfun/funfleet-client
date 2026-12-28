@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'pairing.dart';
+
 String companionLink(String origin, String code) => Uri(
-  scheme: 'hapicompanion',
+  scheme: isPairingCode(code) ? 'funfleet' : 'hapicompanion',
   host: 'bind',
   queryParameters: {'hub': origin, 'code': code},
 ).toString();

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:app_links/app_links.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
@@ -194,6 +195,43 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  StreamSubscription<Uri>? linkSubscription;
+  bool confirmingLink = false;
+
+  Future<void> confirmPairing(Uri uri) async {
+    if (!mounted ||
+        connected ||
+        refreshing ||
+        confirmingLink ||
+        uri.scheme != 'funfleet')
+      return;
+    final pair = pairingLink(uri.toString());
+    if (pair == null || ModalRoute.of(context)?.isCurrent != true) return;
+    confirmingLink = true;
+    try {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('填入设备配对信息？'),
+          content: Text('请确认这个 Hub 可信。填入后需要手动连接。\n${pair.origin}'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('填入配对码'),
+            ),
+          ],
+        ),
+      );
+      if (accepted == true) fillPairing(uri.toString());
+    } finally {
+      confirmingLink = false;
+    }
+  }
+
   String? incoming;
   String progressPin = 'jobs';
   bool concise = false, enterSends = kIsWeb;
@@ -203,6 +241,23 @@ class _ConsoleState extends State<Console> {
   @override
   void initState() {
     super.initState();
+    if (!kIsWeb &&
+        preset.isEmpty &&
+        [
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        ].contains(defaultTargetPlatform)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        linkSubscription = AppLinks().uriLinkStream.listen(
+          confirmPairing,
+          onError: (_) {
+            if (mounted && !connected)
+              setState(() => error = '读取配对链接失败，请重新扫码。');
+          },
+        );
+      });
+    }
     final pairingToken = takePairingToken();
     if (kIsWeb && preset.isEmpty) token.text = pairingToken ?? "";
     if (kIsWeb && preset.isEmpty && Uri.base.scheme == 'https') {
@@ -2076,6 +2131,7 @@ class _ConsoleState extends State<Console> {
 
   @override
   void dispose() {
+    linkSubscription?.cancel();
     cancelSpeech();
     disconnect();
     client.close();

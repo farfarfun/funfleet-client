@@ -4,11 +4,14 @@
     final link = Uri.parse(raw.trim());
     if (link.userInfo.isNotEmpty || link.host.isEmpty) return null;
     final companion =
-        link.scheme == 'hapicompanion' &&
+        (link.scheme == 'hapicompanion' || link.scheme == 'funfleet') &&
         link.host == 'bind' &&
         !link.hasPort &&
         link.path.isEmpty;
     if (!companion && link.scheme != 'https') return null;
+    final native = link.scheme == 'funfleet';
+    if (native && (link.hasFragment || link.queryParametersAll.length != 2))
+      return null;
     final fragment = Uri(query: link.fragment).queryParametersAll;
     final fields = fragment.containsKey('token') || fragment.containsKey('code')
         ? fragment
@@ -23,6 +26,7 @@
       return null;
     final hub = Uri.parse(names.single);
     final code = secrets.single;
+    if (native && !isPairingCode(code)) return null;
     if (hub.scheme != 'https' ||
         hub.host.isEmpty ||
         hub.userInfo.isNotEmpty ||

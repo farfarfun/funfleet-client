@@ -9,6 +9,21 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('native links accept only a single short-lived pairing credential', () {
+    final code = 'ffpair1.12345678-1234-1234-1234-123456789abc.${'x' * 43}';
+    final link = companionLink('https://hub.example', code);
+    expect(link, startsWith('funfleet://bind?'));
+    expect(pairingLink(link), (origin: 'https://hub.example', code: code));
+    for (final bad in [
+      link.replaceFirst(code, 'permanent'),
+      link.replaceFirst('bind', 'login'),
+      '$link&token=extra',
+      '$link#code=$code',
+      '$link&code=$code',
+    ]) {
+      expect(pairingLink(bad), isNull);
+    }
+  });
   testWidgets(
     'pairing QR needs explicit reveal and round-trips an opaque secret',
     (tester) async {
