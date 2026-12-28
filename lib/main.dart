@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -46,6 +47,7 @@ class _ConsoleState extends State<Console> {
     token.clear();
     prompt.clear();
     connected = false;
+    drafts.clear();
     reload = false;
     select();
     archived = false;
@@ -174,6 +176,7 @@ class _ConsoleState extends State<Console> {
     queryParameters: {
       'q': search,
       'compact': 'true',
+      if (scratch) 'notes': 'true',
       if (filter != 'all') filter: 'true',
       'offset': '$offset',
       'archived': '$archived',
@@ -182,9 +185,162 @@ class _ConsoleState extends State<Console> {
     },
   );
 
+  bool scratch = false;
+  List notes = [];
+  String? noteKey, noteBody;
+  final drafts = <String?, String>{};
+
+  void toggleNotes() {
+    if (selected == null || sending) return;
+    navigate(() {
+      scratch = !scratch;
+      notes = [];
+    });
+  }
+
+  Future<void> saveNote({Map? item, bool remove = false}) async {
+    if (selected == null || sending) return;
+    var text = prompt.text;
+    if (item != null) {
+      var value = item['text'] as String;
+      final result = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(remove ? '删除这条草稿？' : '编辑草稿'),
+          content: remove
+              ? null
+              : TextFormField(
+                  initialValue: value,
+                  maxLines: 5,
+                  onChanged: (s) => value = s,
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, value),
+              child: Text(remove ? '删除' : '保存'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || result == null || !connected) return;
+      text = result;
+    }
+    if (text.trim().isEmpty) return;
+    final uri = endpoint('fleet').resolve(
+      '/api/sessions/$selected/scratchlist${item == null ? "" : "/${item['entryId']}"}',
+    );
+    if (noteBody != text) {
+      noteBody = text;
+      noteKey = const Uuid().v4();
+    }
+    setState(() => sending = true);
+    try {
+      final res =
+          await (remove
+                  ? client.delete(uri, headers: headers)
+                  : item != null
+                  ? client.put(
+                      uri,
+                      headers: headers,
+                      body: jsonEncode({'text': text}),
+                    )
+                  : client.post(
+                      uri,
+                      headers: headers,
+                      body: jsonEncode({'text': text, 'entryId': noteKey}),
+                    ))
+              .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      if (res.statusCode != 200 && res.statusCode != 201)
+        throw const FormatException();
+      if (item == null) prompt.clear();
+      noteBody = noteKey = null;
+      await refresh();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('草稿操作失败。每条最多一万字，每个会话最多 200 条。')),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Widget scratchList() => ListView(
+    children: [
+      Text(
+        '草稿清单 · ${notes.length}/200',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const Text('保存在当前会话，添加时不会发送给 Agent。'),
+      for (final note in notes)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(note['text']),
+                Wrap(
+                  children: [
+                    TextButton(
+                      onPressed: sending
+                          ? null
+                          : () {
+                              prompt.text = prompt.text.isEmpty
+                                  ? note['text']
+                                  : "${prompt.text}\n${note['text']}";
+                              toggleNotes();
+                            },
+                      child: const Text('加入输入框'),
+                    ),
+                    TextButton(
+                      onPressed: sending ? null : () => saveNote(item: note),
+                      child: const Text('编辑'),
+                    ),
+                    TextButton(
+                      onPressed: sending
+                          ? null
+                          : () => saveNote(item: note, remove: true),
+                      child: const Text('删除'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+
+  bool get canSend =>
+      !sending &&
+      connected &&
+      error == null &&
+      (scratch || (agents.contains(agent) && (selected == null || !archived)));
+
+  void submit() {
+    if (!canSend) return;
+    if (scratch) {
+      saveNote();
+    } else {
+      send();
+    }
+  }
+
   void select([Map? item]) {
+    if (connected) drafts[selected] = prompt.text;
+    scratch = false;
+    notes = [];
+    noteKey = noteBody = null;
+
     model = effort = '';
     selected = item?['thread'];
+    prompt.text = drafts.remove(selected) ?? '';
     messages = [];
     pages.clear();
     scheduled = null;
@@ -377,6 +533,7 @@ class _ConsoleState extends State<Console> {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
       approvals = data['approvals'] ?? [];
+      notes = data['notes'] ?? [];
       messages = data['messages'];
       machines = data['machines'];
       sessions = data['sessions'];
@@ -746,7 +903,9 @@ class _ConsoleState extends State<Console> {
         if (error != null)
           Text(error!, style: const TextStyle(color: Colors.red)),
         Expanded(
-          child: selected == null
+          child: scratch
+              ? scratchList()
+              : selected == null
               ? const Center(child: Text('选择在线机器和 Agent，发送第一条任务。'))
               : ListView(
                   key: ValueKey('$selected-${pages.length}'),
@@ -820,12 +979,30 @@ class _ConsoleState extends State<Console> {
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 8),
-        TextField(
-          controller: prompt,
-          enabled: !sending,
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(hintText: '输入消息…'),
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                submit,
+            const SingleActivator(LogicalKeyboardKey.enter, meta: true): submit,
+            const SingleActivator(LogicalKeyboardKey.keyS, alt: true): submit,
+            const SingleActivator(
+              LogicalKeyboardKey.keyS,
+              control: true,
+              shift: true,
+            ): toggleNotes,
+            const SingleActivator(
+              LogicalKeyboardKey.keyS,
+              meta: true,
+              shift: true,
+            ): toggleNotes,
+          },
+          child: TextField(
+            controller: prompt,
+            enabled: !sending,
+            minLines: 2,
+            maxLines: 5,
+            decoration: InputDecoration(hintText: scratch ? '输入草稿…' : '输入消息…'),
+          ),
         ),
         Wrap(
           alignment: WrapAlignment.end,
@@ -856,15 +1033,9 @@ class _ConsoleState extends State<Console> {
               icon: const Icon(Icons.schedule),
             ),
             FilledButton.icon(
-              icon: const Icon(Icons.send, size: 17),
-              label: const Text('发送'),
-              onPressed:
-                  !sending &&
-                      error == null &&
-                      agents.contains(agent) &&
-                      (selected == null || !archived)
-                  ? send
-                  : null,
+              icon: Icon(scratch ? Icons.add : Icons.send, size: 17),
+              label: Text(scratch ? '添加草稿' : '发送'),
+              onPressed: canSend ? submit : null,
             ),
           ],
         ),
@@ -887,6 +1058,11 @@ class _ConsoleState extends State<Console> {
       appBar: AppBar(
         title: const Text('会话控制台'),
         actions: [
+          IconButton(
+            tooltip: scratch ? '返回会话' : '草稿清单',
+            onPressed: selected == null || sending ? null : toggleNotes,
+            icon: Icon(scratch ? Icons.chat_outlined : Icons.note_alt_outlined),
+          ),
           IconButton(
             tooltip: '刷新',
             onPressed: refreshing ? null : refresh,

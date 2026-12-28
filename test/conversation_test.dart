@@ -53,6 +53,14 @@ void main() {
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      await tester.tap(find.byTooltip('草稿清单'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, '输入草稿…'), 'note');
+      await tester.tap(find.text('添加草稿'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast()['text'], 'note');
+      await tester.tap(find.byTooltip('返回会话'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.tune));
       await tester.pumpAndSettle();
       await tester.enterText(
