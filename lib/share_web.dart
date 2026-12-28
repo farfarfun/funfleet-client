@@ -16,7 +16,7 @@ external JSPromise<JSBoolean> _enable();
 Future<bool> enableNotifications() async => (await _enable().toDart).toDart;
 
 @JS('funfleetNotify')
-external void notifyActivity(int requests, int finished);
+external void notifyActivity(int requests, int finished, int blockers);
 
 @JS('funfleetTakeTelegram')
 external JSString? _telegram();

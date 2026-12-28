@@ -40,12 +40,12 @@ window.funfleetEnableNotifications = async () => {
     return window.funfleetCanNotify && await Notification.requestPermission() === 'granted';
   } catch { return false; }
 };
-window.funfleetNotify = async (requests, finished) => {
+window.funfleetNotify = async (requests, finished, blockers = 0) => {
   if (!document.hidden || !window.funfleetCanNotify || Notification.permission !== 'granted') return;
   try {
     const registration = await navigator.serviceWorker.getRegistration('/');
     if (!registration || !document.hidden) return;
-    const body = [requests && '待处理请求 ' + requests, finished && '已结束任务 ' + finished]
+    const body = [requests && '待处理请求 ' + requests, finished && '已结束任务 ' + finished, blockers && '待确认提醒 ' + blockers]
       .filter(Boolean).join(' · ');
     if (body) await registration.showNotification('FunFleet', {body, tag:'funfleet-activity'});
   } catch { /* Browser or OS can revoke permission independently. */ }

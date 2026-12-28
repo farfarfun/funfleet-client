@@ -36,9 +36,23 @@ void main() {
       activityChanges(pending, next, [
         {'thread': 'b', 'active': 1},
       ], done),
-      (1, 1),
+      (1, 1, 0),
     );
-    expect(activityChanges(next, next, done, done), (0, 0));
+    const blocked = [
+      {
+        'thread': 'b',
+        'active': 0,
+        'blocker': {'at': 10},
+      },
+      {
+        'thread': 'hidden',
+        'active': 0,
+        'blocker': {'at': 10},
+      },
+    ];
+    expect(activityChanges(next, next, done, blocked), (0, 0, 1));
+    expect(activityChanges(next, next, blocked, blocked), (0, 0, 0));
+    expect(activityChanges(next, next, blocked, done), (0, 0, 0));
   });
   testWidgets('continue a selected thread and start a separate one', (
     tester,

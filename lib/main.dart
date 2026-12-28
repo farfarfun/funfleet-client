@@ -3056,13 +3056,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       terminalControlled = data['terminalControlled'] == true;
       final pending = data['approvals'] as List? ?? [];
       if (notify && connected) {
-        final (requests, finished) = activityChanges(
+        final (requests, finished, blockers) = activityChanges(
           approvals,
           pending,
           sessions,
           data['sessions'],
         );
-        if (requests + finished > 0) notifyActivity(requests, finished);
+        if (requests + finished + blockers > 0)
+          notifyActivity(requests, finished, blockers);
       }
       approvals = pending;
       notes = data['notes'] ?? [];
@@ -4790,7 +4791,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           if (canNotify)
             SwitchListTile(
               title: const Text('网页后台通知'),
-              subtitle: const Text('仅本次登录，需保持页面打开'),
+              subtitle: const Text('仅本次登录，需保持页面打开。仅显示请求、结束任务和待确认提醒的数量。'),
               value: notify,
               onChanged: (value) async {
                 final session = readPrefix;
@@ -5486,22 +5487,27 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 }
 
-(int, int) activityChanges(
+(int, int, int) activityChanges(
   List oldRequests,
   List requests,
   List previous,
   List current,
 ) {
   final known = {for (final r in oldRequests) (r['task'], r['key'])};
-  final active = {
-    for (final s in previous)
-      if (s['active'] == 1) s['thread'],
-  };
+  final seen = {for (final s in previous) s['thread']: s};
+
   return (
     requests.where((r) => !known.contains((r['task'], r['key']))).length,
     current
-        .where((s) => s['active'] == 0 && active.contains(s['thread']))
+        .where((s) => s['active'] == 0 && seen[s['thread']]?['active'] == 1)
         .length,
+    current.where((s) {
+      final before = seen[s['thread']];
+      final stamp = s['blocker']?['at'];
+      return before != null &&
+          stamp != null &&
+          stamp != before['blocker']?['at'];
+    }).length,
   );
 }
 

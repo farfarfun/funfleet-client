@@ -34,14 +34,14 @@ const {chromium} = require('playwright-core');
       Notification.permission='granted';
       if (!await window.funfleetEnableNotifications()) throw Error('permission granted');
       Object.defineProperty(document,'hidden',{value:false,configurable:true});
-      await window.funfleetNotify(2,1);
+      await window.funfleetNotify(2,1,3);
       Object.defineProperty(document,'hidden',{value:true,configurable:true});
       await window.funfleetNotify(0,0);
-      await window.funfleetNotify(2,1);
+      await window.funfleetNotify(2,1,3);
       delete document.hidden;
       return calls;
     });
-    assert.deepEqual(notices,[['FunFleet',{body:'待处理请求 2 · 已结束任务 1',tag:'funfleet-activity'}]]);
+    assert.deepEqual(notices,[['FunFleet',{body:'待处理请求 2 · 已结束任务 1 · 待确认提醒 3',tag:'funfleet-activity'}]]);
     const speech = await page.evaluate(async () => {
       const calls = [];
       const events = [];
