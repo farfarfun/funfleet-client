@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
+import 'chat_keys.dart';
 import 'attachments.dart';
 import 'storage.dart';
 import 'github.dart';
@@ -196,6 +197,7 @@ class _ConsoleState extends State<Console> {
   String? incoming;
   String progressPin = 'jobs';
   bool concise = false, enterSends = kIsWeb;
+  Map<String, String> chatKeys = chatDefaults;
   SharedPreferences? preferences;
 
   @override
@@ -225,6 +227,7 @@ class _ConsoleState extends State<Console> {
           _ => 'jobs',
         };
         concise = prefs.getBool('concise') ?? false;
+        chatKeys = readChatKeys(prefs.getString('chatKeys'));
         enterSends = prefs.getBool('enterSends') ?? kIsWeb;
         if (['all', 'active', 'unread'].contains(saved)) filter = saved!;
       });
@@ -305,6 +308,7 @@ class _ConsoleState extends State<Console> {
   Future<void> configure() async {
     final catalog = modelCatalog;
     var sendOnEnter = enterSends;
+    var bindings = chatKeys;
     var selection = 0;
     var delegate = peerWrites;
     var deny = denyTools;
@@ -374,9 +378,7 @@ class _ConsoleState extends State<Console> {
                 if (approvalModes)
                   CheckboxListTile(
                     title: const Text('本轮拒绝工具审批请求'),
-                    subtitle: const Text(
-                      'Shift+Tab 切换。只拒绝发给 Hub 的工具请求，无法阻止无需审批的操作。',
-                    ),
+                    subtitle: const Text('只拒绝发给 Hub 的工具请求，无法阻止无需审批的操作。'),
                     value: deny,
                     onChanged: (value) => update(() {
                       deny = value!;
@@ -399,6 +401,15 @@ class _ConsoleState extends State<Console> {
                   value: sendOnEnter,
                   onChanged: (value) => update(() => sendOnEnter = value!),
                 ),
+                ListTile(
+                  title: const Text('键盘快捷键'),
+                  leading: const Icon(Icons.keyboard),
+                  onTap: () async {
+                    final changed = await editChatKeys(context, bindings);
+                    if (context.mounted && changed != null)
+                      update(() => bindings = changed);
+                  },
+                ),
               ],
             ),
           ),
@@ -418,6 +429,8 @@ class _ConsoleState extends State<Console> {
     if (save == true && mounted)
       setState(() {
         enterSends = sendOnEnter;
+        chatKeys = bindings;
+        preferences?.setString('chatKeys', jsonEncode(bindings));
         preferences?.setBool('enterSends', enterSends);
         peerWrites = delegate;
         denyTools = deny;
@@ -3603,7 +3616,7 @@ class _ConsoleState extends State<Console> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-        if (denyTools && !scratch) const Text('本轮拒绝工具审批请求 · Shift+Tab 切换'),
+        if (denyTools && !scratch) const Text('本轮拒绝工具审批请求'),
         if (!scratch) mentionChips(),
         if (files.isNotEmpty)
           AttachmentStrip(
@@ -3640,56 +3653,12 @@ class _ConsoleState extends State<Console> {
         const SizedBox(height: 8),
         CallbackShortcuts(
           bindings: {
-            if (approvalModes && !scratch && !sending)
-              const SingleActivator(
-                LogicalKeyboardKey.tab,
-                shift: true,
-                includeRepeats: false,
-              ): () {
-                if (!prompt.value.composing.isCollapsed) return;
-                setState(() {
-                  denyTools = !denyTools;
-                  if (denyTools) peerWrites = false;
-                });
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(denyTools ? '本轮自动拒绝工具审批请求' : '本轮工具请求逐次审批'),
-                    ),
-                  );
-              },
-            if (canDictate && !scratch) ...{
-              const SingleActivator(
-                LogicalKeyboardKey.keyD,
-                control: true,
-                shift: true,
-                includeRepeats: false,
-              ): dictate,
-              const SingleActivator(
-                LogicalKeyboardKey.keyD,
-                meta: true,
-                shift: true,
-                includeRepeats: false,
-              ): dictate,
-            },
+            ...chatBindings(composer: true),
             if (enterSends && !scratch)
               const SingleActivator(
                 LogicalKeyboardKey.enter,
                 includeRepeats: false,
               ): submit,
-            if (modelCatalog?.isNotEmpty == true && !scratch) ...{
-              const SingleActivator(
-                LogicalKeyboardKey.keyM,
-                control: true,
-                includeRepeats: false,
-              ): cycleModel,
-              const SingleActivator(
-                LogicalKeyboardKey.keyM,
-                meta: true,
-                includeRepeats: false,
-              ): cycleModel,
-            },
             if (!scratch &&
                 !sending &&
                 messages.any((m) => m['state'] == 'running'))
@@ -3713,23 +3682,6 @@ class _ConsoleState extends State<Console> {
               meta: true,
               includeRepeats: false,
             ): submit,
-            const SingleActivator(
-              LogicalKeyboardKey.keyS,
-              alt: true,
-              includeRepeats: false,
-            ): submit,
-            const SingleActivator(
-              LogicalKeyboardKey.keyS,
-              control: true,
-              shift: true,
-              includeRepeats: false,
-            ): toggleNotes,
-            const SingleActivator(
-              LogicalKeyboardKey.keyS,
-              meta: true,
-              shift: true,
-              includeRepeats: false,
-            ): toggleNotes,
           },
           child: DragTarget<String>(
             onWillAcceptWithDetails: (details) =>
@@ -3872,6 +3824,58 @@ class _ConsoleState extends State<Console> {
     );
   }
 
+  void toggleApproval() {
+    setState(() {
+      denyTools = !denyTools;
+      if (denyTools) peerWrites = false;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(denyTools ? '本轮自动拒绝工具审批请求' : '本轮工具请求逐次审批')),
+      );
+  }
+
+  void changeEffort(int direction) {
+    const levels = ['', 'low', 'medium', 'high'];
+    final index = levels.indexOf(effort);
+    setState(
+      () => effort =
+          levels[direction == 0
+              ? (index + 1) % levels.length
+              : (index + direction).clamp(0, levels.length - 1)],
+    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text("推理强度 · ${effort.isEmpty ? '默认' : effort}")),
+      );
+  }
+
+  Map<ShortcutActivator, VoidCallback> chatBindings({required bool composer}) {
+    final actions = <String, VoidCallback>{
+      'send': submit,
+      'scratchlist': toggleNotes,
+      'sessionSearch': () => mention('@', true),
+      'nextUnreadSession': nextAttention,
+      if (!scratch) ...{
+        if (approvalModes) 'permission': toggleApproval,
+        if (modelCatalog?.isNotEmpty == true) 'model': cycleModel,
+        if (canDictate) 'dictation': dictate,
+        'effort': () => changeEffort(0),
+        'effortDecrease': () => changeEffort(-1),
+        'effortIncrease': () => changeEffort(1),
+      },
+    };
+    return {
+      for (final action in actions.entries)
+        if (composerKey(chatKeys[action.key]!) == composer)
+          ...bindChatKey(chatKeys[action.key]!, () {
+            if (!sending && prompt.value.composing.isCollapsed) action.value();
+          }),
+    };
+  }
+
   String? lastQuestion;
   Future<void> nextAttention() async {
     if (sending || !prompt.value.composing.isCollapsed) return;
@@ -3930,23 +3934,7 @@ class _ConsoleState extends State<Console> {
   Widget layout(bool wide) {
     if (!connected) return Scaffold(body: login());
     return CallbackShortcuts(
-      bindings: {
-        for (final meta in [true, false]) ...{
-          SingleActivator(
-            LogicalKeyboardKey.keyK,
-            control: !meta,
-            meta: meta,
-            includeRepeats: false,
-          ): () =>
-              mention('@', true),
-          SingleActivator(
-            LogicalKeyboardKey.keyG,
-            control: !meta,
-            meta: meta,
-            includeRepeats: false,
-          ): nextAttention,
-        },
-      },
+      bindings: chatBindings(composer: false),
       child: Focus(
         autofocus: true,
         skipTraversal: true,

@@ -772,11 +772,11 @@ void main() {
       await tester.enterText(input, 'deny test');
       await chord(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
-      expect(find.text('本轮拒绝工具审批请求 · Shift+Tab 切换'), findsOneWidget);
+      expect(find.text('本轮拒绝工具审批请求'), findsOneWidget);
       await tester.tap(find.text('发送'));
       await tester.pumpAndSettle();
       expect(sent.last['denyToolRequests'], true);
-      expect(find.text('本轮拒绝工具审批请求 · Shift+Tab 切换'), findsNothing);
+      expect(find.text('本轮拒绝工具审批请求'), findsNothing);
       await tester.binding.setSurfaceSize(const Size(360, 740));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpAndSettle();
