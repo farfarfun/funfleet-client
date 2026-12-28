@@ -120,6 +120,13 @@ void main() {
               ? [
                   {
                     'prompt': 'first',
+                    'tools': [
+                      {
+                        'id': 't1',
+                        'title': 'fixture tool',
+                        'status': 'completed',
+                      },
+                    ],
                     'contentRevision': 2,
                     'usage': {'inputTokens': 10, 'outputTokens': 4},
                     'elapsedSeconds': 2,
@@ -201,9 +208,11 @@ void main() {
       expect(find.text('SQLite 共 456 字节'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
+      expect(find.text('fixture tool'), findsOneWidget);
       await tester.tap(find.byTooltip('精简视图'));
       await tester.pumpAndSettle();
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);
+      expect(find.text('fixture tool'), findsNothing);
       expect(find.text('reply', findRichText: true), findsOneWidget);
       await tester.tap(find.byTooltip('草稿清单'));
       await tester.pumpAndSettle();

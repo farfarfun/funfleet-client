@@ -1728,6 +1728,27 @@ class _ConsoleState extends State<Console> {
                                   ),
                               ],
                             ),
+                            if (!concise)
+                              for (final tool in m['tools'] ?? [])
+                                ExpansionTile(
+                                  leading: const Icon(Icons.build_outlined),
+                                  title: Text(
+                                    tool['title'],
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(switch (tool['status']) {
+                                    'completed' => '已完成',
+                                    'failed' => '失败或已取消',
+                                    _ when m['state'] != 'running' => '未返回执行结果',
+                                    'pending' => '等待执行',
+                                    _ => '执行中',
+                                  }),
+                                  children: [
+                                    SelectableText("调用 ID · ${tool['id']}"),
+                                    SelectableText(tool['title']),
+                                  ],
+                                ),
                             if (!concise ||
                                 (m['state'] != 'running' &&
                                     m['state'] != 'queued')) ...[
