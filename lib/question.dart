@@ -1,0 +1,109 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+class QuestionDialog extends StatefulWidget {
+  const QuestionDialog(this.request, {super.key});
+  final Map request;
+
+  @override
+  State<QuestionDialog> createState() => _QuestionDialogState();
+}
+
+class _QuestionDialogState extends State<QuestionDialog> {
+  late String question;
+  bool multiple = false;
+  final options = <String, String>{};
+  final selected = <String>{};
+  String text = '';
+
+  @override
+  void initState() {
+    super.initState();
+    question = widget.request['details'];
+    try {
+      final data = jsonDecode(question);
+      if (data is! Map || data['question'] is! String) return;
+      question = data['question'];
+      multiple =
+          widget.request['agent'] == 'claude' && data['multiSelect'] == true;
+      if (data['options'] is List) {
+        for (final option in data['options']) {
+          if (option is! Map || option['label'] is! String) continue;
+          final label = option['label'] as String;
+          if (label.trim().isEmpty || utf8.encode(label).length > 4096)
+            continue;
+          options[label] = option['description'] is String
+              ? option['description']
+              : '';
+        }
+      }
+    } on FormatException {
+      // Plain-text prompts need no decoding.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final request = widget.request;
+    final answer = [
+      for (final label in options.keys)
+        if (selected.contains(label)) label,
+      if (text.isNotEmpty) text,
+    ].join(', ');
+    final tooLong = utf8.encode(answer).length > 4096;
+    return AlertDialog(
+      title: Text("${request['machine']} · ${request['agent']} 提问"),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("会话 ${request['thread']}"),
+            SelectableText(question),
+            for (final item in options.entries)
+              if (multiple)
+                CheckboxListTile(
+                  title: Text(item.key),
+                  subtitle: item.value.isEmpty ? null : Text(item.value),
+                  value: selected.contains(item.key),
+                  onChanged: (value) => setState(() {
+                    if (value == true) {
+                      selected.add(item.key);
+                    } else {
+                      selected.remove(item.key);
+                    }
+                  }),
+                )
+              else
+                ListTile(
+                  title: Text(item.key),
+                  subtitle: item.value.isEmpty ? null : Text(item.value),
+                  onTap: () => Navigator.pop(context, item.key),
+                ),
+            TextField(
+              maxLength: 1000,
+              decoration: InputDecoration(
+                labelText: multiple ? '补充回答（请勿输入凭据）' : '回答（请勿输入凭据）',
+                errorText: tooLong ? '回答过长，请减少选项或文字' : null,
+              ),
+              onChanged: (value) => setState(() => text = value.trim()),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, ''),
+          child: const Text('跳过'),
+        ),
+        FilledButton(
+          onPressed: answer.isEmpty || tooLong
+              ? null
+              : () => Navigator.pop(context, answer),
+          child: const Text('提交回答'),
+        ),
+      ],
+    );
+  }
+}
