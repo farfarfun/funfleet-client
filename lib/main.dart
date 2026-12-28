@@ -1449,7 +1449,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     setState(() => sending = true);
     try {
       final uri =
-          pin || path.endsWith('/permission-mode') || path == '$selected/switch'
+          pin ||
+              (path.endsWith('/permission-mode') ||
+                  path.endsWith('/collaboration-mode')) ||
+              path == '$selected/switch'
           ? endpoint('fleet').resolve('/api/sessions/$path')
           : endpoint('sessions/$path');
       final res =
@@ -1469,7 +1472,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              path.endsWith('/permission-mode')
+              (path.endsWith('/permission-mode') ||
+                      path.endsWith('/collaboration-mode'))
                   ? '未切换模式，请确认 Runner 在线且会话空闲。'
                   : '操作失败，请刷新状态。归档前请先结束排队和运行中的任务。',
             ),
@@ -2541,6 +2545,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         '会话摘要',
         item['metadata']?['summary']?['text'] ?? '',
         255,
+      );
+    }
+    if (op == 'codex-mode') {
+      return update(
+        "${Uri.encodeComponent(item['thread'])}/collaboration-mode",
+        {'mode': item['collaborationMode'] == 'plan' ? 'default' : 'plan'},
       );
     }
     if (op == 'opencode-mode') {
@@ -4416,7 +4426,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${s['permissionMode'] == 'plan' ? ' · 计划模式' : ''}",
+                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${(s['permissionMode'] ?? s['collaborationMode']) == 'plan' ? ' · 计划模式' : ''}",
                       ),
                       if (s['metadata']?['summary']?['text'] != null &&
                           s['metadata']['summary']['text'] != s['title'])
@@ -4496,6 +4506,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'screen',
                           child: Text('只读终端'),
+                        ),
+                      if (!archived &&
+                          s['agent'] == 'codex' &&
+                          s['collaborationMode'] != null)
+                        PopupMenuItem(
+                          value: 'codex-mode',
+                          enabled: s['active'] != 1 && s['state'] == 'done',
+                          child: Text(
+                            s['collaborationMode'] == 'plan'
+                                ? '恢复 Codex 默认模式'
+                                : '后续对话使用 Codex 计划模式',
+                          ),
                         ),
                       if (!archived &&
                           s['agent'] == 'opencode' &&

@@ -1132,6 +1132,11 @@ void main() {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/sessions/root/collaboration-mode' &&
+          request.method == 'POST') {
+        mode = jsonDecode(request.body)['mode'];
+        return http.Response('{"ok":true}', 200);
+      }
       if (request.url.path == '/api/sessions/root/permission-mode' &&
           request.method == 'POST') {
         mode = jsonDecode(request.body)['mode'];
@@ -1224,15 +1229,18 @@ void main() {
               'displayName': displayName,
               'project': 1,
               'online': 1,
-              'agents': ['opencode'],
+              'agents': ['opencode', 'codex'],
             },
           ],
           'sessions': [
             {
               'thread': 'root',
               'machine': 'alpha',
-              'agent': 'opencode',
-              'permissionMode': mode,
+              'agent': manualLock ? 'codex' : 'opencode',
+              if (manualLock)
+                'collaborationMode': mode
+              else
+                'permissionMode': mode,
               'title': 'Export me',
               'globalPinned': global ? 1 : 0,
               'metadata': {
@@ -1344,6 +1352,13 @@ void main() {
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       expect(find.text('改为手动锁定标题'), findsNothing);
+      await tester.ensureVisible(find.text('恢复 Codex 默认模式'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('恢复 Codex 默认模式'));
+      await tester.pumpAndSettle();
+      expect(mode, 'default');
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('编辑摘要'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('编辑摘要'));
