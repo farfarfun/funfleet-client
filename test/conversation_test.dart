@@ -989,7 +989,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('修改机器显示名'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), '  Builder  ');
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        '  Builder  ',
+      );
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(displayName, 'Builder');
