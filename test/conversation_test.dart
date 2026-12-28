@@ -76,6 +76,7 @@ void main() {
     final sent = <Map>[];
     final cursors = <String?>[];
     var exchanges = 0;
+    var claudeAvailable = false;
     var storageReads = 0;
     var snapshots = 0;
     var reads = 0;
@@ -475,7 +476,12 @@ void main() {
               'codexPlan': true,
               'workspaces': ['default', 'docs'],
               'online': 1,
-              'agents': ['codex', 'opencode', 'pi', 'claude'],
+              'agents': [
+                'codex',
+                'opencode',
+                'pi',
+                if (claudeAvailable) 'claude',
+              ],
               'toolApprovalAgents': ['opencode'],
             },
           ],
@@ -1146,6 +1152,7 @@ void main() {
       });
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
+      claudeAvailable = true;
       await tester.tap(find.text('新建子会话'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), 'child');
