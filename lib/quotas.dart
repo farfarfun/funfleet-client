@@ -16,7 +16,11 @@ class QuotaWindows extends StatelessWidget {
           else if (machine['error'] != null)
             Text("${machine['machineName']} · 配额查询失败")
           else
-            for (final account in machine['accounts'])
+            for (final account in machine['accounts']) ...[
+              if (account['creditsLabel'] is String)
+                Text(
+                  "${machine['machineName']} · ${account['agent']} · ${account['creditsLabel']}",
+                ),
               if (account['status'] != 'ok')
                 Text(
                   "${machine['machineName']} · ${account['agent']} · 暂无可用配额信息",
@@ -34,6 +38,7 @@ class QuotaWindows extends StatelessWidget {
                       "重置时间 ${DateTime.fromMillisecondsSinceEpoch(bucket['resetsAt']).toString().split('.').first}",
                     ),
                 ],
+            ],
       ],
     );
   }
