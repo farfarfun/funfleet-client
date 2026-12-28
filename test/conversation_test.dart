@@ -157,7 +157,12 @@ void main() {
                       },
                     ],
                     'contentRevision': 2,
-                    'usage': {'inputTokens': 10, 'outputTokens': 4},
+                    'usage': {
+                      'inputTokens': 10,
+                      'outputTokens': 4,
+                      'contextWindow': 200000,
+                      'contextUsed': 14,
+                    },
                     'elapsedSeconds': 2,
                     'output': 'reply',
                     'id': 'turn',
@@ -248,6 +253,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
       expect(reads, 1);
+      expect(find.textContaining('上下文 14 / 200000'), findsOneWidget);
       expect(find.textContaining('全轮平均 2.0 tokens/s'), findsOneWidget);
       await tester.tap(find.byTooltip('用量与存储'));
       await tester.pumpAndSettle();

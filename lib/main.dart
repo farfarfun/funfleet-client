@@ -1606,7 +1606,14 @@ class _ConsoleState extends State<Console> {
     final rate = seconds != null && seconds > 0
         ? ' · 全轮平均 ${(output / seconds).toStringAsFixed(1)} tokens/s'
         : '';
-    return "输入 ${usage['inputTokens']} · 输出 $output$rate";
+    final window = usage['contextWindow'];
+    final used = usage['contextUsed'];
+    final context = window == null
+        ? ''
+        : used == null
+        ? ' · 上下文窗口 $window'
+        : ' · 上下文 $used / $window';
+    return "输入 ${usage['inputTokens']} · 输出 $output$rate$context";
   }
 
   Widget sidebar() => Material(
