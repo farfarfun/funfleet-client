@@ -49,7 +49,10 @@ class _ConsoleState extends State<Console> {
   bool live = false;
   String? eventId;
 
+  bool notify = false;
+
   void logout() {
+    notify = false;
     disconnect();
     cloudflare = false;
     owner = false;
@@ -1638,7 +1641,17 @@ class _ConsoleState extends State<Console> {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
-      approvals = data['approvals'] ?? [];
+      final pending = data['approvals'] as List? ?? [];
+      if (notify && connected) {
+        final (requests, finished) = activityChanges(
+          approvals,
+          pending,
+          sessions,
+          data['sessions'],
+        );
+        if (requests + finished > 0) notifyActivity(requests, finished);
+      }
+      approvals = pending;
       notes = data['notes'] ?? [];
       messages = data['messages'];
       receipt = data['page'];
@@ -2478,6 +2491,23 @@ class _ConsoleState extends State<Console> {
                       },
               ),
           ],
+          if (canNotify)
+            SwitchListTile(
+              title: const Text('网页后台通知'),
+              subtitle: const Text('仅本次登录，需保持页面打开'),
+              value: notify,
+              onChanged: (value) async {
+                final session = readPrefix;
+                final enabled = value && await enableNotifications();
+                if (!mounted || !connected || readPrefix != session) return;
+                setState(() => notify = enabled);
+                if (value && !enabled) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('未获得浏览器通知权限')));
+                }
+              },
+            ),
           if (sessions.length == 40)
             TextButton(
               onPressed: () => navigate(() => offset += 40),
@@ -2931,4 +2961,23 @@ class _ConsoleState extends State<Console> {
       ),
     );
   }
+}
+
+(int, int) activityChanges(
+  List oldRequests,
+  List requests,
+  List previous,
+  List current,
+) {
+  final known = {for (final r in oldRequests) (r['task'], r['key'])};
+  final active = {
+    for (final s in previous)
+      if (s['active'] == 1) s['thread'],
+  };
+  return (
+    requests.where((r) => !known.contains((r['task'], r['key']))).length,
+    current
+        .where((s) => s['active'] == 0 && active.contains(s['thread']))
+        .length,
+  );
 }

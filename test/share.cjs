@@ -13,6 +13,23 @@ const {chromium} = require('playwright-core');
     await page.goto(origin + '/?pairing#hub=' + encodeURIComponent(origin) + '&token=fixture');
     assert.equal(page.url(), origin + '/');
     assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), 'fixture');
+    const notices = await page.evaluate(async () => {
+      const calls = [];
+      await navigator.serviceWorker.ready;
+      window.Notification = {permission:'denied',requestPermission:async () => Notification.permission};
+      ServiceWorkerRegistration.prototype.showNotification = async (...args) => calls.push(args);
+      if (await window.funfleetEnableNotifications()) throw Error('permission denied');
+      Notification.permission='granted';
+      if (!await window.funfleetEnableNotifications()) throw Error('permission granted');
+      Object.defineProperty(document,'hidden',{value:false,configurable:true});
+      await window.funfleetNotify(2,1);
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      await window.funfleetNotify(0,0);
+      await window.funfleetNotify(2,1);
+      delete document.hidden;
+      return calls;
+    });
+    assert.deepEqual(notices,[['FunFleet',{body:'待处理请求 2 · 已结束任务 1',tag:'funfleet-activity'}]]);
     const speech = await page.evaluate(async () => {
       const calls = [];
       const events = [];

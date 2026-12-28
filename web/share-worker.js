@@ -17,3 +17,14 @@ self.addEventListener('fetch', event => {
     return Response.redirect(target, 303);
   })());
 });
+
+self.addEventListener('notificationclick', event => {
+  if (event.notification.tag !== 'funfleet-activity') return;
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window'});
+    const page = windows.find(client => new URL(client.url).pathname === '/');
+    if (page) await page.focus();
+    else await self.clients.openWindow('/');
+  })());
+});

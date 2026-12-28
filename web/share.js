@@ -30,3 +30,21 @@ window.funfleetTakePairingToken = (() => {
     return value;
   };
 })();
+
+window.funfleetCanNotify = 'Notification' in window && 'serviceWorker' in navigator &&
+  typeof ServiceWorkerRegistration.prototype.showNotification === 'function';
+window.funfleetEnableNotifications = async () => {
+  try {
+    return window.funfleetCanNotify && await Notification.requestPermission() === 'granted';
+  } catch { return false; }
+};
+window.funfleetNotify = async (requests, finished) => {
+  if (!document.hidden || !window.funfleetCanNotify || Notification.permission !== 'granted') return;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    if (!registration || !document.hidden) return;
+    const body = [requests && '待处理请求 ' + requests, finished && '已结束任务 ' + finished]
+      .filter(Boolean).join(' · ');
+    if (body) await registration.showNotification('FunFleet', {body, tag:'funfleet-activity'});
+  } catch { /* Browser or OS can revoke permission independently. */ }
+};

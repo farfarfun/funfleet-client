@@ -9,6 +9,26 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('count only new decisions and observed completion transitions', () {
+    const pending = [
+      {'task': 'a', 'key': 'k'},
+    ];
+    const next = [
+      ...pending,
+      {'task': 'a', 'key': 'k2'},
+    ];
+    const done = [
+      {'thread': 'b', 'active': 0},
+      {'thread': 'c', 'active': 0},
+    ];
+    expect(
+      activityChanges(pending, next, [
+        {'thread': 'b', 'active': 1},
+      ], done),
+      (1, 1),
+    );
+    expect(activityChanges(next, next, done, done), (0, 0));
+  });
   testWidgets('continue a selected thread and start a separate one', (
     tester,
   ) async {
