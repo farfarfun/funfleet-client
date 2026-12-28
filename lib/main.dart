@@ -1419,6 +1419,106 @@ class _ConsoleState extends State<Console> {
       await update("${m['id']}/queue", {'prompt': result});
   }
 
+  Future<void> importOpenCode() async {
+    final hub = endpoint('fleet');
+    final scope = readPrefix;
+    final query = {'machineId': machine!, 'cwd': workspaceName};
+    bool current() =>
+        mounted &&
+        connected &&
+        scope == readPrefix &&
+        hub == endpoint('fleet') &&
+        machine == query['machineId'] &&
+        workspaceName == query['cwd'] &&
+        selected == null &&
+        agent == 'opencode';
+    setState(() => sending = true);
+    try {
+      final endpoint = hub.resolve('/api/opencode/');
+      final response = await client
+          .get(
+            endpoint.resolve('sessions').replace(queryParameters: query),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) throw const FormatException();
+      final rows =
+          jsonDecode(utf8.decode(response.bodyBytes))['sessions'] as List;
+      if (!mounted || !current()) return;
+      final id = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('导入 OpenCode 历史'),
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                rows.isEmpty
+                    ? '当前工作区没有可导入的会话。'
+                    : '选择后将把文字记录同步到当前 Hub 空间。新导入的会话默认归档。',
+              ),
+            ),
+            for (final row in rows)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, row['id']),
+                child: Text(
+                  "${row['hapiSessionId'] == null ? '导入' : '同步'} · ${row['title'] == '' ? row['id'] : row['title']}",
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      );
+      if (id == null || !current()) return;
+      final imported = await client
+          .post(
+            endpoint.resolve('import-sessions'),
+            headers: headers,
+            body: jsonEncode({
+              ...query,
+              'sessionIds': [id],
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (imported.statusCode != 200) throw const FormatException();
+      final result = jsonDecode(utf8.decode(imported.bodyBytes));
+      if (result['success'] != true) throw const FormatException();
+      final thread = result['results'].single['hapiSessionId'] as String;
+      if (!current()) return;
+      final snapshot = await client
+          .get(
+            hub.replace(queryParameters: {'exact': thread, 'compact': 'true'}),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      final item =
+          (jsonDecode(utf8.decode(snapshot.bodyBytes))['sessions'] as List)
+              .singleWhere((s) => s['thread'] == thread);
+      if (!current()) return;
+      navigate(() {
+        archived = item['archived'] == 1;
+        offset = 0;
+        search = '';
+        filter = 'all';
+        select(item);
+      });
+    } catch (_) {
+      if (mounted && current())
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('未确认导入。请检查 Runner 是否已开启 OpenCode 历史共享，再刷新会话列表。'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   String? branchKey, branchBody;
   Future<void> branch(Map message) async {
     final source = selected;
@@ -3585,6 +3685,19 @@ class _ConsoleState extends State<Console> {
                         : "${prompt.text}\n$incoming";
                     incoming = null;
                   }),
+          ),
+        if (selected == null &&
+            agent == 'opencode' &&
+            machines.any(
+              (m) =>
+                  m['name'] == machine && m['online'] == 1 && m['project'] == 1,
+            ) &&
+            parent == null &&
+            worktree == null)
+          TextButton.icon(
+            onPressed: sending ? null : importOpenCode,
+            icon: const Icon(Icons.history),
+            label: const Text('导入 OpenCode 历史'),
           ),
         if (desktopView && selected != null)
           const Text('Codex 桌面只读记录 · 仅同步已完成的文字对话'),
