@@ -2133,6 +2133,10 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> action(Map item, String op) async {
+    if (op == 'git') {
+      await sessionGit(item['thread']);
+      return;
+    }
     if (op == 'export') {
       await exportSession(item['thread']);
       return;
@@ -2991,6 +2995,110 @@ class _ConsoleState extends State<Console> {
     ),
   );
 
+  Future<void> sessionGit(String id) async {
+    final scope = readPrefix;
+    bool current() => mounted && connected && scope == readPrefix;
+    bool? staged;
+    String? path;
+    setState(() => sending = true);
+    try {
+      while (current()) {
+        final operation = staged == null
+            ? 'status'
+            : path == null
+            ? 'diff-numstat'
+            : 'diff-file';
+        final uri = endpoint('fleet')
+            .resolve('/api/sessions/${Uri.encodeComponent(id)}/git-$operation')
+            .replace(
+              queryParameters: {
+                if (staged != null) 'staged': staged.toString(),
+                if (path != null) 'path': path,
+              },
+            );
+        final response = await client
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 15));
+        if (!current()) return;
+        if (response.statusCode != 200) throw const FormatException();
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data['success'] != true) throw const FormatException();
+        final output = data['stdout'] as String;
+        final choice = await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(
+              path ??
+                  (staged == null
+                      ? 'Git 状态'
+                      : staged == true
+                      ? '已暂存'
+                      : '未暂存'),
+            ),
+            content: SizedBox(
+              width: 760,
+              child: operation == 'diff-numstat' && output.isNotEmpty
+                  ? ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final line in const LineSplitter().convert(output))
+                          ListTile(
+                            title: Text(line),
+                            onTap: () => Navigator.pop(
+                              context,
+                              'file:${line.split('\t').last}',
+                            ),
+                          ),
+                      ],
+                    )
+                  : SingleChildScrollView(
+                      child: SelectableText(
+                        output.isEmpty ? '无变更' : output,
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                    ),
+            ),
+            actions: [
+              if (staged == null) ...[
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'unstaged'),
+                  child: const Text('未暂存'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'staged'),
+                  child: const Text('已暂存'),
+                ),
+              ] else
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'back'),
+                  child: const Text('返回'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        );
+        if (choice == null) return;
+        if (choice.startsWith('file:')) {
+          path = choice.substring(5);
+        } else if (path != null) {
+          path = null;
+        } else {
+          staged = choice == 'back' ? null : choice == 'staged';
+        }
+      }
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('读取 Git 变更失败，请检查机器状态和项目访问权限。')),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   Future<void> project(String machine, String action) async {
     final body = {'action': action};
     if (action == 'search' || action == 'show') {
@@ -3837,6 +3945,17 @@ class _ConsoleState extends State<Console> {
                         value: 'unread',
                         child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
                       ),
+                      if (!archived &&
+                          machines.any(
+                            (m) =>
+                                m['name'] == s['machine'] &&
+                                m['project'] == 1 &&
+                                m['online'] == 1,
+                          ))
+                        const PopupMenuItem(
+                          value: 'git',
+                          child: Text('会话 Git 变更'),
+                        ),
                       const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
                       if (!archived)
                         const PopupMenuItem(

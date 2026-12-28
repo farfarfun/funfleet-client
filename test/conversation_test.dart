@@ -964,6 +964,24 @@ void main() {
         displayName = jsonDecode(request.body)['displayName'];
         return http.Response('{"ok":true}', 200);
       }
+      if (request.url.path == '/api/sessions/root/git-status')
+        return http.Response(
+          jsonEncode({'success': true, 'stdout': '# branch.head master'}),
+          200,
+        );
+      if (request.url.path == '/api/sessions/root/git-diff-numstat' &&
+          request.url.queryParameters['staged'] == 'true')
+        return http.Response(
+          jsonEncode({'success': true, 'stdout': '1\t0\tfile & name.txt\n'}),
+          200,
+        );
+      if (request.url.path == '/api/sessions/root/git-diff-file' &&
+          request.url.queryParameters['staged'] == 'true' &&
+          request.url.queryParameters['path'] == 'file & name.txt')
+        return http.Response(
+          jsonEncode({'success': true, 'stdout': '+new line'}),
+          200,
+        );
       if (request.url.path.endsWith('/export')) exports.add(request.url);
       if (request.url.path == '/api/sessions/root/export') {
         return request.url.queryParameters['force'] == 'true'
@@ -978,6 +996,7 @@ void main() {
             {
               'name': 'alpha',
               'displayName': displayName,
+              'project': 1,
               'online': 1,
               'agents': ['codex'],
             },
@@ -1010,7 +1029,7 @@ void main() {
       );
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('机器操作'));
+      await tester.tap(find.byTooltip('查看 Git 项目'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('修改机器显示名'));
       await tester.pumpAndSettle();
@@ -1026,6 +1045,20 @@ void main() {
       expect(displayName, 'Builder');
       expect(find.text('Builder · alpha'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('会话 Git 变更'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('会话 Git 变更'));
+      await tester.pumpAndSettle();
+      expect(find.text('# branch.head master'), findsOneWidget);
+      await tester.tap(find.text('已暂存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('file & name.txt'));
+      await tester.pumpAndSettle();
+      expect(find.text('+new line'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
