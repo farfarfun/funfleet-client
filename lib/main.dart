@@ -188,9 +188,24 @@ class _ConsoleState extends State<Console> {
       );
       (result[key] ??= []).add(s);
     }
+    for (final list in result.values) {
+      final leaders = {for (final row in list) row['thread']};
+      final children = <String, List>{};
+      list.removeWhere((row) {
+        final leader = row['metadata']?['groupLeaderId'];
+        if (!leaders.contains(leader) || row['pinned'] == 1) return false;
+        (children[leader] ??= []).add({...row, 'nested': true});
+        return true;
+      });
+      for (var i = list.length - 1; i >= 0; i--) {
+        final members = children[list[i]['thread']];
+        if (members != null) list.insertAll(i + 1, members);
+      }
+    }
     return result;
   }
 
+  String? parent;
   String? error, machine, agent, selected, retryKey, retryBody;
   List approvals = [], machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
@@ -478,6 +493,7 @@ class _ConsoleState extends State<Console> {
     noteKey = noteBody = null;
 
     model = effort = '';
+    parent = null;
     selected = item?['thread'];
     workspaceName = item?['workspace'] ?? 'default';
     prompt.text = drafts.remove(selected) ?? '';
@@ -643,6 +659,68 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> action(Map item, String op) async {
+    if (op == 'child') {
+      setState(() {
+        select();
+        parent = item['thread'];
+        machine = item['machine'];
+        workspaceName = item['workspace'];
+        agent = item['agent'];
+      });
+      closeDrawer();
+      return;
+    }
+    if (op == 'dissolve') {
+      final path = "sessions/${item['thread']}/dissolve";
+      setState(() => sending = true);
+      try {
+        final response = await client
+            .get(endpoint(path), headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) throw const FormatException();
+        final impact = jsonDecode(response.body) as Map;
+        final rows = impact['sessions'] as List;
+        final count = rows.expand((row) => row['tasks'] as List).length;
+        if (!mounted || !connected) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('解散会话组？'),
+            content: Text(
+              '将归档「${item["title"]}」组内的 ${rows.length} 个会话，并停止 $count 个排队或运行中的任务。执行机可能延迟停止，历史记录会保留。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('解散并归档'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == true && mounted && connected) {
+          final result = await client
+              .post(endpoint(path), headers: headers, body: jsonEncode(impact))
+              .timeout(const Duration(seconds: 8));
+          if (result.statusCode != 200) throw const FormatException();
+          if (mounted && connected) {
+            if (rows.any((row) => row['id'] == selected)) select();
+            await refresh();
+          }
+        }
+      } catch (_) {
+        if (mounted)
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('无法确认解散结果，请刷新后检查组内任务。')));
+      } finally {
+        if (mounted) setState(() => sending = false);
+      }
+      return;
+    }
     if (op == 'delete') {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -843,6 +921,7 @@ class _ConsoleState extends State<Console> {
       'machine': machine,
       'workspace': workspaceName,
       'agent': agent,
+      if (parent != null) 'parentSessionId': parent,
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
       if (files.isNotEmpty) 'files': files,
       if (model.isNotEmpty) 'model': model,
@@ -868,6 +947,7 @@ class _ConsoleState extends State<Console> {
       if (!mounted) return;
       if (res.statusCode != 200) throw const FormatException();
       selected ??= retryKey;
+      parent = null;
       files.clear();
       pages.clear();
       scheduled = null;
@@ -1248,6 +1328,10 @@ class _ConsoleState extends State<Console> {
             ),
             for (final s in group.value)
               ListTile(
+                contentPadding: EdgeInsets.only(
+                  left: s['nested'] == true ? 32 : 16,
+                  right: 8,
+                ),
                 selected: selected == s['thread'],
                 selectedTileColor: Colors.white12,
                 selectedColor: Colors.white,
@@ -1262,7 +1346,15 @@ class _ConsoleState extends State<Console> {
                 trailing: PopupMenuButton<String>(
                   enabled: !sending,
                   onSelected: (op) => action(s, op),
+                  tooltip: '会话操作',
                   itemBuilder: (_) => [
+                    if (!archived)
+                      const PopupMenuItem(value: 'child', child: Text('新建子会话')),
+                    if ((s['members'] ?? 0) > 0)
+                      const PopupMenuItem(
+                        value: 'dissolve',
+                        child: Text('解散会话组'),
+                      ),
                     if (archived)
                       const PopupMenuItem(value: 'delete', child: Text('永久删除')),
                     PopupMenuItem(
@@ -1458,7 +1550,11 @@ class _ConsoleState extends State<Console> {
             ),
           ),
         Text(
-          '${selected == null ? "新会话" : "继续会话"}  /  ${machine ?? "未选择机器"}',
+          '${parent != null
+              ? "新建子会话"
+              : selected == null
+              ? "新会话"
+              : "继续会话"}  /  ${machine ?? "未选择机器"}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),

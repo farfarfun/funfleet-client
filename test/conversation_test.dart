@@ -204,6 +204,15 @@ void main() {
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');
       expect(sent.last.containsKey('model'), isFalse);
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新建子会话'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, '输入消息…'), 'child');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(sent.last['parentSessionId'], 'root');
+      expect(sent.last['workspace'], 'docs');
       await tester.binding.setSurfaceSize(const Size(360, 740));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpAndSettle();
