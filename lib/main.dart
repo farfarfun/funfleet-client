@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show kIsWeb, listEquals, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:uuid/uuid.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:app_links/app_links.dart';
@@ -1086,21 +1087,115 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             .showSnackBar(SnackBar(content: Text(error)));
         return;
       }
-      final cursor = prompt.selection.isValid
-          ? prompt.selection.end
-          : prompt.text.length;
-      final draft = prompt.text.replaceRange(cursor, cursor, text);
-      if (utf8.encode(draft).length > 16384) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('加入听写将超过消息长度上限，请缩短草稿。')));
-        return;
-      }
-      prompt.value = TextEditingValue(
-        text: draft,
-        selection: TextSelection.collapsed(offset: cursor + text.length),
-      );
+      insertDictation(text);
     });
+  }
+
+  void insertDictation(String text) {
+    final cursor = prompt.selection.isValid
+        ? prompt.selection.end
+        : prompt.text.length;
+    final draft = prompt.text.replaceRange(cursor, cursor, text);
+    if (utf8.encode(draft).length > 16384) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('加入听写将超过消息长度上限，请缩短草稿。')));
+      return;
+    }
+    prompt.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: cursor + text.length),
+    );
+  }
+
+  bool canTranscribe = false;
+
+  Future<void> transcribeAudio() async {
+    if (!canTranscribe || sending || scratch || speech != null) return;
+    final thread = selected;
+    final scope = readPrefix;
+    final uri = endpoint('fleet').resolve('/api/voice/transcription');
+    bool current() =>
+        mounted &&
+        connected &&
+        canTranscribe &&
+        scope == readPrefix &&
+        selected == thread &&
+        !scratch &&
+        endpoint('fleet').origin == uri.origin;
+    setState(() => sending = true);
+    try {
+      final picked = await openFiles();
+      if (!current() || picked.isEmpty) return;
+      const types = {
+        'wav': 'wav',
+        'mp3': 'mpeg',
+        'm4a': 'mp4',
+        'ogg': 'ogg',
+        'flac': 'flac',
+        'webm': 'webm',
+      };
+      final ext = picked.single.name.split('.').last.toLowerCase();
+      final type = types[ext];
+      final length = await picked.single.length();
+      if (type == null || length == 0 || length > 25 * 1024 * 1024)
+        throw const FormatException();
+      if (!current()) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('转写音频到草稿？'),
+          content: Text(
+            '将把 ${picked.single.name} 上传至 ${uri.host} 并交给 Hub 配置的转写服务，可能产生费用。转写结果不会自动发送。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('上传并转写'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !current()) return;
+      final bytes = await picked.single.readAsBytes();
+      if (!current() || bytes.length != length) return;
+      final request = http.MultipartRequest('POST', uri)
+        ..followRedirects = false
+        ..headers['Authorization'] = headers['Authorization']!
+        ..fields.addAll({'provider': 'openai-compatible', 'mode': 'standard'})
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: 'audio.$ext',
+            contentType: MediaType('audio', type),
+          ),
+        );
+      final response = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 125));
+      if (!current()) return;
+      if (response.statusCode != 200) throw const FormatException();
+      final text =
+          jsonDecode(utf8.decode(response.bodyBytes))['text'] as String;
+      if (text.trim().isEmpty) throw const FormatException();
+      insertDictation(text);
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              '转写失败。请选择单个 WAV、MP3、M4A、OGG、FLAC 或 WebM 音频，不超过 25 MiB，并检查 Hub 服务。',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
   }
 
   void cancelSpeech() {
@@ -2905,6 +3000,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
+      canTranscribe = owner && data['transcriptionAvailable'] == true;
       translationAvailable = data['translationAvailable'] == true;
       translateDefault = data['translateInputByDefault'] == true;
       if (selected != null && data.containsKey('worktree')) {
@@ -5087,6 +5183,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       model = effort = '';
                     }),
             ),
+            if (canTranscribe && !scratch)
+              IconButton(
+                tooltip: '转写音频文件',
+                icon: const Icon(Icons.audio_file),
+                onPressed: sending || speech != null ? null : transcribeAudio,
+              ),
             if (canDictate && !scratch)
               IconButton(
                 tooltip: speech == null ? '本机听写' : '停止听写',

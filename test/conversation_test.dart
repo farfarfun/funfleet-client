@@ -10,18 +10,13 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FixturePicker extends FileSelectorPlatform {
+  String name = 'initial.txt';
   @override
   Future<List<XFile>> openFiles({
     List<XTypeGroup>? acceptedTypeGroups,
     String? initialDirectory,
     String? confirmButtonText,
-  }) async => [
-    XFile.fromData(
-      utf8.encode('hello'),
-      name: 'initial.txt',
-      path: 'initial.txt',
-    ),
-  ];
+  }) async => [XFile.fromData(utf8.encode('hello'), name: name, path: name)];
 }
 
 void main() {
@@ -59,7 +54,9 @@ void main() {
     String? draftId;
     final picker = FileSelectorPlatform.instance;
     addTearDown(() => FileSelectorPlatform.instance = picker);
-    FileSelectorPlatform.instance = FixturePicker();
+    final chooser = FixturePicker();
+    FileSelectorPlatform.instance = chooser;
+    int transcripts = 0;
     var races = 0;
     var deliveries = 0;
     final sent = <Map>[];
@@ -90,6 +87,13 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/voice/transcription') {
+        transcripts++;
+        expectSync(request.body, contains('filename="audio.wav"'));
+        expectSync(request.body, isNot(contains("private.wav")));
+        expectSync(request.body, contains("openai-compatible"));
+        return http.Response('{"text":"transcribed"}', 200);
+      }
       if (request.url.path.startsWith('/api/sessions/draft-')) {
         final id = request.url.pathSegments[2].substring(6);
         draftId ??= id;
@@ -395,6 +399,7 @@ void main() {
           'desktopView':
               desktop && request.url.queryParameters['thread'] == 'root',
           'owner': exchanges == 2,
+          'transcriptionAvailable': true,
           'readScope': 'space',
           'maxInlineBytes': 4,
           'maxUploadBytes': 5,
@@ -525,6 +530,7 @@ void main() {
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('用量与存储'), findsNothing);
+      expect(find.byTooltip('转写音频文件'), findsNothing);
       await tester.tap(find.text('待回答 1 · alpha'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Blue'));
@@ -972,6 +978,22 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('保存'));
           await tester.pumpAndSettle();
+          chooser.name = 'private.wav';
+          final beforeVoice = sent.length;
+          await tester.enterText(input, 'draft ');
+          for (final action in ['取消', '上传并转写']) {
+            await tester.ensureVisible(find.byTooltip('转写音频文件'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byTooltip('转写音频文件'));
+            await tester.pumpAndSettle();
+            expect(transcripts, 0);
+            await tester.tap(find.text(action));
+            await tester.pumpAndSettle();
+          }
+          expect(transcripts, 1);
+          expect(find.text('draft transcribed'), findsOneWidget);
+          expect(sent.length, beforeVoice);
+          chooser.name = 'initial.txt';
           await tester.tap(find.byTooltip('添加附件'));
           await tester.pumpAndSettle();
           expect(find.text('initial.txt'), findsOneWidget);
