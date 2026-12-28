@@ -5,6 +5,35 @@ import 'package:funfleet_client/question.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('ACP fixed choices do not offer an invalid text answer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuestionDialog({
+            'agent': 'opencode',
+            'thread': 't',
+            'machine': 'alpha',
+            'details': jsonEncode({
+              'question': 'Color',
+              'formIndex': 2,
+              'formCount': 3,
+              'allowFreeText': false,
+              'options': [
+                {'label': 'Blue'},
+              ],
+            }),
+          }),
+        ),
+      ),
+    );
+    expect(find.textContaining('第 2 / 3 题'), findsOneWidget);
+    expect(find.text('Blue'), findsOneWidget);
+    expect(find.text('取消整份回答'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('提交回答'), findsNothing);
+  });
   testWidgets('late answer requires a separate submission', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

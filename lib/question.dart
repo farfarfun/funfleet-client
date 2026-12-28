@@ -12,7 +12,8 @@ class QuestionDialog extends StatefulWidget {
 
 class _QuestionDialogState extends State<QuestionDialog> {
   late String question;
-  bool multiple = false, optional = false;
+  bool multiple = false, optional = false, freeText = true;
+  String? formStep;
   final options = <String, String>{};
   final selected = <String>{};
   String text = '';
@@ -42,6 +43,17 @@ class _QuestionDialogState extends State<QuestionDialog> {
         text = prefill.trim();
       }
       optional = data['isBlocking'] == false;
+      if (['opencode', 'antigravity'].contains(widget.request['agent'])) {
+        freeText = data['allowFreeText'] != false;
+        final count = data['formCount'], index = data['formIndex'];
+        if (count is int &&
+            count > 1 &&
+            index is int &&
+            index > 0 &&
+            index <= count) {
+          formStep = '第 $index / $count 题，取消会放弃整份回答';
+        }
+      }
       multiple =
           widget.request['agent'] == 'claude' && data['multiSelect'] == true;
       if (data['options'] is List) {
@@ -81,6 +93,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
               const Text('当前轮已结束。回答会在原会话排队发起新一轮，可能产生费用。')
             else if (optional)
               const Text('可选回答，当前任务仍在进行'),
+            if (formStep != null) Text(formStep!),
             if (header != null && header!.trim().isNotEmpty)
               Text(header!, style: Theme.of(context).textTheme.titleSmall),
             SelectableText(question),
@@ -114,30 +127,32 @@ class _QuestionDialogState extends State<QuestionDialog> {
                   subtitle: item.value.isEmpty ? null : Text(item.value),
                   onTap: () => Navigator.pop(context, item.key),
                 ),
-            TextField(
-              controller: input,
-              maxLength: 1000,
-              decoration: InputDecoration(
-                hintText: placeholder,
-                labelText: multiple ? '补充回答（请勿输入凭据）' : '回答（请勿输入凭据）',
-                errorText: tooLong ? '回答过长，请减少选项或文字' : null,
+            if (freeText)
+              TextField(
+                controller: input,
+                maxLength: 1000,
+                decoration: InputDecoration(
+                  hintText: placeholder,
+                  labelText: multiple ? '补充回答（请勿输入凭据）' : '回答（请勿输入凭据）',
+                  errorText: tooLong ? '回答过长，请减少选项或文字' : null,
+                ),
+                onChanged: (value) => setState(() => text = value.trim()),
               ),
-              onChanged: (value) => setState(() => text = value.trim()),
-            ),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, ''),
-          child: const Text('跳过'),
+          child: Text(formStep == null ? '跳过' : '取消整份回答'),
         ),
-        FilledButton(
-          onPressed: answer.isEmpty || tooLong
-              ? null
-              : () => Navigator.pop(context, answer),
-          child: const Text('提交回答'),
-        ),
+        if (freeText)
+          FilledButton(
+            onPressed: answer.isEmpty || tooLong
+                ? null
+                : () => Navigator.pop(context, answer),
+            child: const Text('提交回答'),
+          ),
       ],
     );
   }
