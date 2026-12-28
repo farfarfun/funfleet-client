@@ -342,6 +342,13 @@ void main() {
         return http.Response(jsonEncode({'entry': body}), 201);
       }
       if (request.url.path == '/api/sessions/root/fork-preview') {
+        if (jsonDecode(request.body)['intent'] == 'rewind') {
+          expect(jsonDecode(request.body)['messageId'], 'turn');
+          return http.Response(
+            '{"mode":"rewind","boundary":{"mode":"rewind","messageId":"turn"},"counts":{"kept":2,"excluded":2}}',
+            200,
+          );
+        }
         if (jsonDecode(request.body)['intent'] == 'message') {
           expect(jsonDecode(request.body)['messageId'], 'turn');
           return http.Response(
@@ -354,6 +361,10 @@ void main() {
           '{"mode":"latestCompleted","boundary":{"tailSeq":255},"counts":{"kept":2,"excluded":0}}',
           200,
         );
+      }
+      if (request.url.path == '/api/sessions/root/rewind') {
+        sent.add(jsonDecode(request.body));
+        return http.Response('{"success":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/fork') {
         sent.add(jsonDecode(request.body));
@@ -483,6 +494,7 @@ void main() {
                     'id': 'turn',
                     'canForkLatest': steered && !desktop,
                     'canForkBefore': steered && !desktop,
+                    'canRewind': steered && !desktop,
                     'state': steered ? 'done' : 'running',
                     'steerable': 1,
                     if (steered)
@@ -863,6 +875,19 @@ void main() {
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);
       expect(find.text('fixture tool'), findsNothing);
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      await tester.ensureVisible(find.text('回退到此条前'));
+      await tester.tap(find.text('回退到此条前'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('工作区文件不会回退'), findsOneWidget);
+      await tester.tap(find.text('归档并回退'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast(), {
+        'messageId': 'turn',
+        'boundary': {'mode': 'rewind', 'messageId': 'turn'},
+      });
+      expect(find.text('已回退，原对话已归档。'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('在此条前分支'));
       await tester.tap(find.text('在此条前分支'));
       await tester.pumpAndSettle();

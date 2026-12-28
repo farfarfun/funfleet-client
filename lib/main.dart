@@ -1646,11 +1646,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   String? branchKey, branchBody;
-  Future<void> branch(
-    Map message, {
-    bool native = false,
-    bool before = false,
-  }) async {
+  Future<void> branch(Map message, {String? intent}) async {
+    final native = intent != null;
+    final rewind = intent == 'rewind';
+    final before = rewind || intent == 'message';
     final source = selected;
     if (source == null || sending || machine == null) return;
     var instruction = '';
@@ -1677,10 +1676,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             .post(
               endpoint('fleet').resolve('/api/sessions/$source/fork-preview'),
               headers: headers,
-              body: jsonEncode({
-                'intent': before ? 'message' : 'current',
-                ...cut,
-              }),
+              body: jsonEncode({'intent': intent, ...cut}),
             )
             .timeout(const Duration(seconds: 8));
         if (response.statusCode != 200) throw const FormatException();
@@ -1688,7 +1684,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         boundary = preview['boundary'] as Map;
         count = preview['counts']['kept'] as int;
         excluded = preview['counts']['excluded'] as int;
-        if (preview['mode'] != (before ? 'message' : 'latestCompleted') ||
+        if (rewind && boundary['mode'] != 'rewind' ||
+            preview['mode'] != (before ? intent : 'latestCompleted') ||
             (before
                 ? excluded <= 0 || boundary['messageId'] != message['id']
                 : excluded != 0))
@@ -1707,9 +1704,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       context: context,
       builder: (context) => native
           ? AlertDialog(
-              title: const Text('创建 Codex 原生分支？'),
+              title: Text(rewind ? '回退到这条消息之前？' : '创建 Codex 原生分支？'),
               content: Text(
-                before
+                rewind
+                    ? '将原对话存入归档，当前会话保留前 $count 条消息，移除本条及之后的 $excluded 条消息。工作区文件不会回退。'
+                    : before
                     ? '仅复制这条消息之前的 $count 条消息，排除本条及之后的 $excluded 条消息。原会话保留，两个会话共用当前工作目录。'
                     : '复制最新完成的对话（共 $count 条消息），保留原会话。两个会话共用当前工作目录，不会自动发送新消息。',
               ),
@@ -1720,7 +1719,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(context, true),
-                  child: const Text('创建并打开'),
+                  child: Text(rewind ? '归档并回退' : '创建并打开'),
                 ),
               ],
             )
@@ -1825,10 +1824,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     }
     setState(() => sending = true);
     try {
+      final action = rewind
+          ? 'rewind'
+          : native
+          ? 'fork'
+          : 'branch';
       final response = await client
           .post(
-            endpoint('fleet')
-                .resolve('/api/sessions/$source/${native ? "fork" : "branch"}'),
+            endpoint('fleet').resolve('/api/sessions/$source/$action'),
             headers: headers,
             body: jsonEncode(
               native
@@ -1844,7 +1847,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (!mounted || !connected || source != selected) return;
       if (native && response.statusCode == 409) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('无法复制当前会话，请刷新并检查执行机及最新消息。')),
+          SnackBar(
+            content: Text(
+              rewind ? '回退未执行，请刷新后重新预览。' : '无法复制当前会话，请刷新并检查执行机及最新消息。',
+            ),
+          ),
         );
         return;
       }
@@ -1866,6 +1873,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         return;
       }
       if (response.statusCode != 200) throw const FormatException();
+      if (rewind) {
+        if (jsonDecode(response.body)['success'] != true)
+          throw const FormatException();
+        await refresh();
+        if (mounted && selected == source)
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('已回退，原对话已归档。')));
+        return;
+      }
       final id = jsonDecode(response.body)['sessionId'] as String;
       select({
         'thread': id,
@@ -1885,7 +1901,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              native
+              rewind
+                  ? '未确认回退结果，请先刷新会话和归档列表。'
+                  : native
                   ? '未确认原生分支结果，请先刷新会话列表，避免重复创建。'
                   : '未确认分支结果。请检查会话是否空闲、历史大小与目标 Agent，原样重试可避免重复。',
             ),
@@ -4659,18 +4677,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                   TextButton(
                                     onPressed: sending
                                         ? null
-                                        : () => branch(
-                                            m,
-                                            native: true,
-                                            before: true,
-                                          ),
+                                        : () => branch(m, intent: 'message'),
                                     child: const Text('在此条前分支'),
+                                  ),
+                                if (m['canRewind'] == true)
+                                  TextButton(
+                                    onPressed: sending
+                                        ? null
+                                        : () => branch(m, intent: 'rewind'),
+                                    child: const Text('回退到此条前'),
                                   ),
                                 if (m['canForkLatest'] == true)
                                   TextButton(
                                     onPressed: sending
                                         ? null
-                                        : () => branch(m, native: true),
+                                        : () => branch(m, intent: 'current'),
                                     child: const Text('原生分支'),
                                   ),
                                 if (m['planMode'] == true)
