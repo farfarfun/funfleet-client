@@ -149,7 +149,7 @@ class _ConsoleState extends State<Console> {
   }
 
   String? incoming;
-  bool concise = false;
+  bool concise = false, enterSends = kIsWeb;
   SharedPreferences? preferences;
 
   @override
@@ -170,6 +170,7 @@ class _ConsoleState extends State<Console> {
       final saved = prefs.getString('sessionFilter');
       setState(() {
         concise = prefs.getBool('concise') ?? false;
+        enterSends = prefs.getBool('enterSends') ?? kIsWeb;
         if (['all', 'active', 'unread'].contains(saved)) filter = saved!;
       });
       if (connected) refresh();
@@ -217,13 +218,26 @@ class _ConsoleState extends State<Console> {
   String search = '', filter = 'all', model = '', effort = '';
   bool fast = false;
   String? worktree;
+  Map? get currentMachine =>
+      machines.where((m) => m['name'] == machine).firstOrNull;
+  List? get modelCatalog =>
+      agent == 'codex' ? (currentMachine?['codexModels']) : null;
+
+  void cycleModel() {
+    final choices = modelCatalog;
+    if (choices == null || choices.isEmpty || sending || scratch) return;
+    setState(() {
+      model = choices[(choices.indexOf(model) + 1) % choices.length];
+      fast = false;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已切换到 $model')));
+  }
+
   Future<void> configure() async {
-    final currentMachine = machines
-        .where((m) => m['name'] == machine)
-        .firstOrNull;
-    final List? catalog = agent == 'codex' && currentMachine != null
-        ? currentMachine['codexModels']
-        : null;
+    final catalog = modelCatalog;
+    var sendOnEnter = enterSends;
     var selection = 0;
     var quick = fast && catalog != null;
     var separate = worktree != null;
@@ -287,6 +301,12 @@ class _ConsoleState extends State<Console> {
                     ],
                     onChanged: (value) => level = value ?? '',
                   ),
+                CheckboxListTile(
+                  title: const Text('Enter 发送消息'),
+                  subtitle: const Text('Shift+Enter 换行，Ctrl/Cmd+Enter 发送'),
+                  value: sendOnEnter,
+                  onChanged: (value) => update(() => sendOnEnter = value!),
+                ),
               ],
             ),
           ),
@@ -305,6 +325,8 @@ class _ConsoleState extends State<Console> {
     );
     if (save == true && mounted)
       setState(() {
+        enterSends = sendOnEnter;
+        preferences?.setBool('enterSends', enterSends);
         fast = quick;
         if (selected == null) worktree = separate ? 'session' : null;
         model = name;
@@ -2395,6 +2417,38 @@ class _ConsoleState extends State<Console> {
         const SizedBox(height: 8),
         CallbackShortcuts(
           bindings: {
+            if (enterSends && !scratch)
+              const SingleActivator(
+                LogicalKeyboardKey.enter,
+                includeRepeats: false,
+              ): () {
+                if (prompt.value.composing.isCollapsed) submit();
+              },
+            if (modelCatalog?.isNotEmpty == true && !scratch) ...{
+              const SingleActivator(
+                LogicalKeyboardKey.keyM,
+                control: true,
+                includeRepeats: false,
+              ): cycleModel,
+              const SingleActivator(
+                LogicalKeyboardKey.keyM,
+                meta: true,
+                includeRepeats: false,
+              ): cycleModel,
+            },
+            if (!scratch &&
+                !sending &&
+                messages.any((m) => m['state'] == 'running'))
+              const SingleActivator(
+                LogicalKeyboardKey.escape,
+                includeRepeats: false,
+              ): () {
+                if (!prompt.value.composing.isCollapsed) return;
+                final turn = messages.firstWhere(
+                  (m) => m['state'] == 'running',
+                );
+                update("${turn['id']}/cancel", {});
+              },
             const SingleActivator(LogicalKeyboardKey.enter, control: true):
                 submit,
             const SingleActivator(LogicalKeyboardKey.enter, meta: true): submit,

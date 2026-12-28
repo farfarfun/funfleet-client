@@ -373,6 +373,8 @@ void main() {
           await tester.tap(find.byIcon(Icons.tune));
           await tester.pumpAndSettle();
           await tester.tap(find.text('隔离 Git 工作树'));
+          await tester.ensureVisible(find.text('Enter 发送消息'));
+          await tester.tap(find.text('Enter 发送消息'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('保存'));
           await tester.pumpAndSettle();
@@ -383,7 +385,7 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         } else {
-          await tester.tap(find.text('发送'));
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         }
         await tester.pumpAndSettle();
         await tester.tap(find.text('新会话'));
