@@ -703,6 +703,71 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> review(Map request) async {
+    if (request['question'] == 1) {
+      var text = '';
+      final raw = request['details'] as String;
+      var question = raw;
+      final options = <String>[];
+      try {
+        final data = jsonDecode(raw);
+        if (data is Map && data['question'] is String) {
+          question = data['question'];
+          if (data['options'] is List) {
+            for (final option in data['options']) {
+              if (option is Map && option['label'] is String)
+                options.add(option['label']);
+            }
+          }
+        }
+      } on FormatException {
+        // Plain-text prompts need no decoding.
+      }
+      final answer = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text("${request['machine']} · ${request['agent']} 提问"),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("会话 ${request['thread']}"),
+                SelectableText(question),
+                for (final option in options)
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, option),
+                    child: Text(option),
+                  ),
+                TextField(
+                  maxLength: 1000,
+                  decoration: const InputDecoration(labelText: '回答（请勿输入凭据）'),
+                  onChanged: (value) => text = value.trim(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('跳过'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (text.isNotEmpty) Navigator.pop(context, text);
+              },
+              child: const Text('提交回答'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && connected && answer != null)
+        await update("${request['task']}/decision", {
+          'key': request['key'],
+          'allow': answer.isNotEmpty,
+          if (answer.isNotEmpty) 'answer': answer,
+        });
+      return;
+    }
     final allow = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1698,7 +1763,7 @@ class _ConsoleState extends State<Console> {
           OutlinedButton.icon(
             icon: const Icon(Icons.lock_outline),
             label: Text(
-              "待审批 ${approvals.length} · ${approvals.first['machine']}",
+              "${approvals.first['question'] == 1 ? '待回答' : '待审批'} ${approvals.length} · ${approvals.first['machine']}",
             ),
             onPressed: sending ? null : () => review(approvals.first),
           ),

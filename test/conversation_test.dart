@@ -98,6 +98,23 @@ void main() {
       return http.Response(
         jsonEncode({
           'owner': exchanges == 2,
+          'approvals': [
+            if (snapshots == 1)
+              {
+                'task': 'task',
+                'thread': 'root',
+                'key': 'key',
+                'question': 1,
+                'agent': 'codex',
+                'machine': 'alpha',
+                'details': jsonEncode({
+                  'question': 'Choose a color',
+                  'options': [
+                    {'label': 'Blue'},
+                  ],
+                }),
+              },
+          ],
           'machines': [
             {
               'name': 'alpha',
@@ -161,6 +178,15 @@ void main() {
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('用量与存储'), findsNothing);
+      await tester.tap(find.text('待回答 1 · alpha'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blue'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast(), {
+        'key': 'key',
+        'allow': true,
+        'answer': 'Blue',
+      });
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '@');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Example · alpha'));
