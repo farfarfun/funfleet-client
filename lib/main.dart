@@ -14,6 +14,7 @@ import 'response.dart';
 import 'storage.dart';
 import 'github.dart';
 import 'job_meter.dart';
+import 'context_usage.dart';
 import 'passkeys.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
@@ -2688,7 +2689,7 @@ class _ConsoleState extends State<Console> {
     );
   }
 
-  Widget turnUsage(Map usage, int? seconds) {
+  Widget turnUsage(Map usage, int? seconds, String? turnModel) {
     final output = usage['outputTokens'] as int;
     final generation = usage['generationMs'] as int?;
     final turns = usage['turns'];
@@ -2697,16 +2698,24 @@ class _ConsoleState extends State<Console> {
         : seconds != null && seconds > 0
         ? ' · 全轮平均 ${(output / seconds).toStringAsFixed(1)} tokens/s'
         : '';
-    final window = usage['contextWindow'] as int?;
+    final reported = usage['contextWindow'] as int?;
     final used = usage['contextUsed'] as int?;
+    final window = reported != null && reported > 0
+        ? reported
+        : used == null
+        ? null
+        : estimatedWindow(agent, turnModel);
     final fraction = window != null && window > 0 && used != null
         ? (used / window).clamp(0.0, 1.0)
         : null;
+    final percent = fraction == null ? null : (fraction * 100).round();
     final label = window == null
-        ? ''
+        ? used == null
+              ? ''
+              : ' · 上下文 $used'
         : used == null
         ? ' · 上下文窗口 $window'
-        : ' · 上下文 $used / $window';
+        : ' · 上下文 $used / $window（$percent%${reported == window ? "" : "，估算窗口"}）';
     return InkWell(
       onTap: () => showDialog<void>(
         context: context,
@@ -2721,7 +2730,9 @@ class _ConsoleState extends State<Console> {
                   if (generation != null) '估算生成时间 $generation 毫秒',
                   if (turns != null) '模型轮数 $turns',
                   if (window != null && used != null && window > 0)
-                    '剩余上下文 ${(window - used).clamp(0, window)} tokens',
+                    '剩余上下文 ${(window - used).clamp(0, window)} tokens（${100 - percent!}%）',
+                  if (window != null && reported != window)
+                    '按模型估算，已预留 10000 tokens',
                   "缓存读取 ${usage['cacheReadTokens'] ?? 0} · 写入 ${usage['cacheCreationTokens'] ?? 0}",
                 ].join('\n'),
               ),
@@ -2744,11 +2755,7 @@ class _ConsoleState extends State<Console> {
             LinearProgressIndicator(
               value: fraction,
               semanticsLabel: '上下文用量',
-              color: fraction >= 0.9
-                  ? Colors.red
-                  : fraction >= 0.7
-                  ? Colors.amber
-                  : null,
+              color: contextColor(fraction),
             ),
         ],
       ),
@@ -3205,7 +3212,11 @@ class _ConsoleState extends State<Console> {
                                       receipt!['readThroughRevision'])
                                 SizedBox(key: outputTail, height: 1),
                               if (m['usage'] != null)
-                                turnUsage(m['usage'], m['elapsedSeconds']),
+                                turnUsage(
+                                  m['usage'],
+                                  m['elapsedSeconds'],
+                                  m['model'],
+                                ),
                             ],
                           ],
                         ),
