@@ -2695,7 +2695,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         {'mode': item['collaborationMode'] == 'plan' ? 'default' : 'plan'},
       );
     }
-    if (op == 'opencode-mode') {
+    if (op == 'permission-mode') {
       return update("${Uri.encodeComponent(item['thread'])}/permission-mode", {
         'mode': item['permissionMode'] == 'plan' ? 'default' : 'plan',
       });
@@ -4728,13 +4728,17 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           ),
                         ),
                       if (!archived &&
-                          s['agent'] == 'opencode' &&
+                          const ['opencode', 'claude'].contains(s['agent']) &&
                           s['permissionMode'] != null)
                         PopupMenuItem(
-                          value: 'opencode-mode',
+                          value: 'permission-mode',
                           enabled: s['state'] != 'running',
                           child: Text(
-                            s['permissionMode'] == 'plan'
+                            s['agent'] == 'claude'
+                                ? (s['permissionMode'] == 'plan'
+                                      ? '恢复 Claude 默认模式'
+                                      : '切换至 Claude 计划模式')
+                                : s['permissionMode'] == 'plan'
                                 ? '恢复 OpenCode 构建模式'
                                 : '切换至 OpenCode 计划模式',
                           ),
