@@ -1094,11 +1094,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('只读终端'));
+      await tester.ensureVisible(find.text('共享终端'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('只读终端'));
+      await tester.tap(find.text('共享终端'));
       await tester.pumpAndSettle();
       expect(find.text('92 × 12'), findsOneWidget);
+      expect(find.text('执行机临时码'), findsNothing);
       final pane = tester.widget<SelectableText>(
         find.byWidgetPredicate(
           (w) =>

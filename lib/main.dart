@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
+import 'terminal_input.dart';
 import 'chat_keys.dart';
 import 'attachments.dart';
 import 'chunk_upload.dart';
@@ -2738,7 +2739,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     if (op == 'screen') {
       final scope = readPrefix;
       final uri = endpoint("sessions/${item['thread']}/screen");
-      Stream<(TextSpan, String?)> frames() async* {
+      Stream<(TextSpan, String?, String?)> frames() async* {
         while (mounted && connected && scope == readPrefix) {
           try {
             final response = await client
@@ -2750,6 +2751,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 const TextSpan(
                   text: '终端未共享或已停止。请在执行机使用 funfleet terminal 和 --share-tmux 主动共享。',
                 ),
+                null,
                 null,
               );
               return;
@@ -2793,9 +2795,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             yield (
               span.toPlainText() == text ? span : TextSpan(text: text),
               size,
+              frame['readOnly'] == false ? frame['challenge'] as String? : null,
             );
           } catch (_) {
-            yield (const TextSpan(text: '终端连接已断开'), null);
+            yield (const TextSpan(text: '终端连接已断开'), null, null);
             return;
           }
           await Future<void>.delayed(const Duration(seconds: 1));
@@ -2806,11 +2809,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text("只读终端 · ${item['machine']}"),
+          title: Text("共享终端 · ${item['machine']}"),
           content: SizedBox(
             width: 800,
             height: 480,
-            child: StreamBuilder<(TextSpan, String?)>(
+            child: StreamBuilder<(TextSpan, String?, String?)>(
               stream: stream,
               builder: (context, snapshot) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2830,6 +2833,43 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  if (snapshot.data?.$3 case final challenge?)
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: TerminalInput(
+                          challenge: challenge,
+                          send: (code, nonce, input) async {
+                            if (!mounted ||
+                                !connected ||
+                                scope != readPrefix ||
+                                snapshot.data?.$3 != nonce)
+                              return false;
+                            try {
+                              final request =
+                                  http.Request(
+                                      'POST',
+                                      uri.replace(path: '${uri.path}/input'),
+                                    )
+                                    ..followRedirects = false
+                                    ..headers.addAll(headers)
+                                    ..body = jsonEncode({
+                                      'code': code,
+                                      'challenge': nonce,
+                                      'input': input,
+                                    });
+                              final response = await client
+                                  .send(request)
+                                  .then(http.Response.fromStream)
+                                  .timeout(const Duration(seconds: 5));
+                              return response.statusCode == 200 &&
+                                  jsonDecode(response.body)['queued'] == true;
+                            } catch (_) {
+                              return false;
+                            }
+                          },
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -5050,7 +5090,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       if (!archived)
                         const PopupMenuItem(
                           value: 'screen',
-                          child: Text('只读终端'),
+                          child: Text('共享终端'),
                         ),
                       if (!archived &&
                           s['agent'] == 'codex' &&
