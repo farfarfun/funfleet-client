@@ -1116,6 +1116,7 @@ void main() {
       expect(sent.last['messageId'], 'turn');
       expect(sent.last['boundary'], 'after');
       expect(sent.last['copyScratch'], true);
+      expect(sent.last['sendAttachments'], true);
       expect(sent.last['targetMachine'], 'alpha');
       expect(sent.last['targetWorkspace'], 'default');
       expect(sent.last['instruction'], 'new work');
