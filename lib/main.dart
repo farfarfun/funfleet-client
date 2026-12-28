@@ -1220,6 +1220,102 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  Future<void> hubSettings() async {
+    final uri = endpoint('fleet').resolve('/api/hub-settings');
+    setState(() => sending = true);
+    try {
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) throw const FormatException();
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      final defaults = data['peerSpawnDefaults'];
+      final editable = data['canEdit'] == true;
+      var choice = defaults['agent'] as String;
+      final models = Map<String, String>.from(defaults['models']);
+      if (!mounted || !connected) return;
+      final save = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Hub 设置'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('适用于所有空间的 spawn-peer 命令。显式指定 Agent 时优先使用命令参数。'),
+                  DropdownButton<String>(
+                    value: choice,
+                    isExpanded: true,
+                    items: [
+                      for (final name in {
+                        choice,
+                        for (final machine in machines)
+                          ...List<String>.from(machine['agents']),
+                      })
+                        DropdownMenuItem(value: name, child: Text(name)),
+                    ],
+                    onChanged: editable
+                        ? (value) => update(() => choice = value!)
+                        : null,
+                  ),
+                  TextFormField(
+                    key: ValueKey(choice),
+                    enabled: editable,
+                    initialValue: models[choice] ?? '',
+                    maxLength: 100,
+                    decoration: const InputDecoration(
+                      labelText: '默认模型 ID（留空清除）',
+                    ),
+                    onChanged: (text) => models[choice] = text.trim(),
+                  ),
+                  const Text('后续消息默认排队，工具权限沿用 Runner 限制。'),
+                  if (!editable) const Text('仅默认空间所有者可更改设置。'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('关闭'),
+              ),
+              if (editable)
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('保存'),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (save != true || !mounted || !connected) return;
+      final result = await client
+          .put(
+            uri,
+            headers: headers,
+            body: jsonEncode({
+              'peerSpawnDefaults': {
+                'agent': choice,
+                'models': {choice: models[choice] ?? ''},
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (result.statusCode != 200) throw const FormatException();
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已保存 Hub 设置')));
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法读取或保存 Hub 设置，请检查连接和模型 ID。')),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   Future<void> showUsage() async {
     Future<Map> load(String path) async {
       final response = await client
@@ -1356,7 +1452,14 @@ class _ConsoleState extends State<Console> {
             ),
           ),
           const Divider(),
-          const ListTile(title: Text('机器')),
+          ListTile(
+            title: const Text('机器'),
+            trailing: IconButton(
+              tooltip: 'Hub 设置',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: sending ? null : hubSettings,
+            ),
+          ),
           if (machines.isEmpty) const ListTile(title: Text('等待 Runner 接入')),
           for (final m in machines)
             ListTile(

@@ -19,8 +19,8 @@ void main() {
     var reads = 0;
     var activeFilter = false;
     final mock = MockClient((request) async {
-      expect(request.url.origin, 'https://fixture.example');
-      expect(request.headers['Authorization'], 'Bearer token');
+      expectSync(request.url.origin, 'https://fixture.example');
+      expectSync(request.headers['Authorization'], 'Bearer token');
       if (request.url.path.endsWith('/events')) {
         cursors.add(request.headers['Last-Event-ID']);
         if (cursors.length == 1)
@@ -29,6 +29,13 @@ void main() {
           'id: fixture:1\ndata: refresh\n\n',
           200,
           headers: {'content-type': 'text/event-stream'},
+        );
+      }
+      if (request.url.path == '/api/hub-settings') {
+        if (request.method == 'PUT') sent.add(jsonDecode(request.body));
+        return http.Response(
+          '{"canEdit":true,"peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          200,
         );
       }
       if (request.url.path == '/api/storage/sqlite')
@@ -58,7 +65,7 @@ void main() {
       }
       if (request.method == 'PUT' &&
           request.url.path == '/api/sessions/root/read-state') {
-        expect(jsonDecode(request.body), {
+        expectSync(jsonDecode(request.body), {
           'type': 'read',
           'expectedVersion': 0,
           'readRevision': 2,
@@ -67,7 +74,7 @@ void main() {
         return http.Response('{}', 200);
       }
       if (request.url.path == '/api/v1/machines/alpha/project') {
-        expect(jsonDecode(request.body), {
+        expectSync(jsonDecode(request.body), {
           'action': 'references',
           'workspace': 'default',
         });
@@ -148,6 +155,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('@root @"file with spaces.md" '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
+      await tester.tap(find.byTooltip('Hub 设置'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'gpt-5.4',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(
+        sent.removeLast()['peerSpawnDefaults']['models']['codex'],
+        'gpt-5.4',
+      );
       final first = snapshots;
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
