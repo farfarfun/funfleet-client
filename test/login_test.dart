@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
+import 'package:funfleet_client/pairing_code.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +10,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/main.dart';
 
 void main() {
+  testWidgets(
+    'mobile link cannot log in or replace typed credentials without confirmation',
+    (tester) async {
+      const channel = 'com.llfbandit.app_links/events';
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel(channel),
+        (_) async => null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel(channel),
+          null,
+        ),
+      );
+      final code = 'ffpair1.00000000-0000-4000-8000-000000000000.${"a" * 43}';
+      final link = companionLink('https://hub.example', code);
+      Future<void> emit(String raw) async {
+        await messenger.handlePlatformMessage(
+          channel,
+          const StandardMethodCodec().encodeSuccessEnvelope(raw),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(const Fleet());
+      final input = find.widgetWithText(TextField, 'Hub 访问令牌');
+      await tester.enterText(input, 'manual');
+      await emit(link.replaceFirst(code, 'permanent'));
+      expect(find.text('填入配对码'), findsNothing);
+      await emit(link);
+      expect(find.textContaining('https://hub.example'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(input).controller!.text, 'manual');
+      await emit(link);
+      await tester.tap(find.text('填入配对码'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(input).controller!.text, code);
+      expect(find.text('连接 Hub'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'a failed fleet read retries the paired session only at its original Hub',
     (tester) async {
