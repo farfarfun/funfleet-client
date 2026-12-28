@@ -446,7 +446,7 @@ void main() {
       expect(find.text('@root '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), r'$');
       await tester.pumpAndSettle();
-      await tester.tap(find.text(r'$format'));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(find.text(r'$format '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
