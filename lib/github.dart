@@ -96,6 +96,12 @@ class _GithubCredentialState extends State<GithubCredential> {
   Widget build(BuildContext context) {
     final saved = status?['configured'] == true;
     final check = status?['check'];
+    final count = check?['visibleRepoCount'];
+    final repos = check?['visibleRepos'] as List? ?? const [];
+    final more = check?['hasMoreRepos'] == true;
+    final issue = check?['visibleReposError'] as String?;
+    final delay = RegExp(r'retry in (\d+)s$').firstMatch(issue ?? '')?.group(1);
+    final expires = DateTime.tryParse(check?['expiresAt'] ?? '');
     return AlertDialog(
       title: const Text('GitHub 凭据'),
       content: SingleChildScrollView(
@@ -114,6 +120,10 @@ class _GithubCredentialState extends State<GithubCredential> {
               Text("检查结果 ${check?['result']} · ${check?['checkedAt']}"),
               if (check?['expiresAt'] != null)
                 Text("到期时间 ${check['expiresAt']}"),
+              if (check?['result'] == 'valid' &&
+                  expires != null &&
+                  !expires.isAfter(DateTime.now()))
+                const Text('上次验证成功，但记录的到期时间已过，请重新检查。'),
               if (check?['result'] == 'expired')
                 Text(
                   check?['expiredReason'] == 'confirmed'
@@ -124,9 +134,18 @@ class _GithubCredentialState extends State<GithubCredential> {
                 const Text('GitHub 拒绝了令牌，请检查是否已撤销'),
               if (status?['broadScopeWarning'] == true)
                 const Text('令牌权限过宽，建议改用仅可读指定仓库的令牌。'),
-              if (check?['visibleReposError'] != null) const Text('无法读取仓库列表'),
-              for (final name in check?['visibleRepos'] ?? []) Text(name),
-              if (check?['hasMoreRepos'] == true) const Text('仅列出前 10 个仓库'),
+              if (issue != null)
+                Text(
+                  issue.contains('rate-limited')
+                      ? delay == null
+                            ? '仓库查询受限，请稍后重试'
+                            : '仓库查询受限，请在上次检查 $delay 秒后重试'
+                      : '无法读取仓库列表',
+                ),
+              if (count is int) Text("可见仓库${more ? '至少' : ''} $count 个"),
+              for (final name in repos) Text(name),
+              if (more || count is int && count > repos.length)
+                Text('仅列出前 ${repos.length} 个仓库'),
               Wrap(
                 children: [
                   TextButton(

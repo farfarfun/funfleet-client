@@ -7,6 +7,43 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  testWidgets('repository throttle preserves the verified account', (
+    tester,
+  ) async {
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'configured': true,
+          'hint': '***1234',
+          'check': {
+            'login': 'alice',
+            'result': 'valid',
+            'expiresAt': '2020-01-01T00:00:00Z',
+            'visibleReposError':
+                'GitHub rate-limited the repository check - retry in 60s',
+          },
+        }),
+        200,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GithubCredential(
+            client: client,
+            uri: Uri.parse('https://fixture.example'),
+            headers: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('alice · ***1234'), findsOneWidget);
+    expect(find.textContaining('上次检查 60 秒后重试'), findsOneWidget);
+    expect(find.textContaining('记录的到期时间已过'), findsOneWidget);
+    expect(find.textContaining('可见仓库 0 个'), findsNothing);
+  });
+
   testWidgets(
     'conflicting GitHub edits refresh revision and clear the secret',
     (tester) async {
@@ -23,7 +60,7 @@ void main() {
             'expectedRevision': 3,
           });
           return http.Response(
-            '{"status":{"revision":4,"configured":true,"hint":"***1234","check":{"login":"alice","result":"valid","expiresAt":"2030-01-01T00:00:00Z","visibleRepos":["alice/project"]}}}',
+            '{"status":{"revision":4,"configured":true,"hint":"***1234","check":{"login":"alice","result":"valid","expiresAt":"2030-01-01T00:00:00Z","visibleRepoCount":1,"visibleRepos":["alice/project"]}}}',
             409,
           );
         }
@@ -49,6 +86,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('到期时间 2030-01-01T00:00:00Z'), findsOneWidget);
       expect(find.text('alice/project'), findsOneWidget);
+      expect(find.text('可见仓库 1 个'), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,
