@@ -871,12 +871,13 @@ void main() {
     }, () => mock);
   });
   for (final (source, name) in [
+    ('codex', 'Codex'),
     ('opencode', 'OpenCode'),
     ('pi', 'Pi'),
     ('claude', 'Claude'),
   ]) {
     testWidgets(
-      '$name import needs an explicit choice and opens archived history',
+      '$name import needs an explicit choice and opens imported history',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         var imports = 0;
@@ -898,7 +899,12 @@ void main() {
                   {'id': 'ses_test', 'title': 'Sample'},
                 ],
               });
+            case '/api/history/sync-session':
             case '/api/history/import-sessions':
+              expectSync(
+                request.url.pathSegments.last,
+                source == 'codex' ? 'sync-session' : 'import-sessions',
+              );
               expectSync(jsonDecode(request.body), {
                 ...scope,
                 'sessionIds': ['ses_test'],
@@ -927,7 +933,7 @@ void main() {
                       'machine': 'alpha',
                       'agent': source,
                       'title': 'Sample',
-                      'archived': 1,
+                      'archived': source == 'codex' ? 0 : 1,
                       'state': 'done',
                       'resumable': 1,
                     },

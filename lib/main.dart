@@ -1420,6 +1420,7 @@ class _ConsoleState extends State<Console> {
   }
 
   static const historySources = {
+    'codex': 'Codex',
     'opencode': 'OpenCode',
     'pi': 'Pi',
     'claude': 'Claude',
@@ -1463,6 +1464,8 @@ class _ConsoleState extends State<Console> {
               child: Text(
                 rows.isEmpty
                     ? '当前工作区没有可导入的会话。'
+                    : source == 'codex'
+                    ? '选择后将把文字记录同步到当前 Hub 空间。新导入的会话将在当前列表显示。'
                     : '选择后将把文字记录同步到当前 Hub 空间。新导入的会话默认归档。',
               ),
             ),
@@ -1485,7 +1488,9 @@ class _ConsoleState extends State<Console> {
       if (id == null || !current()) return;
       final imported = await client
           .post(
-            endpoint.resolve('import-sessions'),
+            endpoint.resolve(
+              source == 'codex' ? 'sync-session' : 'import-sessions',
+            ),
             headers: headers,
             body: jsonEncode({
               ...query,
