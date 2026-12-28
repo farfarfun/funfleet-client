@@ -18,6 +18,8 @@ void main() {
       expect(request.headers['Authorization'], 'Bearer token');
       if (request.url.path.endsWith('/events')) {
         cursors.add(request.headers['Last-Event-ID']);
+        if (cursors.length == 1)
+          return http.Response('temporarily unavailable', 503);
         return http.Response(
           'id: fixture:1\ndata: refresh\n\n',
           200,
@@ -63,10 +65,12 @@ void main() {
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
       final first = snapshots;
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       expect(snapshots, greaterThan(first));
-      await tester.pump(const Duration(seconds: 12));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(seconds: 3));
+      }
       await tester.pumpAndSettle();
       expect(cursors, contains('fixture:1'));
       await tester.tap(find.text('Example'));
