@@ -4,6 +4,20 @@ import 'package:funfleet_client/response.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('render only valid bounded local PNG answers', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Answer(
+            '![sample](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)\n\n![bad](data:image/png;base64,AAAA)\n\n![blocked](https://example.com/img.png)',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.widget<Image>(find.byType(Image)).semanticLabel, 'sample');
+  });
   testWidgets('render formatted answers without fetching external images', (
     tester,
   ) async {

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -48,6 +50,36 @@ class Answer extends StatelessWidget {
     inlineSyntaxes: [_Formula()],
     builders: {'inlineMath': _Tex(), 'displayMath': _Tex()},
     // Agent text must not trigger third-party requests.
-    imageBuilder: (_, title, alt) => Text(alt ?? title ?? '图片'),
+    imageBuilder: (uri, title, alt) {
+      final label = alt ?? title ?? '图片';
+      final fallback = Text(label);
+      if (uri.scheme != 'data' || uri.toString().length > 180022)
+        return fallback;
+      try {
+        final data = uri.data;
+        if (data == null || !data.isBase64 || data.mimeType != 'image/png')
+          return fallback;
+        final bytes = data.contentAsBytes();
+        if (bytes.length < 33) return fallback;
+        final header = ByteData.sublistView(bytes);
+        if (header.getUint32(0) != 0x89504e47 ||
+            header.getUint32(4) != 0x0d0a1a0a ||
+            header.getUint32(8) != 13 ||
+            header.getUint32(12) != 0x49484452)
+          return fallback;
+        for (final offset in [16, 20]) {
+          final size = header.getUint32(offset);
+          if (size < 1 || size > 2048) return fallback;
+        }
+        return Image.memory(
+          bytes,
+          semanticLabel: label,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => fallback,
+        );
+      } on FormatException {
+        return fallback;
+      }
+    },
   );
 }

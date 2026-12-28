@@ -334,6 +334,8 @@ void main() {
       expect(sent.first['fast'], true);
       expect(sent.last.containsKey('fast'), isFalse);
       expect(sent.last.containsKey('model'), isFalse);
+      await tester.ensureVisible(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('新建子会话'));
