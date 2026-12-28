@@ -1569,6 +1569,64 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> action(Map item, String op) async {
+    if (op == 'screen') {
+      final scope = readPrefix;
+      final uri = endpoint("sessions/${item['thread']}/screen");
+      Stream<String> frames() async* {
+        while (mounted && connected && scope == readPrefix) {
+          try {
+            final response = await client
+                .get(uri, headers: headers)
+                .timeout(const Duration(seconds: 5));
+            if (!mounted || !connected || scope != readPrefix) return;
+            if (response.statusCode == 404) {
+              yield '终端未共享或已停止。请在执行机使用 funfleet terminal 和 --share-tmux 主动共享。';
+              return;
+            }
+            if (response.statusCode != 200) throw const FormatException();
+            yield jsonDecode(utf8.decode(response.bodyBytes))['text'] as String;
+          } catch (_) {
+            yield '终端连接已断开';
+            return;
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      }
+
+      final stream = frames();
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text("只读终端 · ${item['machine']}"),
+          content: SizedBox(
+            width: 800,
+            height: 480,
+            child: StreamBuilder<String>(
+              stream: stream,
+              builder: (context, snapshot) => SingleChildScrollView(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SelectableText(
+                    snapshot.data ?? '正在连接…',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     if (op == 'jobs') return jobs(item);
     if (op == 'child') {
       setState(() {
@@ -2874,6 +2932,11 @@ class _ConsoleState extends State<Console> {
                         child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
                       ),
                       const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
+                      if (!archived)
+                        const PopupMenuItem(
+                          value: 'screen',
+                          child: Text('只读终端'),
+                        ),
                       if (s['metadata']?['titleLocked'] != null)
                         PopupMenuItem(
                           value: 'titleLocked',
