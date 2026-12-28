@@ -15,6 +15,7 @@ import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
 import 'chat_keys.dart';
 import 'attachments.dart';
+import 'chunk_upload.dart';
 import 'storage.dart';
 import 'quotas.dart';
 import 'github.dart';
@@ -95,7 +96,7 @@ class _ConsoleState extends State<Console> {
     viaTelegram = viaPasskey = false;
     owner = false;
     readPrefix = null;
-    maxInlineBytes = 1048576;
+    maxUploadBytes = maxInlineBytes = 1048576;
     bearer = null;
     pairedOrigin = null;
     renewAt = null;
@@ -533,7 +534,8 @@ class _ConsoleState extends State<Console> {
   bool scratch = false;
   List notes = [];
   String? noteKey, noteBody;
-  int maxInlineBytes = 1048576;
+  int maxInlineBytes = 1048576, maxUploadBytes = 1048576;
+  int get fileLimit => selected == null ? maxInlineBytes : maxUploadBytes;
   final files = <Map<String, String>>[];
   final fileDrafts = <String?, List<Map<String, String>>>{};
 
@@ -948,15 +950,14 @@ class _ConsoleState extends State<Console> {
       if (picked.length + pending.length > 8) throw const FormatException();
       var bytes = pending.fold<int>(
         0,
-        (total, f) => total + base64Decode(f['data']!).length,
+        (total, f) => total + attachmentSize(f['data']!),
       );
       for (final file in picked) {
-        if (await file.length() > maxInlineBytes - bytes)
+        if (await file.length() > fileLimit - bytes)
           throw const FormatException();
         final data = await file.readAsBytes();
         bytes += data.length;
-        if (data.isEmpty || bytes > maxInlineBytes)
-          throw const FormatException();
+        if (data.isEmpty || bytes > fileLimit) throw const FormatException();
         final name = file.name.toLowerCase();
         final mime = name.endsWith('.png')
             ? 'image/png'
@@ -983,7 +984,7 @@ class _ConsoleState extends State<Console> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '请选择 UTF-8 文本、PNG 或 JPEG，最多 8 个，合计不超过 $maxInlineBytes 字节。',
+              '请选择 UTF-8 文本、PNG 或 JPEG，最多 8 个，合计不超过 $fileLimit 字节。',
             ),
           ),
         );
@@ -2431,6 +2432,10 @@ class _ConsoleState extends State<Console> {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
       maxInlineBytes = inlineLimit(data['maxInlineBytes']);
+      final uploadLimit = data['maxUploadBytes'];
+      maxUploadBytes = uploadLimit is int
+          ? uploadLimit.clamp(maxInlineBytes, 50 * 1048576).toInt()
+          : maxInlineBytes;
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
@@ -2607,17 +2612,52 @@ class _ConsoleState extends State<Console> {
       retryBody = signature;
       retryKey = const Uuid().v4();
     }
+    final thread = selected;
+    final scope = readPrefix;
+    final target = endpoint('sessions');
+    final auth = headers;
+    final key = retryKey;
+    final pending = [...files];
+    bool current() =>
+        mounted &&
+        connected &&
+        selected == thread &&
+        scope == readPrefix &&
+        target == endpoint('sessions') &&
+        headers['Authorization'] == auth['Authorization'] &&
+        listEquals(files, pending);
     setState(() => sending = true);
     try {
-      final res = await client
-          .post(
-            endpoint('sessions'),
-            headers: headers,
-            body: jsonEncode({...body, 'id': retryKey}),
-          )
-          .timeout(const Duration(seconds: 8));
-      if (!mounted) return;
-      if (res.statusCode != 200) throw const FormatException();
+      Future<void> submit(List<Map<String, dynamic>> staged) async {
+        if (staged.isNotEmpty) {
+          body.remove('files');
+          body['uploads'] = staged;
+        }
+        final res = await client
+            .post(target, headers: auth, body: jsonEncode({...body, 'id': key}))
+            .timeout(const Duration(seconds: 30));
+        if (res.statusCode != 200) throw const FormatException();
+      }
+
+      final size = pending.fold<int>(
+        0,
+        (n, f) => n + attachmentSize(f['data']!),
+      );
+      if (size > maxInlineBytes) {
+        if (thread == null || size > maxUploadBytes)
+          throw const FormatException();
+        await withStagedFiles(
+          client,
+          target.resolve('/api/sessions/$thread/'),
+          auth,
+          pending,
+          current,
+          submit,
+        );
+      } else {
+        await submit([]);
+      }
+      if (!mounted || !current()) return;
       fast = false;
       peerWrites = false;
       planMode = false;

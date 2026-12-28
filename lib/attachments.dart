@@ -2,6 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 typedef Attachment = Map<String, String>;
 
+int attachmentSize(String data) =>
+    (data.length ~/ 4) * 3 -
+    (data.endsWith('==')
+        ? 2
+        : data.endsWith('=')
+        ? 1
+        : 0);
+
 int inlineLimit(Object? advertised) => advertised is int && advertised > 0
     ? advertised.clamp(1, 8 * 1048576).toInt()
     : 1048576;
