@@ -3,6 +3,12 @@ import 'package:funfleet_client/attachments.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('inline attachments respect Hub limits and legacy defaults', () {
+    expect(inlineLimit(null), 1048576);
+    expect(inlineLimit(-1), 1048576);
+    expect(inlineLimit(5242880), 5242880);
+    expect(inlineLimit(52428800), 8388608);
+  });
   testWidgets(
     'duplicate names retain their own content through reorder and removal',
     (tester) async {

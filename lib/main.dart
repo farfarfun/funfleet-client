@@ -94,6 +94,7 @@ class _ConsoleState extends State<Console> {
     viaTelegram = viaPasskey = false;
     owner = false;
     readPrefix = null;
+    maxInlineBytes = 1048576;
     bearer = null;
     pairedOrigin = null;
     renewAt = null;
@@ -531,6 +532,7 @@ class _ConsoleState extends State<Console> {
   bool scratch = false;
   List notes = [];
   String? noteKey, noteBody;
+  int maxInlineBytes = 1048576;
   final files = <Map<String, String>>[];
   final fileDrafts = <String?, List<Map<String, String>>>{};
 
@@ -947,11 +949,12 @@ class _ConsoleState extends State<Console> {
         (total, f) => total + base64Decode(f['data']!).length,
       );
       for (final file in picked) {
-        if (await file.length() > 1048576 - bytes)
+        if (await file.length() > maxInlineBytes - bytes)
           throw const FormatException();
         final data = await file.readAsBytes();
         bytes += data.length;
-        if (data.isEmpty || bytes > 1048576) throw const FormatException();
+        if (data.isEmpty || bytes > maxInlineBytes)
+          throw const FormatException();
         final name = file.name.toLowerCase();
         final mime = name.endsWith('.png')
             ? 'image/png'
@@ -976,8 +979,10 @@ class _ConsoleState extends State<Console> {
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('请选择 UTF-8 文本、PNG 或 JPEG，最多 8 个，合计不超过 1 MiB。'),
+          SnackBar(
+            content: Text(
+              '请选择 UTF-8 文本、PNG 或 JPEG，最多 8 个，合计不超过 $maxInlineBytes 字节。',
+            ),
           ),
         );
     } finally {
@@ -1086,6 +1091,15 @@ class _ConsoleState extends State<Console> {
     final uri = endpoint('fleet').resolve(
       '/api/sessions/$selected/scratchlist${item == null ? "" : "/${item['entryId']}"}',
     );
+    if (pending.fold<int>(
+          0,
+          (total, file) => total + base64Decode(file['data']!).length,
+        ) >
+        1048576) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('草稿附件合计不能超过 1 MiB。')));
+      return;
+    }
     final fingerprint = jsonEncode([text, pending]);
     if (noteBody != fingerprint) {
       noteBody = fingerprint;
@@ -1210,7 +1224,7 @@ class _ConsoleState extends State<Console> {
         if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id))
           throw const FormatException();
         bytes += file['size'] as int;
-        if (bytes > 1048576) throw const FormatException();
+        if (bytes > maxInlineBytes) throw const FormatException();
         final res = await client
             .get(base.resolve(id), headers: headers)
             .timeout(const Duration(seconds: 8));
@@ -2281,6 +2295,7 @@ class _ConsoleState extends State<Console> {
       if (response.statusCode != 200) throw const FormatException();
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
+      maxInlineBytes = inlineLimit(data['maxInlineBytes']);
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;

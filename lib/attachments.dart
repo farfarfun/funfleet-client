@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 typedef Attachment = Map<String, String>;
 
+int inlineLimit(Object? advertised) => advertised is int && advertised > 0
+    ? advertised.clamp(1, 8 * 1048576).toInt()
+    : 1048576;
+
 class AttachmentStrip extends StatelessWidget {
   const AttachmentStrip(
     this.files, {
