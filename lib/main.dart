@@ -385,6 +385,34 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  Future<void> editQueued(Map m) async {
+    var prompt = m['prompt'] as String;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('编辑排队消息'),
+        content: TextFormField(
+          initialValue: prompt,
+          minLines: 2,
+          maxLines: 6,
+          onChanged: (s) => prompt = s,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, prompt.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && connected && result != null && result.isNotEmpty)
+      await update("${m['id']}/queue", {'prompt': result});
+  }
+
   Future<void> review(Map request) async {
     final allow = await showDialog<bool>(
       context: context,
@@ -944,6 +972,24 @@ class _ConsoleState extends State<Console> {
                                   Text(
                                     ' · ${DateTime.fromMillisecondsSinceEpoch(m["scheduled"] * 1000)}',
                                   ),
+                                if (m['state'] == 'queued') ...[
+                                  TextButton(
+                                    onPressed: sending
+                                        ? null
+                                        : () => editQueued(m),
+                                    child: const Text('编辑'),
+                                  ),
+                                  TextButton(
+                                    onPressed: sending
+                                        ? null
+                                        : () => update("${m['id']}/queue", {
+                                            'first': m['priority'] == 0,
+                                          }),
+                                    child: Text(
+                                      m['priority'] == 0 ? '优先执行' : '恢复顺序',
+                                    ),
+                                  ),
+                                ],
                                 if (m['state'] == 'queued' ||
                                     m['state'] == 'running')
                                   TextButton(
