@@ -100,6 +100,13 @@ void main() {
         return http.Response('{}', 200);
       }
       if (request.url.path == '/api/v1/machines/alpha/project') {
+        if (jsonDecode(request.body)['action'] == 'suggestions') {
+          expectSync(jsonDecode(request.body)['agent'], 'codex');
+          return http.Response(
+            jsonEncode({'success': true, 'output': r'$format'}),
+            200,
+          );
+        }
         expectSync(jsonDecode(request.body), {
           'action': 'references',
           'workspace': 'default',
@@ -239,6 +246,12 @@ void main() {
       await tester.tap(find.text('file with spaces.md'));
       await tester.pumpAndSettle();
       expect(find.text('@root @"file with spaces.md" '), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
+      await tester.enterText(find.widgetWithText(TextField, '输入消息…'), r'$');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(r'$format'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$format '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
       await tester.tap(find.byTooltip('Hub 设置'));
       await tester.pumpAndSettle();

@@ -335,29 +335,31 @@ class _ConsoleState extends State<Console> {
   final files = <Map<String, String>>[];
   final fileDrafts = <String?, List<Map<String, String>>>{};
 
-  Future<void> mention() async {
+  Future<void> mention([String trigger = '@']) async {
+    final reference = trigger == '@';
     if (sending || scratch || !connected) return;
     final before = prompt.value;
     final cursor = before.selection.isValid
         ? before.selection.start
         : before.text.length;
     final end = before.selection.isValid ? before.selection.end : cursor;
-    final start = cursor > 0 && before.text[cursor - 1] == '@'
+    final start = cursor > 0 && before.text[cursor - 1] == trigger
         ? cursor - 1
         : cursor;
     final target = machine;
     final session = selected;
     final options = <(String, String)>[
       for (final row in sessions)
-        if (row['thread'] != selected)
+        if (reference && row['thread'] != selected)
           ("${row['title']} · ${row['machine']}", "@${row['thread']}"),
     ];
     final canList =
         worktree == null &&
-        ['codex', 'copilot'].contains(agent) &&
+        (!reference || ['codex', 'copilot'].contains(agent)) &&
         machines.any(
           (m) => m['name'] == target && m['project'] == 1 && m['online'] == 1,
         );
+    if (!reference && !canList) return;
     Future<List<String>> files() async {
       if (target == null || !canList) return [];
       final response = await client
@@ -365,7 +367,8 @@ class _ConsoleState extends State<Console> {
             endpoint('machines/${Uri.encodeComponent(target)}/project'),
             headers: headers,
             body: jsonEncode({
-              'action': 'references',
+              'action': reference ? 'references' : 'suggestions',
+              if (!reference) 'agent': agent,
               'workspace': workspaceName,
             }),
           )
@@ -385,7 +388,13 @@ class _ConsoleState extends State<Console> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: const Text('引用会话或文件'),
+          title: Text(
+            reference
+                ? '引用会话或文件'
+                : trigger == '/'
+                ? '项目命令'
+                : '项目技能',
+          ),
           content: SizedBox(
             width: 420,
             height: 350,
@@ -393,7 +402,9 @@ class _ConsoleState extends State<Console> {
               children: [
                 TextField(
                   autofocus: true,
-                  decoration: const InputDecoration(hintText: '筛选会话或项目文件'),
+                  decoration: InputDecoration(
+                    hintText: reference ? '筛选会话或项目文件' : '按名称筛选',
+                  ),
                   onChanged: (text) =>
                       update(() => search = text.toLowerCase()),
                 ),
@@ -405,7 +416,10 @@ class _ConsoleState extends State<Console> {
                           [
                                 ...options,
                                 for (final path in result.data ?? <String>[])
-                                  (path, '@${jsonEncode(path)}'),
+                                  if (reference)
+                                    (path, '@${jsonEncode(path)}')
+                                  else if (path.startsWith(trigger))
+                                    (path, path),
                               ]
                               .where(
                                 (entry) =>
@@ -417,8 +431,7 @@ class _ConsoleState extends State<Console> {
                         children: [
                           if (result.connectionState != ConnectionState.done)
                             const LinearProgressIndicator(),
-                          if (result.hasError)
-                            const Text('无法读取项目文件，仍可引用当前列表中的会话。'),
+                          if (result.hasError) const Text('无法读取项目列表。'),
                           if (matches.isEmpty &&
                               result.connectionState == ConnectionState.done)
                             const Text('没有匹配项'),
@@ -429,7 +442,8 @@ class _ConsoleState extends State<Console> {
                                 final entry = matches[i];
                                 return ListTile(
                                   title: Text(entry.$1),
-                                  subtitle: entry.$2.startsWith('@"')
+                                  subtitle:
+                                      !reference || entry.$2.startsWith('@"')
                                       ? null
                                       : Text(entry.$2),
                                   onTap: () => Navigator.pop(context, entry.$2),
@@ -2271,9 +2285,13 @@ class _ConsoleState extends State<Console> {
               final cursor = prompt.selection.extentOffset;
               if (cursor > 0 &&
                   cursor <= text.length &&
-                  text[cursor - 1] == '@' &&
+                  (text[cursor - 1] == '@' ||
+                      (text[cursor - 1] == r'$' && agent == 'codex') ||
+                      (cursor == 1 &&
+                          text[0] == '/' &&
+                          ['claude', 'copilot'].contains(agent))) &&
                   (cursor == 1 || text[cursor - 2].trim().isEmpty))
-                mention();
+                mention(text[cursor - 1]);
             },
             enabled: !sending,
             minLines: 2,
