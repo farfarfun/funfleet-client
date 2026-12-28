@@ -1725,9 +1725,15 @@ class _ConsoleState extends State<Console> {
       return;
     }
     final details = request['details'] as String;
-    final warning = details.contains('"targetUnspecified":true')
-        ? 'Agent 没有提供待读取的文件路径。无法确认目标时请拒绝。\n\n'
-        : '';
+    var warning = '';
+    try {
+      final call = jsonDecode(details);
+      if (call is Map && call['targetUnspecified'] == true) {
+        warning = 'Agent 没有提供待读取的文件路径。无法确认目标时请拒绝。\n\n';
+      }
+    } on FormatException {
+      // Older runners can provide a plain text approval description.
+    }
     final allow = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
