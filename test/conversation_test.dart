@@ -110,6 +110,10 @@ void main() {
         );
       }
       if (request.url.path == '/api/v1/sessions/turn/steer') steered = true;
+      if (request.url.path == '/api/sessions/root/branch') {
+        sent.add(jsonDecode(request.body));
+        return http.Response('{"sessionId":"branch-child"}', 200);
+      }
       if (request.method == 'POST') {
         sent.add(jsonDecode(request.body));
         return http.Response('{}', 200);
@@ -393,6 +397,22 @@ void main() {
       expect(find.text('reply', findRichText: true), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(sent.last.containsKey('thread'), isFalse);
+      await tester.ensureVisible(find.text('创建分支'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('创建分支'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'new work',
+      );
+      await tester.tap(find.text('创建并发送'));
+      await tester.pumpAndSettle();
+      expect(sent.last['messageId'], 'turn');
+      expect(sent.last['boundary'], 'after');
+      expect(sent.last['instruction'], 'new work');
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
   });

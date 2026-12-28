@@ -69,6 +69,7 @@ class _ConsoleState extends State<Console> {
     approvals = [];
     machines = [];
     machine = agent = null;
+    branchKey = branchBody = null;
     error = retryKey = retryBody = null;
   }
 
@@ -748,6 +749,123 @@ class _ConsoleState extends State<Console> {
     );
     if (mounted && connected && result != null && result.isNotEmpty)
       await update("${m['id']}/queue", {'prompt': result});
+  }
+
+  String? branchKey, branchBody;
+  Future<void> branch(Map message) async {
+    final source = selected;
+    if (source == null || sending) return;
+    var instruction = '';
+    var target = agent == 'claude' ? 'claude' : 'codex';
+    var include = true;
+    var separate = worktree != null;
+    final treeEnabled = machines.any(
+      (m) => m['name'] == machine && m['worktrees'] == 1,
+    );
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('从这条消息创建分支'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('把此前的对话文本作为参考交给新会话，保留原会话。文件不会回退。含图片或附件的历史暂不支持。'),
+                DropdownButton<String>(
+                  value: target,
+                  isExpanded: true,
+                  items: [
+                    for (final id in ['codex', 'claude'])
+                      DropdownMenuItem(value: id, child: Text(id)),
+                  ],
+                  onChanged: (value) => update(() => target = value!),
+                ),
+                CheckboxListTile(
+                  title: const Text('包含这条消息及回复'),
+                  value: include,
+                  onChanged: (value) => update(() => include = value!),
+                ),
+                if (treeEnabled)
+                  CheckboxListTile(
+                    title: const Text('从 HEAD 创建独立工作树'),
+                    value: separate,
+                    onChanged: worktree != null
+                        ? null
+                        : (value) => update(() => separate = value!),
+                  ),
+                TextField(
+                  maxLines: 3,
+                  maxLength: 4096,
+                  decoration: const InputDecoration(labelText: '新分支指令'),
+                  onChanged: (text) => instruction = text.trim(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (instruction.isNotEmpty) Navigator.pop(context, true);
+              },
+              child: const Text('创建并发送'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirm != true || !mounted || !connected || source != selected) return;
+    final body = {
+      'messageId': message['id'],
+      'boundary': include ? 'after' : 'before',
+      'agent': target,
+      'workspace': separate ? 'worktree' : 'current',
+      'instruction': instruction,
+    };
+    final signature = jsonEncode([source, body]);
+    if (branchBody != signature) {
+      branchKey = const Uuid().v4();
+      branchBody = signature;
+    }
+    setState(() => sending = true);
+    try {
+      final response = await client
+          .post(
+            endpoint('fleet').resolve('/api/sessions/$source/branch'),
+            headers: headers,
+            body: jsonEncode({...body, 'requestId': branchKey}),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (!mounted || !connected || source != selected) return;
+      if (response.statusCode != 200) throw const FormatException();
+      final id = jsonDecode(response.body)['sessionId'] as String;
+      select({
+        'thread': id,
+        'machine': machine,
+        'workspace': workspaceName,
+        'agent': target,
+        'worktree': separate ? 'branch' : null,
+      });
+      branchBody = branchKey = null;
+      archived = false;
+      offset = 0;
+      filter = 'all';
+      search = '';
+      await refresh();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('未确认分支结果。请检查会话是否空闲、历史大小与目标 Agent，原样重试可避免重复。'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
   }
 
   Future<void> steer(Map message) async {
@@ -1987,6 +2105,12 @@ class _ConsoleState extends State<Console> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(m['state']),
+                                if (['codex', 'claude', 'pi'].contains(agent) &&
+                                    m['state'] == 'done')
+                                  TextButton(
+                                    onPressed: sending ? null : () => branch(m),
+                                    child: const Text('创建分支'),
+                                  ),
                                 if (m['fast'] == 1) const Text(' · 快速模式'),
                                 if (m['model'] != null)
                                   Text(" · ${m['model']}"),
