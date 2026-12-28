@@ -3054,6 +3054,9 @@ class _ConsoleState extends State<Console> {
                         for (final line in const LineSplitter().convert(output))
                           ListTile(
                             title: Text(line),
+                            // shortcut: Git quotes special paths and compresses renames. Keep them display-only until parsed.
+                            enabled:
+                                !line.contains(' => ') && !line.contains('\t"'),
                             onTap: () => Navigator.pop(
                               context,
                               'file:${line.split('\t').last}',

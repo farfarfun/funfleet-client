@@ -981,7 +981,10 @@ void main() {
       if (request.url.path == '/api/sessions/root/git-diff-numstat' &&
           request.url.queryParameters['staged'] == 'true')
         return http.Response(
-          jsonEncode({'success': true, 'stdout': '1\t0\tfile & name.txt\n'}),
+          jsonEncode({
+            'success': true,
+            'stdout': '1\t0\tfile & name.txt\n0\t0\told => new\n',
+          }),
           200,
         );
       if (request.url.path == '/api/sessions/root/git-diff-file' &&
@@ -1064,6 +1067,12 @@ void main() {
       expect(find.text('# branch.head master'), findsOneWidget);
       await tester.tap(find.text('已暂存'));
       await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, '0\t0\told => new'))
+            .enabled,
+        isFalse,
+      );
       await tester.tap(find.textContaining('file & name.txt'));
       await tester.pumpAndSettle();
       expect(find.text('+new line'), findsOneWidget);
