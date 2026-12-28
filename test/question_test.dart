@@ -17,6 +17,9 @@ void main() {
             'details': jsonEncode({
               'isBlocking': false,
               'question': 'Continue?',
+              'header': 'Next step',
+              'placeholder': 'Enter a choice',
+              'prefill': 'draft',
               'options': [
                 {'label': 'Go'},
               ],
@@ -26,6 +29,10 @@ void main() {
       ),
     );
     expect(find.textContaining('可能产生费用'), findsOneWidget);
+    expect(find.text('Next step'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, 'draft');
+    expect(field.decoration!.hintText, 'Enter a choice');
     await tester.tap(find.text('Go'));
     await tester.pumpAndSettle();
     expect(

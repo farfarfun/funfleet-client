@@ -16,6 +16,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
   final options = <String, String>{};
   final selected = <String>{};
   String text = '';
+  String? header, placeholder;
   final input = TextEditingController();
   @override
   void dispose() {
@@ -31,6 +32,15 @@ class _QuestionDialogState extends State<QuestionDialog> {
       final data = jsonDecode(question);
       if (data is! Map || data['question'] is! String) return;
       question = data['question'];
+      if (data['header'] is String) header = data['header'];
+      if (data['placeholder'] is String) placeholder = data['placeholder'];
+      final prefill = data['prefill'];
+      if (prefill is String &&
+          prefill.length <= 1000 &&
+          data['isSecret'] != true) {
+        input.text = prefill;
+        text = prefill.trim();
+      }
       optional = data['isBlocking'] == false;
       multiple =
           widget.request['agent'] == 'claude' && data['multiSelect'] == true;
@@ -71,6 +81,8 @@ class _QuestionDialogState extends State<QuestionDialog> {
               const Text('当前轮已结束。回答会在原会话排队发起新一轮，可能产生费用。')
             else if (optional)
               const Text('可选回答，当前任务仍在进行'),
+            if (header != null && header!.trim().isNotEmpty)
+              Text(header!, style: Theme.of(context).textTheme.titleSmall),
             SelectableText(question),
             for (final item in options.entries)
               if (multiple)
@@ -106,6 +118,7 @@ class _QuestionDialogState extends State<QuestionDialog> {
               controller: input,
               maxLength: 1000,
               decoration: InputDecoration(
+                hintText: placeholder,
                 labelText: multiple ? '补充回答（请勿输入凭据）' : '回答（请勿输入凭据）',
                 errorText: tooLong ? '回答过长，请减少选项或文字' : null,
               ),
