@@ -1639,6 +1639,11 @@ class _ConsoleState extends State<Console> {
         await update(item['thread'], {}, remove: true);
       return;
     }
+    if (op == 'titleLocked') {
+      return update(item['thread'], {
+        'titleLocked': item['metadata']?['titleLocked'] != true,
+      });
+    }
     if (op == 'unread' && item['readState'] != null) {
       return markRead(
         item['thread'],
@@ -2072,6 +2077,7 @@ class _ConsoleState extends State<Console> {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       final defaults = data['peerSpawnDefaults'];
       final editable = data['canEdit'] == true;
+      var nameOnce = data['agentTitlePolicy'] == 'name_once';
       var choice = defaults['agent'] as String;
       final models = Map<String, String>.from(defaults['models']);
       if (!mounted || !connected) return;
@@ -2111,6 +2117,16 @@ class _ConsoleState extends State<Console> {
                     ),
                     onChanged: (text) => models[choice] = text.trim(),
                   ),
+                  if (data['agentTitlePolicy'] != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Agent 仅可命名一次'),
+                      subtitle: const Text('首次命名后锁定，用户仍可改名或解锁'),
+                      value: nameOnce,
+                      onChanged: editable
+                          ? (value) => update(() => nameOnce = value)
+                          : null,
+                    ),
                   const Text('后续消息默认排队，工具权限沿用 Runner 限制。'),
                   if (editable && owner)
                     TextButton.icon(
@@ -2149,6 +2165,8 @@ class _ConsoleState extends State<Console> {
             uri,
             headers: headers,
             body: jsonEncode({
+              if (data['agentTitlePolicy'] != null)
+                'agentTitlePolicy': nameOnce ? 'name_once' : 'allow_rename',
               'peerSpawnDefaults': {
                 'agent': choice,
                 'models': {choice: models[choice] ?? ''},
@@ -2669,6 +2687,15 @@ class _ConsoleState extends State<Console> {
                         child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
                       ),
                       const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
+                      if (s['metadata']?['titleLocked'] != null)
+                        PopupMenuItem(
+                          value: 'titleLocked',
+                          child: Text(
+                            s['metadata']['titleLocked'] == true
+                                ? '允许 Agent 改名'
+                                : '锁定标题',
+                          ),
+                        ),
                       const PopupMenuItem(value: 'title', child: Text('重命名')),
                       PopupMenuItem(
                         value: 'pinned',

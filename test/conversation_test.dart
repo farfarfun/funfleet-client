@@ -89,7 +89,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
           200,
         );
       }
@@ -402,8 +402,13 @@ void main() {
         ),
         'gpt-5.4',
       );
+      await tester.ensureVisible(find.text('Agent 仅可命名一次'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Agent 仅可命名一次'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
+      expect(sent.last['agentTitlePolicy'], 'name_once');
       expect(
         sent.removeLast()['peerSpawnDefaults']['models']['codex'],
         'gpt-5.4',
