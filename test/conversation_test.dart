@@ -1198,6 +1198,7 @@ void main() {
     String? displayName, summary;
     var dismissed = false;
     var tier = "fast";
+    String? savedModel = "gpt-5.4", savedEffort;
     bool global = false;
     bool manualLock = false;
     bool? translate;
@@ -1207,6 +1208,18 @@ void main() {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/sessions/root/model') {
+        expect(request.method, 'POST');
+        final data = jsonDecode(request.body);
+        expect(data.containsKey('model'), isTrue);
+        savedModel = data['model'];
+        return http.Response('{"ok":true}', 200);
+      }
+      if (request.url.path == '/api/sessions/root/model-reasoning-effort') {
+        expect(request.method, 'POST');
+        savedEffort = jsonDecode(request.body)['modelReasoningEffort'];
+        return http.Response('{"ok":true}', 200);
+      }
       if (request.url.path == '/api/sessions/root/service-tier') {
         expect(request.method, 'POST');
         tier = jsonDecode(request.body)['serviceTier'];
@@ -1332,6 +1345,8 @@ void main() {
                   : global
                   ? 'claude'
                   : 'opencode',
+              if (manualLock)
+                'sessionDefaults': {'model': savedModel, 'effort': savedEffort},
               if (manualLock)
                 'collaborationMode': mode
               else
@@ -1553,6 +1568,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(tier, 'standard');
       expect(find.textContaining('会话快速模式可能额外计费'), findsNothing);
+      for (final label in ['会话默认模型', '会话默认推理强度']) {
+        await tester.tap(find.byTooltip('会话操作'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        if (label == '会话默认模型') {
+          expect(find.text('gpt-5.4'), findsOneWidget);
+          await tester.enterText(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(TextFormField),
+            ),
+            '',
+          );
+          await tester.tap(find.text('保存'));
+        } else {
+          final high = find.descendant(
+            of: find.byType(SimpleDialog),
+            matching: find.text('xhigh'),
+          );
+          await tester.ensureVisible(high);
+          await tester.pumpAndSettle();
+          await tester.tap(high);
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(savedModel, isNull);
+      expect(savedEffort, 'xhigh');
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));

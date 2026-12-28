@@ -1572,11 +1572,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     Map data, {
     bool remove = false,
     bool pin = false,
+    bool sessionSetting = false,
   }) async {
     setState(() => sending = true);
     try {
       final uri =
           pin ||
+              sessionSetting ||
               (path.endsWith('/permission-mode') ||
                   path.endsWith('/service-tier') ||
                   path.endsWith('/collaboration-mode')) ||
@@ -1600,9 +1602,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              (path.endsWith('/permission-mode') ||
-                      path.endsWith('/service-tier') ||
-                      path.endsWith('/collaboration-mode'))
+              sessionSetting
+                  ? '无法保存会话默认值，请检查模型 ID 并确认会话空闲。'
+                  : (path.endsWith('/permission-mode') ||
+                        path.endsWith('/service-tier') ||
+                        path.endsWith('/collaboration-mode'))
                   ? '未切换模式，请确认 Runner 在线且会话空闲。'
                   : '操作失败，请刷新状态。归档前请先结束排队和运行中的任务。',
             ),
@@ -2692,6 +2696,56 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         item['metadata']?['summary']?['text'] ?? '',
         255,
       );
+    }
+    if (op == 'default-model' || op == 'default-effort') {
+      final scope = readPrefix;
+      final token = headers['Authorization'];
+      final defaults = item['sessionDefaults'];
+      final codex = item['agent'] == 'codex';
+      final isModel = op == 'default-model';
+      final value = isModel
+          ? await editLabel('会话默认模型 ID（留空清除）', defaults['model'] ?? '', 100)
+          : await showDialog<String>(
+              context: context,
+              builder: (context) => SimpleDialog(
+                title: const Text('会话默认推理强度'),
+                children: [
+                  for (final level in [
+                    '',
+                    'low',
+                    'medium',
+                    'high',
+                    if (codex) 'xhigh',
+                  ])
+                    ListTile(
+                      title: Text(level.isEmpty ? '跟随 Agent 默认值' : level),
+                      trailing: (defaults['effort'] ?? '') == level
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () => Navigator.pop(context, level),
+                    ),
+                ],
+              ),
+            );
+      if (value == null ||
+          !mounted ||
+          !connected ||
+          scope != readPrefix ||
+          token != headers['Authorization'])
+        return;
+      final route = isModel
+          ? 'model'
+          : codex
+          ? 'model-reasoning-effort'
+          : 'effort';
+      final field = isModel
+          ? 'model'
+          : codex
+          ? 'modelReasoningEffort'
+          : 'effort';
+      return update("${Uri.encodeComponent(item['thread'])}/$route", {
+        field: value.isEmpty ? null : value,
+      }, sessionSetting: true);
     }
     if (op == 'codex-mode') {
       return update(
@@ -4756,6 +4810,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 : '切换至 OpenCode 计划模式',
                           ),
                         ),
+                      if (!archived && s['sessionDefaults'] != null) ...[
+                        const PopupMenuItem(
+                          value: 'default-model',
+                          child: Text('会话默认模型'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'default-effort',
+                          child: Text('会话默认推理强度'),
+                        ),
+                      ],
                       if (translationAvailable && !archived)
                         PopupMenuItem(
                           value: 'translate',
