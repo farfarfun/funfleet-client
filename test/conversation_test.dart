@@ -146,7 +146,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"translationAvailable":true,"translateInputByDefault":false,"sessionSummaryContract":false,"sessionSummaryInChat":false,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
           200,
         );
       }
@@ -458,7 +458,10 @@ void main() {
                       if (steered) 'generationMs': 500,
                     },
                     'elapsedSeconds': 2,
-                    'output': 'reply',
+                    'translatedPrompt': 'translated task',
+                    'output': 'reply with raw marker',
+                    'chatOutput': 'reply',
+                    'chatSummary': 'review now',
                     'id': 'turn',
                     'state': steered ? 'done' : 'running',
                     'steerable': 1,
@@ -674,6 +677,10 @@ void main() {
       await tester.ensureVisible(find.text('优先转向运行中的会话'));
       await tester.tap(find.text('优先转向运行中的会话'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('默认将输入翻译为英文'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('默认将输入翻译为英文'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('请求 Claude 生成摘要'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('请求 Claude 生成摘要'));
@@ -684,6 +691,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
+      expect(sent.last['translateInputByDefault'], true);
       expect(sent.last['sessionSummaryContract'], true);
       expect(sent.last['sessionSummaryInChat'], true);
       expect(sent.last['followUpDefault'], 'steer');
@@ -737,6 +745,12 @@ void main() {
       await tester.showKeyboard(input);
       await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyG);
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      expect(
+        find.text('reply with raw marker', findRichText: true),
+        findsNothing,
+      );
+      expect(find.text('Agent 摘要 · review now'), findsOneWidget);
+      expect(find.text('英文译文 · translated task'), findsOneWidget);
       expect(reads, 1);
       await tester.showKeyboard(input);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

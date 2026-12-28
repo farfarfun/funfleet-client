@@ -2372,6 +2372,30 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         255,
       );
     }
+    if (op == 'translate') {
+      final enabled = item['metadata']?['translateInput'] ?? translateDefault;
+      if (!enabled) {
+        final agreed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('启用英文翻译？'),
+            content: const Text('此会话后续普通文字会发送至 Hub 配置的翻译服务，可能产生费用。失败时使用原文。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('启用'),
+              ),
+            ],
+          ),
+        );
+        if (agreed != true || !mounted || !connected) return;
+      }
+      return update(item['thread'], {'translateInput': !enabled});
+    }
     if (op == 'titleLocked') {
       return update(item['thread'], {
         'titleLocked': item['metadata']?['titleLocked'] != true,
@@ -2532,6 +2556,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   String? telegram, telegramId;
   bool viaTelegram = false;
   bool cloudflare = false, owner = false;
+  bool translationAvailable = false, translateDefault = false;
   String? bearer, pairedOrigin;
   DateTime? renewAt;
   Future<bool> exchange() async {
@@ -2676,6 +2701,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
+      translationAvailable = data['translationAvailable'] == true;
+      translateDefault = data['translateInputByDefault'] == true;
       if (selected != null && data.containsKey('worktree')) {
         worktree = data['worktree'];
       }
@@ -3370,6 +3397,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final defaults = data['peerSpawnDefaults'];
       final editable = data['canEdit'] == true;
       var preferSteer = data['followUpDefault'] == 'steer';
+      var translate = data['translateInputByDefault'] == true;
       var requestSummary = data['sessionSummaryContract'] == true;
       var showSummary = data['sessionSummaryInChat'] == true;
       var nameOnce = data['agentTitlePolicy'] == 'name_once';
@@ -3430,6 +3458,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       value: preferSteer,
                       onChanged: editable
                           ? (v) => update(() => preferSteer = v)
+                          : null,
+                    ),
+                  if (data['translationAvailable'] == true || translate)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('默认将输入翻译为英文'),
+                      subtitle: const Text(
+                        '所有空间未单独设置的会话将把普通文字发给 Hub 配置的翻译服务，可能产生费用。',
+                      ),
+                      value: translate,
+                      onChanged: editable
+                          ? (v) => update(() => translate = v)
                           : null,
                     ),
                   if (data['sessionSummaryContract'] != null)
@@ -3539,6 +3579,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 'agentTitlePolicy': nameOnce ? 'name_once' : 'allow_rename',
               if (data['followUpDefault'] != null)
                 'followUpDefault': preferSteer ? 'steer' : 'queue',
+              if (data['translateInputByDefault'] != null &&
+                  translate != data['translateInputByDefault'])
+                'translateInputByDefault': translate,
               if (data['sessionSummaryContract'] != null &&
                   requestSummary != data['sessionSummaryContract'])
                 'sessionSummaryContract': requestSummary,
@@ -3555,8 +3598,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (result.statusCode != 200) throw const FormatException();
       if (mounted &&
           connected &&
-          showSummary != data['sessionSummaryInChat'] &&
-          data['sessionSummaryInChat'] != null)
+          (showSummary != (data['sessionSummaryInChat'] == true) ||
+              translate != (data['translateInputByDefault'] == true)))
         await refresh();
       if (mounted)
         ScaffoldMessenger.of(context)
@@ -4219,6 +4262,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           value: 'screen',
                           child: Text('只读终端'),
                         ),
+                      if (translationAvailable && !archived)
+                        PopupMenuItem(
+                          value: 'translate',
+                          child: Text(
+                            (s['metadata']?['translateInput'] ??
+                                    translateDefault)
+                                ? '关闭本会话英文翻译'
+                                : '开启本会话英文翻译',
+                          ),
+                        ),
                       if (s['metadata']?['titleLocked'] != null)
                         PopupMenuItem(
                           value: 'titleLocked',
@@ -4397,6 +4450,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 m['prompt'],
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
+                            if (m['translatedPrompt'] != null)
+                              SelectableText("英文译文 · ${m['translatedPrompt']}"),
                             for (final name in m['files'] ?? [])
                               Text('📎 $name'),
                             Wrap(
