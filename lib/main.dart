@@ -274,6 +274,9 @@ class _ConsoleState extends State<Console> {
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
   bool fast = false, peerWrites = false;
+  bool denyTools = false;
+  bool get approvalModes =>
+      (currentMachine?['toolApprovalAgents'] as List?)?.contains(agent) == true;
   String? worktree;
   Map? get currentMachine =>
       machines.where((m) => m['name'] == machine).firstOrNull;
@@ -302,6 +305,7 @@ class _ConsoleState extends State<Console> {
     var sendOnEnter = enterSends;
     var selection = 0;
     var delegate = peerWrites;
+    var deny = denyTools;
     var quick = fast && catalog != null;
     var separate = worktree != null;
     var name = model;
@@ -365,13 +369,27 @@ class _ConsoleState extends State<Console> {
                   ],
                   onChanged: (value) => level = value ?? '',
                 ),
+                if (approvalModes)
+                  CheckboxListTile(
+                    title: const Text('本轮拒绝工具审批请求'),
+                    subtitle: const Text(
+                      'Shift+Tab 切换。只拒绝发给 Hub 的工具请求，无法阻止无需审批的操作。',
+                    ),
+                    value: deny,
+                    onChanged: (value) => update(() {
+                      deny = value!;
+                      if (deny) delegate = false;
+                    }),
+                  ),
                 CheckboxListTile(
                   title: const Text('允许会话协作写入（仅本轮）'),
                   subtitle: const Text(
                     '可向同组发送消息或新建同机子会话，合计最多 4 次，可能产生费用。需执行机开启协作。',
                   ),
                   value: delegate,
-                  onChanged: (value) => update(() => delegate = value!),
+                  onChanged: deny
+                      ? null
+                      : (value) => update(() => delegate = value!),
                 ),
                 CheckboxListTile(
                   title: const Text('Enter 发送消息'),
@@ -400,6 +418,7 @@ class _ConsoleState extends State<Console> {
         enterSends = sendOnEnter;
         preferences?.setBool('enterSends', enterSends);
         peerWrites = delegate;
+        denyTools = deny;
         fast = quick;
         if (selected == null) worktree = separate ? 'session' : null;
         model = name;
@@ -1065,6 +1084,7 @@ class _ConsoleState extends State<Console> {
     noteKey = noteBody = null;
 
     peerWrites = false;
+    denyTools = false;
     fast = false;
     model = effort = '';
     parent = null;
@@ -2146,6 +2166,7 @@ class _ConsoleState extends State<Console> {
       if (files.isNotEmpty) 'files': files,
       if (fast) 'fast': true,
       if (peerWrites) 'allowPeerWrites': true,
+      if (denyTools) 'denyToolRequests': true,
       if (selected == null && worktree != null) 'worktreeName': worktree,
       if (model.isNotEmpty) 'model': model,
       if (effort.isNotEmpty) 'effort': effort,
@@ -2171,6 +2192,7 @@ class _ConsoleState extends State<Console> {
       if (res.statusCode != 200) throw const FormatException();
       fast = false;
       peerWrites = false;
+      denyTools = false;
       selected ??= retryKey;
       parent = null;
       files.clear();
@@ -3370,6 +3392,7 @@ class _ConsoleState extends State<Console> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+        if (denyTools && !scratch) const Text('本轮拒绝工具审批请求 · Shift+Tab 切换'),
         if (!scratch) mentionChips(),
         if (!scratch && files.isNotEmpty)
           AttachmentStrip(
@@ -3406,6 +3429,25 @@ class _ConsoleState extends State<Console> {
         const SizedBox(height: 8),
         CallbackShortcuts(
           bindings: {
+            if (approvalModes && !scratch && !sending)
+              const SingleActivator(
+                LogicalKeyboardKey.tab,
+                shift: true,
+                includeRepeats: false,
+              ): () {
+                if (!prompt.value.composing.isCollapsed) return;
+                setState(() {
+                  denyTools = !denyTools;
+                  if (denyTools) peerWrites = false;
+                });
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(denyTools ? '本轮自动拒绝工具审批请求' : '本轮工具请求逐次审批'),
+                    ),
+                  );
+              },
             if (canDictate && !scratch) ...{
               const SingleActivator(
                 LogicalKeyboardKey.keyD,
@@ -3570,6 +3612,7 @@ class _ConsoleState extends State<Console> {
                   ? null
                   : (a) => setState(() {
                       peerWrites = false;
+                      denyTools = false;
                       agent = a;
                       fast = false;
                       model = effort = '';
