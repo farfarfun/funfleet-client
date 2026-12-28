@@ -341,6 +341,13 @@ void main() {
         sent.add(body);
         return http.Response(jsonEncode({'entry': body}), 201);
       }
+      if (request.url.path == '/api/sessions/root/fork-preview') {
+        expect(jsonDecode(request.body), {'intent': 'current'});
+        return http.Response(
+          '{"mode":"latestCompleted","boundary":{"tailSeq":255},"counts":{"kept":2,"excluded":0}}',
+          200,
+        );
+      }
       if (request.url.path == '/api/sessions/root/fork') {
         sent.add(jsonDecode(request.body));
         return http.Response('', 409);
@@ -851,9 +858,13 @@ void main() {
       await tester.ensureVisible(find.text('原生分支'));
       await tester.tap(find.text('原生分支'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('共 2 条消息'), findsOneWidget);
       await tester.tap(find.text('创建并打开'));
       await tester.pumpAndSettle();
-      expect(sent.removeLast(), {'latestCompleted': true});
+      expect(sent.removeLast(), {
+        'latestCompleted': true,
+        'boundary': {'tailSeq': 255},
+      });
       expect(find.textContaining('无法复制当前会话'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();

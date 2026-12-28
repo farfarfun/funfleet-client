@@ -1662,12 +1662,43 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     final here = (machine!, workspaceName);
     var destination = here;
     destinations.putIfAbsent(here, () => false);
+    Map? boundary;
+    var count = 0;
+    if (native) {
+      setState(() => sending = true);
+      try {
+        final response = await client
+            .post(
+              endpoint('fleet').resolve('/api/sessions/$source/fork-preview'),
+              headers: headers,
+              body: jsonEncode({'intent': 'current'}),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) throw const FormatException();
+        final preview = jsonDecode(utf8.decode(response.bodyBytes));
+        boundary = preview['boundary'] as Map;
+        count = preview['counts']['kept'] as int;
+        if (preview['mode'] != 'latestCompleted' ||
+            preview['counts']['excluded'] != 0)
+          throw const FormatException();
+      } catch (_) {
+        if (mounted)
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('无法预览原生分支，请刷新会话。')));
+        return;
+      } finally {
+        if (mounted) setState(() => sending = false);
+      }
+      if (!mounted || !connected || source != selected) return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => native
           ? AlertDialog(
               title: const Text('创建 Codex 原生分支？'),
-              content: const Text('复制最新完成的对话，保留原会话。两个会话共用当前工作目录，不会自动发送新消息。'),
+              content: Text(
+                '复制最新完成的对话（共 $count 条消息），保留原会话。两个会话共用当前工作目录，不会自动发送新消息。',
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
@@ -1787,7 +1818,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             headers: headers,
             body: jsonEncode(
               native
-                  ? {'latestCompleted': true}
+                  ? {'latestCompleted': true, 'boundary': boundary}
                   : {...body, 'requestId': branchKey},
             ),
           )
