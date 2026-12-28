@@ -546,7 +546,7 @@ void main() {
         await tester.enterText(input, '/plan on');
         await tester.tap(find.text('发送'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('本轮计划模式'), findsOneWidget);
+        expect(find.text('本轮计划模式 · 关闭协作写入'), findsOneWidget);
         await tester.enterText(input, alias);
         await tester.tap(find.text('发送'));
         await tester.pumpAndSettle();
