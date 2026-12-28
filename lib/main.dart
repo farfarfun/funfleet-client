@@ -38,7 +38,7 @@ class Console extends StatefulWidget {
 class _ConsoleState extends State<Console> {
   final token = TextEditingController(), prompt = TextEditingController();
   final client = http.Client();
-  Timer? timer;
+  Timer? timer, reconnect;
   Completer<void>? events;
   bool live = false;
   String? eventId;
@@ -64,6 +64,7 @@ class _ConsoleState extends State<Console> {
 
   void disconnect() {
     timer?.cancel();
+    reconnect?.cancel();
     timer = null;
     eventId = null;
     events?.complete();
@@ -113,6 +114,7 @@ class _ConsoleState extends State<Console> {
         stop.complete();
         events = null;
         live = false;
+        reconnect = Timer(const Duration(seconds: 5), listen);
       }
     }
   }
@@ -579,7 +581,6 @@ class _ConsoleState extends State<Console> {
         listen();
         timer = Timer.periodic(const Duration(seconds: 3), (tick) {
           if (!live || tick.tick % 5 == 0) refresh();
-          if (tick.tick % 5 == 0) listen();
         });
       }
       final online = machines.where((m) => m['online'] == 1).toList();
