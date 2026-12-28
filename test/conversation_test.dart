@@ -66,6 +66,16 @@ void main() {
         reads++;
         return http.Response('{}', 200);
       }
+      if (request.url.path == '/api/v1/machines/alpha/project') {
+        expect(jsonDecode(request.body), {
+          'action': 'references',
+          'workspace': 'default',
+        });
+        return http.Response(
+          jsonEncode({'success': true, 'output': 'file with spaces.md\x00'}),
+          200,
+        );
+      }
       if (request.method == 'POST') {
         sent.add(jsonDecode(request.body));
         return http.Response('{}', 200);
@@ -75,6 +85,7 @@ void main() {
           'machines': [
             {
               'name': 'alpha',
+              'project': 1,
               'workspaces': ['default', 'docs'],
               'online': 1,
               'agents': ['codex'],
@@ -126,6 +137,17 @@ void main() {
       );
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '@');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Example · alpha'));
+      await tester.pumpAndSettle();
+      expect(find.text('@root '), findsOneWidget);
+      await tester.tap(find.byTooltip('引用会话或文件'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('file with spaces.md'));
+      await tester.pumpAndSettle();
+      expect(find.text('@root @"file with spaces.md" '), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
       final first = snapshots;
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();

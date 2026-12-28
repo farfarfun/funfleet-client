@@ -285,6 +285,137 @@ class _ConsoleState extends State<Console> {
   final files = <Map<String, String>>[];
   final fileDrafts = <String?, List<Map<String, String>>>{};
 
+  Future<void> mention() async {
+    if (sending || scratch || !connected) return;
+    final before = prompt.value;
+    final cursor = before.selection.isValid
+        ? before.selection.start
+        : before.text.length;
+    final end = before.selection.isValid ? before.selection.end : cursor;
+    final start = cursor > 0 && before.text[cursor - 1] == '@'
+        ? cursor - 1
+        : cursor;
+    final target = machine;
+    final session = selected;
+    final options = <(String, String)>[
+      for (final row in sessions)
+        if (row['thread'] != selected)
+          ("${row['title']} · ${row['machine']}", "@${row['thread']}"),
+    ];
+    final canList =
+        ['codex', 'copilot'].contains(agent) &&
+        machines.any(
+          (m) => m['name'] == target && m['project'] == 1 && m['online'] == 1,
+        );
+    Future<List<String>> files() async {
+      if (target == null || !canList) return [];
+      final response = await client
+          .post(
+            endpoint('machines/${Uri.encodeComponent(target)}/project'),
+            headers: headers,
+            body: jsonEncode({
+              'action': 'references',
+              'workspace': workspaceName,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) throw const FormatException();
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (data['success'] != true) throw const FormatException();
+      return (data['output'] as String)
+          .split('\x00')
+          .where((s) => s.isNotEmpty && !s.contains(RegExp(r'[\x00-\x1f]')))
+          .toList();
+    }
+
+    final paths = files();
+    var search = '';
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('引用会话或文件'),
+          content: SizedBox(
+            width: 420,
+            height: 350,
+            child: Column(
+              children: [
+                TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(hintText: '筛选会话或项目文件'),
+                  onChanged: (text) =>
+                      update(() => search = text.toLowerCase()),
+                ),
+                Expanded(
+                  child: FutureBuilder<List<String>>(
+                    future: paths,
+                    builder: (context, result) {
+                      final matches =
+                          [
+                                ...options,
+                                for (final path in result.data ?? <String>[])
+                                  (path, '@${jsonEncode(path)}'),
+                              ]
+                              .where(
+                                (entry) =>
+                                    entry.$1.toLowerCase().contains(search) ||
+                                    entry.$2.toLowerCase().contains(search),
+                              )
+                              .toList();
+                      return Column(
+                        children: [
+                          if (result.connectionState != ConnectionState.done)
+                            const LinearProgressIndicator(),
+                          if (result.hasError)
+                            const Text('无法读取项目文件，仍可引用当前列表中的会话。'),
+                          if (matches.isEmpty &&
+                              result.connectionState == ConnectionState.done)
+                            const Text('没有匹配项'),
+                          Expanded(
+                            child: ListView.builder(
+                              itemCount: matches.length,
+                              itemBuilder: (context, i) {
+                                final entry = matches[i];
+                                return ListTile(
+                                  title: Text(entry.$1),
+                                  subtitle: entry.$2.startsWith('@"')
+                                      ? null
+                                      : Text(entry.$2),
+                                  onTap: () => Navigator.pop(context, entry.$2),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (value == null ||
+        !mounted ||
+        !connected ||
+        selected != session ||
+        machine != target ||
+        before.text != prompt.text)
+      return;
+    prompt.value = TextEditingValue(
+      text: before.text.replaceRange(start, end, '$value '),
+      selection: TextSelection.collapsed(offset: start + value.length + 1),
+    );
+  }
+
   Future<void> attach() async {
     if (sending || scratch || scheduled != null) return;
     setState(() => sending = true);
@@ -1578,10 +1709,27 @@ class _ConsoleState extends State<Console> {
           },
           child: TextField(
             controller: prompt,
+            onChanged: (text) {
+              final cursor = prompt.selection.extentOffset;
+              if (cursor > 0 &&
+                  cursor <= text.length &&
+                  text[cursor - 1] == '@' &&
+                  (cursor == 1 || text[cursor - 2].trim().isEmpty))
+                mention();
+            },
             enabled: !sending,
             minLines: 2,
             maxLines: 5,
-            decoration: InputDecoration(hintText: scratch ? '输入草稿…' : '输入消息…'),
+            decoration: InputDecoration(
+              hintText: scratch ? '输入草稿…' : '输入消息…',
+              suffixIcon: scratch
+                  ? null
+                  : IconButton(
+                      tooltip: '引用会话或文件',
+                      icon: const Icon(Icons.alternate_email),
+                      onPressed: sending ? null : mention,
+                    ),
+            ),
           ),
         ),
         Wrap(
