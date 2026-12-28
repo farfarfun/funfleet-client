@@ -52,6 +52,14 @@ void main() {
     var cancels = 0;
     var steered = false;
     var activeFilter = false;
+    const fileId = 'a0000000-0000-4000-b000-000000000001';
+    const draftFile = {
+      'id': fileId,
+      'filename': 'draft.txt',
+      'size': 3,
+      'mimeType': 'text/plain',
+      'path': 'scratch:$fileId',
+    };
     final mock = MockClient((request) async {
       expectSync(request.url.origin, 'https://fixture.example');
       if (request.url.path == '/api/auth') {
@@ -211,6 +219,30 @@ void main() {
         return http.Response('{}', 200);
       }
       if (request.url.path == '/api/v1/sessions/turn/steer') steered = true;
+      if (request.url.path ==
+          '/api/sessions/root/scratchlist/attachments/$fileId') {
+        return http.Response.bytes(
+          utf8.encode('abc'),
+          200,
+          headers: {'content-type': 'text/plain'},
+        );
+      }
+      if (request.url.path == '/api/sessions/root/scratchlist/upload') {
+        expectSync(jsonDecode(request.body), {
+          'filename': 'draft.txt',
+          'mimeType': 'text/plain',
+          'content': 'YWJj',
+        });
+        return http.Response(
+          jsonEncode({'success': true, 'attachment': draftFile}),
+          200,
+        );
+      }
+      if (request.url.path == '/api/sessions/root/scratchlist') {
+        final body = jsonDecode(request.body);
+        sent.add(body);
+        return http.Response(jsonEncode({'entry': body}), 201);
+      }
       if (request.url.path == '/api/sessions/root/branch') {
         sent.add(jsonDecode(request.body));
         return http.Response('{"sessionId":"branch-child"}', 200);
@@ -221,6 +253,14 @@ void main() {
       }
       return http.Response(
         jsonEncode({
+          if (request.url.queryParameters['notes'] == 'true')
+            'notes': [
+              {
+                'entryId': 'note-a',
+                'text': 'saved text',
+                'attachments': [draftFile],
+              },
+            ],
           'owner': exchanges == 2,
           'readScope': 'space',
           'approvals': [
@@ -600,6 +640,18 @@ void main() {
       await tester.tap(find.text('添加草稿'));
       await tester.pumpAndSettle();
       expect(sent.removeLast()['text'], 'note');
+      expect(find.text('附件 · draft.txt'), findsOneWidget);
+      await tester.ensureVisible(find.text('加入输入框'));
+      await tester.tap(find.text('加入输入框'));
+      await tester.pumpAndSettle();
+      expect(find.text('saved text'), findsOneWidget);
+      await tester.tap(find.byTooltip('草稿清单'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加草稿'));
+      await tester.pumpAndSettle();
+      final savedNote = sent.removeLast();
+      expect(savedNote['text'], 'saved text');
+      expect(savedNote['attachments'], [draftFile]);
       await tester.tap(find.byTooltip('返回会话'));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.tune));

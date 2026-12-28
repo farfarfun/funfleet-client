@@ -97,6 +97,7 @@ class _ConsoleState extends State<Console> {
     renewAt = null;
     token.clear();
     prompt.clear();
+    noteBody = noteKey = null;
     connected = false;
     incoming = null;
     referenceTitles.clear();
@@ -830,7 +831,7 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> attach() async {
-    if (sending || scratch || scheduled != null) return;
+    if (sending || scheduled != null) return;
     setState(() => sending = true);
     final session = selected;
     final scope = readPrefix;
@@ -936,6 +937,16 @@ class _ConsoleState extends State<Console> {
 
   Future<void> saveNote({Map? item, bool remove = false}) async {
     if (selected == null || sending) return;
+    final session = selected;
+    final scope = readPrefix;
+    final base = endpoint('fleet')
+        .resolve('/api/sessions/$session/scratchlist/');
+    bool current() =>
+        mounted &&
+        connected &&
+        selected == session &&
+        readPrefix == scope &&
+        scratch;
     var text = prompt.text;
     if (item != null) {
       var value = item['text'] as String;
@@ -962,19 +973,47 @@ class _ConsoleState extends State<Console> {
           ],
         ),
       );
-      if (!mounted || result == null || !connected) return;
+      if (!current() || result == null) return;
       text = result;
     }
-    if (text.trim().isEmpty) return;
+    final pending = item == null ? [...files] : <Map<String, String>>[];
+    if (!remove &&
+        text.trim().isEmpty &&
+        pending.isEmpty &&
+        (item?['attachments'] as List? ?? []).isEmpty)
+      return;
     final uri = endpoint('fleet').resolve(
       '/api/sessions/$selected/scratchlist${item == null ? "" : "/${item['entryId']}"}',
     );
-    if (noteBody != text) {
-      noteBody = text;
+    final fingerprint = jsonEncode([text, pending]);
+    if (noteBody != fingerprint) {
+      noteBody = fingerprint;
       noteKey = const Uuid().v4();
     }
     setState(() => sending = true);
+    final uploaded = <Map>[];
+    final cleanup = <Map>[];
     try {
+      for (final file in pending) {
+        if (!current()) return;
+        final response = await client
+            .post(
+              base.resolve('upload'),
+              headers: headers,
+              body: jsonEncode({
+                'filename': file['name'],
+                'mimeType': file['mime'],
+                'content': file['data'],
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) throw const FormatException();
+        final attachment =
+            jsonDecode(utf8.decode(response.bodyBytes))['attachment'] as Map;
+        uploaded.add(attachment);
+        cleanup.add(attachment);
+      }
+      if (!current()) return;
       final res =
           await (remove
                   ? client.delete(uri, headers: headers)
@@ -987,13 +1026,31 @@ class _ConsoleState extends State<Console> {
                   : client.post(
                       uri,
                       headers: headers,
-                      body: jsonEncode({'text': text, 'entryId': noteKey}),
+                      body: jsonEncode({
+                        'text': text,
+                        'entryId': noteKey,
+                        if (uploaded.isNotEmpty) 'attachments': uploaded,
+                      }),
                     ))
               .timeout(const Duration(seconds: 8));
-      if (!mounted) return;
+      if (!current()) return;
       if (res.statusCode != 200 && res.statusCode != 201)
         throw const FormatException();
-      if (item == null) prompt.clear();
+      if (remove) {
+        cleanup.addAll((item?['attachments'] as List? ?? []).cast<Map>());
+      }
+      if (item == null) {
+        if (uploaded.isNotEmpty) {
+          final saved =
+              jsonDecode(utf8.decode(res.bodyBytes))['entry']['attachments']
+                  as List;
+          cleanup.removeWhere(
+            (file) => saved.any((a) => a['id'] == file['id']),
+          );
+        }
+        files.clear();
+        if (prompt.text == text) prompt.clear();
+      }
       noteBody = noteKey = null;
       await refresh();
     } catch (_) {
@@ -1002,7 +1059,87 @@ class _ConsoleState extends State<Console> {
           const SnackBar(content: Text('草稿操作失败。每条最多一万字，每个会话最多 200 条。')),
         );
     } finally {
+      for (final file in cleanup) {
+        if (!current()) break;
+        final id = file['id'];
+        if (id is! String || !RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) continue;
+        try {
+          final response = await client
+              .delete(base.resolve('attachments/$id'), headers: headers)
+              .timeout(const Duration(seconds: 8));
+          if (response.statusCode != 200 && response.statusCode != 409)
+            throw const FormatException();
+        } catch (_) {
+          if (current())
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('部分附件未能清理。')));
+          break;
+        }
+      }
       if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> loadNote(Map note) async {
+    if (sending || selected == null || !connected) return;
+    final session = selected;
+    final scope = readPrefix;
+    final list = note['attachments'] as List? ?? [];
+    final pending = [...files];
+    var bytes = pending.fold<int>(
+      0,
+      (n, f) => n + base64Decode(f['data']!).length,
+    );
+    final base = endpoint('fleet')
+        .resolve('/api/sessions/$session/scratchlist/attachments/');
+    bool current() =>
+        mounted &&
+        connected &&
+        selected == session &&
+        scope == readPrefix &&
+        scratch;
+    setState(() => sending = true);
+    try {
+      if (list.length + pending.length > 8 ||
+          (list.isNotEmpty && scheduled != null))
+        throw const FormatException();
+      for (final file in list) {
+        if (!current()) return;
+        final id = file['id'] as String;
+        if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id))
+          throw const FormatException();
+        bytes += file['size'] as int;
+        if (bytes > 1048576) throw const FormatException();
+        final res = await client
+            .get(base.resolve(id), headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200 ||
+            res.bodyBytes.length != file['size'] ||
+            res.headers['content-type'] != file['mimeType'])
+          throw const FormatException();
+        pending.add({
+          'name': file['filename'],
+          'mime': file['mimeType'],
+          'data': base64Encode(res.bodyBytes),
+        });
+      }
+      if (!current()) return;
+      files
+        ..clear()
+        ..addAll(pending);
+      if (note['text'] != '')
+        prompt.text = prompt.text.isEmpty
+            ? note['text']
+            : "${prompt.text}\n${note['text']}";
+      setState(() => sending = false);
+      toggleNotes();
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法加入草稿，请检查连接、定时设置和附件大小。')),
+        );
+    } finally {
+      if (mounted && sending) setState(() => sending = false);
     }
   }
 
@@ -1020,18 +1157,13 @@ class _ConsoleState extends State<Console> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SelectableText(note['text']),
+                if (note['text'] != '') SelectableText(note['text']),
+                for (final file in note['attachments'] ?? [])
+                  Text("附件 · ${file['filename']}"),
                 Wrap(
                   children: [
                     TextButton(
-                      onPressed: sending
-                          ? null
-                          : () {
-                              prompt.text = prompt.text.isEmpty
-                                  ? note['text']
-                                  : "${prompt.text}\n${note['text']}";
-                              toggleNotes();
-                            },
+                      onPressed: sending ? null : () => loadNote(note),
                       child: const Text('加入输入框'),
                     ),
                     TextButton(
@@ -3454,7 +3586,7 @@ class _ConsoleState extends State<Console> {
           ),
         if (denyTools && !scratch) const Text('本轮拒绝工具审批请求 · Shift+Tab 切换'),
         if (!scratch) mentionChips(),
-        if (!scratch && files.isNotEmpty)
+        if (files.isNotEmpty)
           AttachmentStrip(
             files,
             enabled: !sending,
@@ -3692,12 +3824,11 @@ class _ConsoleState extends State<Console> {
               onPressed: sending ? null : configure,
               icon: const Icon(Icons.tune),
             ),
-            if (!scratch)
-              IconButton(
-                tooltip: '添加附件',
-                onPressed: sending || scheduled != null ? null : attach,
-                icon: const Icon(Icons.attach_file),
-              ),
+            IconButton(
+              tooltip: '添加附件',
+              onPressed: sending || scheduled != null ? null : attach,
+              icon: const Icon(Icons.attach_file),
+            ),
             if (!scratch)
               IconButton(
                 tooltip: '定时发送',
