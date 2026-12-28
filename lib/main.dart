@@ -2304,6 +2304,9 @@ class _ConsoleState extends State<Console> {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
+      if (selected != null && data.containsKey('worktree')) {
+        worktree = data['worktree'];
+      }
       desktopView = data['desktopView'] == true;
       terminalControlled = data['terminalControlled'] == true;
       final pending = data['approvals'] as List? ?? [];
