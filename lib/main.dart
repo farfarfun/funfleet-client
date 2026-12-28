@@ -121,7 +121,8 @@ class _ConsoleState extends State<Console> {
     machines = [];
     machine = agent = null;
     branchKey = branchBody = null;
-    error = retryKey = retryBody = null;
+    error = retryKey = null;
+    retryBody = null;
   }
 
   void disconnect() {
@@ -333,7 +334,8 @@ class _ConsoleState extends State<Console> {
   }
 
   String? parent;
-  String? error, machine, agent, selected, retryKey, retryBody;
+  String? error, machine, agent, selected, retryKey;
+  List<String>? retryBody;
   List approvals = [], machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
@@ -1099,7 +1101,7 @@ class _ConsoleState extends State<Console> {
     );
     if (pending.fold<int>(
           0,
-          (total, file) => total + base64Decode(file['data']!).length,
+          (total, file) => total + attachmentSize(file['data']!),
         ) >
         1048576) {
       ScaffoldMessenger.of(context)
@@ -2599,7 +2601,6 @@ class _ConsoleState extends State<Console> {
       'agent': agent,
       if (parent != null) 'parentSessionId': parent,
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
-      if (files.isNotEmpty) 'files': files,
       if (fast) 'fast': true,
       if (planMode) 'planMode': true,
       if (peerWrites) 'allowPeerWrites': true,
@@ -2611,8 +2612,16 @@ class _ConsoleState extends State<Console> {
       if (scheduled != null)
         'scheduled': scheduled!.millisecondsSinceEpoch ~/ 1000,
     };
-    final signature = jsonEncode(body);
-    if (retryBody != signature) {
+    // Keep references to the encoded files instead of copying them into a large JSON string.
+    final signature = [
+      jsonEncode(body),
+      for (final file in files) ...[
+        file['name']!,
+        file['mime']!,
+        file['data']!,
+      ],
+    ];
+    if (!listEquals(retryBody, signature)) {
       retryBody = signature;
       retryKey = const Uuid().v4();
     }
@@ -2634,8 +2643,9 @@ class _ConsoleState extends State<Console> {
     try {
       Future<void> submit(List<Map<String, dynamic>> staged) async {
         if (staged.isNotEmpty) {
-          body.remove('files');
           body['uploads'] = staged;
+        } else if (pending.isNotEmpty) {
+          body['files'] = pending;
         }
         final res = await client
             .post(target, headers: auth, body: jsonEncode({...body, 'id': key}))

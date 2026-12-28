@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,21 @@ import 'package:funfleet_client/main.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+
+class FixturePicker extends FileSelectorPlatform {
+  @override
+  Future<List<XFile>> openFiles({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async => [
+    XFile.fromData(
+      utf8.encode('hello'),
+      name: 'initial.txt',
+      path: 'initial.txt',
+    ),
+  ];
+}
 
 void main() {
   test('count only new decisions and observed completion transitions', () {
@@ -40,6 +56,10 @@ void main() {
       racingKey: <String>['1', '2', 'old'],
       otherKey: <String>['0', '1'],
     });
+    String? draftId;
+    final picker = FileSelectorPlatform.instance;
+    addTearDown(() => FileSelectorPlatform.instance = picker);
+    FileSelectorPlatform.instance = FixturePicker();
     var races = 0;
     var deliveries = 0;
     final sent = <Map>[];
@@ -70,6 +90,26 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path.startsWith('/api/sessions/draft-')) {
+        final id = request.url.pathSegments[2].substring(6);
+        draftId ??= id;
+        expectSync(id, draftId);
+        switch (request.url.pathSegments.skip(3).join('/')) {
+          case 'uploads':
+            expectSync(jsonDecode(request.body)['size'], 5);
+            return http.Response(
+              '{"success":true,"chunkSize":5,"uploadId":"u"}',
+              200,
+            );
+          case 'uploads/u/chunk':
+            expectSync(request.bodyBytes, utf8.encode('hello'));
+            return http.Response('{"success":true,"receivedBytes":5}', 200);
+          case 'uploads/u/finalize':
+            return http.Response('{"success":true,"path":"staged"}', 200);
+          default:
+            fail(request.url.path);
+        }
+      }
       if (request.url.path.endsWith('/events')) {
         cursors.add(request.headers['Last-Event-ID']);
         if (cursors.length == 1)
@@ -312,6 +352,9 @@ void main() {
               desktop && request.url.queryParameters['thread'] == 'root',
           'owner': exchanges == 2,
           'readScope': 'space',
+          'maxInlineBytes': 4,
+          'maxUploadBytes': 5,
+          'draftUploads': true,
           'approvals': [
             if (snapshots == 1)
               {
@@ -763,6 +806,9 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('保存'));
           await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('添加附件'));
+          await tester.pumpAndSettle();
+          expect(find.text('initial.txt'), findsOneWidget);
         }
         await tester.enterText(find.widgetWithText(TextField, '输入消息…'), text);
         if (text == 'continue') {
@@ -780,6 +826,10 @@ void main() {
       expect(sent.first['workspace'], 'docs');
       expect(sent.last['workspace'], 'default');
       expect(sent.last['worktreeName'], 'session');
+      expect(draftId, isNotNull);
+      expect(sent.last['id'], draftId);
+      expect(sent.last.containsKey('files'), isFalse);
+      expect(sent.last['uploads'].single['path'], 'staged');
       expect(sent.first['thread'], 'root');
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');
