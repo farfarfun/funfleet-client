@@ -1128,6 +1128,16 @@ void main() {
               'title': 'Export me',
               'globalPinned': global ? 1 : 0,
               'metadata': {
+                'externalRefs': [
+                  {
+                    'kind': 'github_pr',
+                    'role': 'primary',
+                    'source': 'agent',
+                    'repo': 'owner/repo',
+                    'number': 8,
+                    'url': 'https://github.com/owner/repo/pull/8',
+                  },
+                ],
                 'translateInput': translate,
                 'summary': summary == null ? null : {'text': summary},
               },
@@ -1165,6 +1175,14 @@ void main() {
         '  Builder  ',
       );
       await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('owner/repo#8'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('owner/repo#8'));
+      await tester.pumpAndSettle();
+      expect(find.text('Agent 关联的 GitHub PR'), findsOneWidget);
+      expect(find.byType(SelectableText), findsWidgets);
+      await tester.tap(find.widgetWithText(TextButton, '关闭'));
       await tester.pumpAndSettle();
       expect(displayName, 'Builder');
       expect(find.text('Builder · alpha'), findsOneWidget);

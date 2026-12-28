@@ -4264,10 +4264,29 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           in s['metadata']?['externalRefs'] ?? const [])
                         if (ref['kind'] == 'github_pr' &&
                             ref['role'] == 'primary')
-                          Text(
-                            "${ref['repo']}#${ref['number']}",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          TextButton(
+                            onPressed: () => showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: Text(
+                                  ref['source'] == 'agent'
+                                      ? 'Agent 关联的 GitHub PR'
+                                      : 'GitHub PR',
+                                ),
+                                content: SelectableText(ref['url']),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: const Text('关闭'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            child: Text(
+                              "${ref['repo']}#${ref['number']}",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       if (s['attachedJob'] != null) JobMeter(s['attachedJob']),
                     ],
