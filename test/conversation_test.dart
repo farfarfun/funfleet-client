@@ -973,6 +973,31 @@ void main() {
         displayName = jsonDecode(request.body)['displayName'];
         return http.Response('{"ok":true}', 200);
       }
+      if (request.url.path == '/api/sessions/root/directory') {
+        final root = request.url.queryParameters['path'] == '';
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'entries': [
+              {
+                'name': root ? 'docs' : 'note.txt',
+                'type': root ? 'directory' : 'file',
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/sessions/root/file' &&
+          request.url.queryParameters['path'] == 'docs/note.txt') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'content': base64Encode(utf8.encode('测试预览')),
+          }),
+          200,
+        );
+      }
       if (request.url.path == '/api/sessions/root/git-status')
         return http.Response(
           jsonEncode({'success': true, 'stdout': '# branch.head master'}),
@@ -1065,6 +1090,15 @@ void main() {
       await tester.tap(find.text('会话 Git 变更'));
       await tester.pumpAndSettle();
       expect(find.text('# branch.head master'), findsOneWidget);
+      for (final label in ['浏览文件', 'docs', 'note.txt']) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('测试预览'), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.text('返回'));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('已暂存'));
       await tester.pumpAndSettle();
       expect(

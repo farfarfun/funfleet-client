@@ -3008,22 +3008,27 @@ class _ConsoleState extends State<Console> {
   Future<void> sessionGit(String id) async {
     final scope = readPrefix;
     bool current() => mounted && connected && scope == readPrefix;
+    final folders = <String>[];
     bool? staged;
     String? path;
     setState(() => sending = true);
     try {
       while (current()) {
-        final operation = staged == null
-            ? 'status'
+        final browsing = folders.isNotEmpty;
+        final operation = browsing
+            ? (path == null ? 'directory' : 'file')
+            : staged == null
+            ? 'git-status'
             : path == null
-            ? 'diff-numstat'
-            : 'diff-file';
+            ? 'git-diff-numstat'
+            : 'git-diff-file';
         final uri = endpoint('fleet')
-            .resolve('/api/sessions/${Uri.encodeComponent(id)}/git-$operation')
+            .resolve('/api/sessions/${Uri.encodeComponent(id)}/$operation')
             .replace(
               queryParameters: {
                 if (staged != null) 'staged': staged.toString(),
                 if (path != null) 'path': path,
+                if (browsing && path == null) 'path': folders.last,
               },
             );
         final response = await client
@@ -3032,14 +3037,35 @@ class _ConsoleState extends State<Console> {
         if (!current()) return;
         if (response.statusCode != 200) throw const FormatException();
         final data = jsonDecode(utf8.decode(response.bodyBytes));
-        if (data['success'] != true) throw const FormatException();
-        final output = data['stdout'] as String;
+        if (data['success'] != true && operation != 'file')
+          throw const FormatException();
+        String preview() {
+          if (data['success'] != true)
+            return switch (data['reason']) {
+              'too-large' => '文件超过预览上限。',
+              'access-denied' => '无法读取，请检查执行机的文件预览权限。',
+              _ => '文件已变更或不可读取。',
+            };
+          try {
+            final bytes = base64Decode(data['content']);
+            if (!bytes.contains(0))
+              return bytes.isEmpty ? '空文件' : utf8.decode(bytes);
+          } on FormatException {}
+          return '仅支持 UTF-8 文本预览。';
+        }
+
+        final output = operation == 'file'
+            ? preview()
+            : data['stdout'] as String? ?? '';
+        final entries = data['entries'] as List? ?? [];
         final choice = await showDialog<String>(
           context: context,
           builder: (context) => AlertDialog(
             title: Text(
               path ??
-                  (staged == null
+                  (browsing
+                      ? (folders.last.isEmpty ? '会话文件' : folders.last)
+                      : staged == null
                       ? 'Git 状态'
                       : staged == true
                       ? '已暂存'
@@ -3047,7 +3073,31 @@ class _ConsoleState extends State<Console> {
             ),
             content: SizedBox(
               width: 760,
-              child: operation == 'diff-numstat' && output.isNotEmpty
+              child: operation == 'directory'
+                  ? entries.isEmpty
+                        ? const Text('无可见文件')
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: entries.length,
+                            itemBuilder: (context, i) {
+                              final dir = entries[i]['type'] == 'directory';
+                              final name = entries[i]['name'] as String;
+                              final full = folders.last.isEmpty
+                                  ? name
+                                  : '${folders.last}/$name';
+                              return ListTile(
+                                leading: Icon(
+                                  dir ? Icons.folder : Icons.description,
+                                ),
+                                title: Text(name),
+                                onTap: () => Navigator.pop(
+                                  context,
+                                  dir ? 'dir:$full' : 'file:$full',
+                                ),
+                              );
+                            },
+                          )
+                  : operation == 'git-diff-numstat' && output.isNotEmpty
                   ? ListView(
                       shrinkWrap: true,
                       children: [
@@ -3072,7 +3122,11 @@ class _ConsoleState extends State<Console> {
                     ),
             ),
             actions: [
-              if (staged == null) ...[
+              if (!browsing && staged == null) ...[
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'dir:'),
+                  child: const Text('浏览文件'),
+                ),
                 TextButton(
                   onPressed: () => Navigator.pop(context, 'unstaged'),
                   child: const Text('未暂存'),
@@ -3094,10 +3148,14 @@ class _ConsoleState extends State<Console> {
           ),
         );
         if (choice == null) return;
-        if (choice.startsWith('file:')) {
+        if (choice.startsWith('dir:')) {
+          folders.add(choice.substring(4));
+        } else if (choice.startsWith('file:')) {
           path = choice.substring(5);
         } else if (path != null) {
           path = null;
+        } else if (browsing) {
+          folders.removeLast();
         } else {
           staged = choice == 'back' ? null : choice == 'staged';
         }
