@@ -17,6 +17,7 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.headers['Authorization'], 'Bearer token');
       if (request.url.path.endsWith('/events')) {
+        debugPrint("SSE test connection ${cursors.length}");
         cursors.add(request.headers['Last-Event-ID']);
         if (cursors.length == 1)
           return http.Response('temporarily unavailable', 503);
@@ -72,6 +73,7 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
       }
       await tester.pumpAndSettle();
+      debugPrint('snapshots=');
       expect(cursors, contains('fixture:1'));
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();

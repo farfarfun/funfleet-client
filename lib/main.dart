@@ -75,6 +75,10 @@ class _ConsoleState extends State<Console> {
   Future<void> listen() async {
     if (!connected || events != null) return;
     final stop = Completer<void>();
+    assert(() {
+      debugPrint("SSE connecting");
+      return true;
+    }());
     events = stop;
     try {
       final request = http.AbortableRequest(
@@ -100,6 +104,10 @@ class _ConsoleState extends State<Console> {
               .transform(const LineSplitter())
               .timeout(const Duration(seconds: 35))) {
         if (stop.isCompleted || !mounted) return;
+        assert(() {
+          debugPrint("SSE line received");
+          return true;
+        }());
         if (line.startsWith('id: ')) cursor = line.substring(4);
         if (line == 'data: refresh') {
           eventId = cursor;
@@ -108,12 +116,20 @@ class _ConsoleState extends State<Console> {
         }
       }
     } catch (_) {
+      assert(() {
+        debugPrint("SSE disconnected");
+        return true;
+      }());
       // Periodic snapshots keep the console usable behind buffering proxies.
     } finally {
       if (events == stop) {
         stop.complete();
         events = null;
         live = false;
+        assert(() {
+          debugPrint("SSE retry scheduled");
+          return true;
+        }());
         reconnect = Timer(const Duration(seconds: 5), listen);
       }
     }
