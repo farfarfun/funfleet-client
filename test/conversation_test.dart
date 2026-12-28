@@ -48,6 +48,7 @@ void main() {
     var storageReads = 0;
     var snapshots = 0;
     var reads = 0;
+    var cancels = 0;
     var steered = false;
     var activeFilter = false;
     final mock = MockClient((request) async {
@@ -195,6 +196,10 @@ void main() {
           200,
         );
       }
+      if (request.url.path == '/api/v1/sessions/turn/cancel') {
+        cancels++;
+        return http.Response('{}', 200);
+      }
       if (request.url.path == '/api/v1/sessions/turn/steer') steered = true;
       if (request.url.path == '/api/sessions/root/branch') {
         sent.add(jsonDecode(request.body));
@@ -319,13 +324,39 @@ void main() {
       });
       final input = find.widgetWithText(TextField, '输入消息…');
       final beforeCommands = sent.length;
+      Future<void> chord(
+        LogicalKeyboardKey modifier,
+        LogicalKeyboardKey key,
+      ) async {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.showKeyboard(input);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'ni',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump();
+      await chord(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.keyS);
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.enter);
+      expect(sent.length, beforeCommands);
+      expect(find.text('ni'), findsOneWidget);
+      await tester.enterText(input, '');
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyM);
+      expect(find.textContaining('已切换到 gpt-5.4'), findsOneWidget);
       await tester.enterText(input, '/');
       await tester.pumpAndSettle();
       await tester.tap(find.text('/model'));
       await tester.pumpAndSettle();
       expect(find.text('/model '), findsOneWidget);
       await tester.enterText(input, '/model demo');
-      await tester.tap(find.text('发送'));
+      await chord(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
       expect(find.textContaining('Codex · demo'), findsOneWidget);
       await tester.enterText(input, '/undo');
@@ -475,6 +506,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
       expect(reads, 1);
+      await tester.showKeyboard(input);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(cancels, 1);
       expect(find.textContaining('上下文 14 / 200000'), findsOneWidget);
       expect(find.textContaining('全轮平均 2.0 tokens/s'), findsOneWidget);
       await tester.tap(find.textContaining('上下文 14 / 200000'));

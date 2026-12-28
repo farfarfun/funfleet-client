@@ -251,7 +251,12 @@ class _ConsoleState extends State<Console> {
 
   void cycleModel() {
     final choices = modelCatalog;
-    if (choices == null || choices.isEmpty || sending || scratch) return;
+    if (choices == null ||
+        choices.isEmpty ||
+        sending ||
+        scratch ||
+        !prompt.value.composing.isCollapsed)
+      return;
     setState(() {
       model = choices[(choices.indexOf(model) + 1) % choices.length];
       fast = false;
@@ -1007,7 +1012,7 @@ class _ConsoleState extends State<Console> {
               (selected == null || !archived)));
 
   void submit() {
-    if (!canSend) return;
+    if (!canSend || !prompt.value.composing.isCollapsed) return;
     if (scratch) {
       saveNote();
     } else {
@@ -3278,9 +3283,7 @@ class _ConsoleState extends State<Console> {
               const SingleActivator(
                 LogicalKeyboardKey.enter,
                 includeRepeats: false,
-              ): () {
-                if (prompt.value.composing.isCollapsed) submit();
-              },
+              ): submit,
             if (modelCatalog?.isNotEmpty == true && !scratch) ...{
               const SingleActivator(
                 LogicalKeyboardKey.keyM,
@@ -3306,19 +3309,32 @@ class _ConsoleState extends State<Console> {
                 );
                 update("${turn['id']}/cancel", {});
               },
-            const SingleActivator(LogicalKeyboardKey.enter, control: true):
-                submit,
-            const SingleActivator(LogicalKeyboardKey.enter, meta: true): submit,
-            const SingleActivator(LogicalKeyboardKey.keyS, alt: true): submit,
+            const SingleActivator(
+              LogicalKeyboardKey.enter,
+              control: true,
+              includeRepeats: false,
+            ): submit,
+            const SingleActivator(
+              LogicalKeyboardKey.enter,
+              meta: true,
+              includeRepeats: false,
+            ): submit,
+            const SingleActivator(
+              LogicalKeyboardKey.keyS,
+              alt: true,
+              includeRepeats: false,
+            ): submit,
             const SingleActivator(
               LogicalKeyboardKey.keyS,
               control: true,
               shift: true,
+              includeRepeats: false,
             ): toggleNotes,
             const SingleActivator(
               LogicalKeyboardKey.keyS,
               meta: true,
               shift: true,
+              includeRepeats: false,
             ): toggleNotes,
           },
           child: DragTarget<String>(
