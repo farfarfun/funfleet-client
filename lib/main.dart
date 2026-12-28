@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show Random;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
@@ -132,6 +133,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     noteBody = noteKey = null;
     connected = false;
     incoming = null;
+    incomingFile = null;
     referenceTitles.clear();
     drafts.clear();
     files.clear();
@@ -285,6 +287,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   String? incoming;
+  (String, String)? incomingFile;
   String progressPin = 'jobs';
   bool concise = false, enterSends = kIsWeb;
   Map<String, String> chatKeys = chatDefaults;
@@ -311,7 +314,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       text is String &&
                       text.trim().isNotEmpty &&
                       utf8.encode(text).length <= 16384) {
-                    setState(() => incoming = text);
+                    setState(() {
+                      incomingFile = null;
+                      incoming = text;
+                    });
+                  } else if (mounted &&
+                      text is Map &&
+                      text['id'] is String &&
+                      const ['png', 'jpg', 'txt'].contains(text['ext'])) {
+                    setState(() {
+                      incoming = null;
+                      incomingFile = (
+                        text['id'] as String,
+                        text['ext'] as String,
+                      );
+                    });
                   }
                 },
                 onError: (_) {
@@ -1033,13 +1050,41 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> attach() async {
+  Future<List<XFile>> readSharedFile((String, String) share) async {
+    final (id, ext) = share;
+    final data = await const MethodChannel('funfleet/shared-file')
+        .invokeMethod<Uint8List>('read', id)
+        .timeout(const Duration(seconds: 10));
+    if (data == null ||
+        data.isEmpty ||
+        data.length > 1048576 ||
+        ext == 'png' &&
+            !listEquals(data.take(8).toList(), const [
+              137,
+              80,
+              78,
+              71,
+              13,
+              10,
+              26,
+              10,
+            ]) ||
+        ext == 'jpg' &&
+            !listEquals(data.take(3).toList(), const [255, 216, 255]))
+      throw const FormatException();
+    return [XFile.fromData(data, path: 'shared.$ext', name: 'shared.$ext')];
+  }
+
+  Future<void> attach({(String, String)? share}) async {
     if (sending || scheduled != null) return;
     setState(() => sending = true);
     final session = selected;
     final scope = readPrefix;
     try {
-      final picked = await openFiles();
+      final picked = share == null
+          ? await openFiles()
+          : await readSharedFile(share);
+      if (share != null && incomingFile != share) return;
       if (!mounted || !connected || selected != session || scope != readPrefix)
         return;
       final pending = [...files];
@@ -1074,6 +1119,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       }
       if (!mounted || !connected || selected != session || scope != readPrefix)
         return;
+      if (share != null && incomingFile != share) return;
       files
         ..clear()
         ..addAll(pending);
@@ -3500,9 +3546,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 12),
             ],
-            if (incoming != null)
+            if (incoming != null || incomingFile != null)
               TextButton.icon(
-                onPressed: () => setState(() => incoming = null),
+                onPressed: () => setState(() {
+                  incoming = null;
+                  incomingFile = null;
+                }),
                 icon: const Icon(Icons.close),
                 label: const Text('已收到分享，连接后可预览。点击忽略'),
               ),
@@ -4942,6 +4991,29 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   },
             icon: const Icon(Icons.bolt),
             label: const Text('会话快速模式可能额外计费，切换到标准模式'),
+          ),
+        if (incomingFile case final share?)
+          ListTile(
+            title: Text('收到分享文件（${share.$2}）'),
+            subtitle: const Text('点击读取并加入本地附件，最多 1 MiB，不会自动发送。'),
+            trailing: IconButton(
+              tooltip: '忽略文件',
+              icon: const Icon(Icons.close),
+              onPressed: sending
+                  ? null
+                  : () => setState(() => incomingFile = null),
+            ),
+            onTap:
+                sending ||
+                    scheduled != null ||
+                    desktopView ||
+                    terminalControlled
+                ? null
+                : () async {
+                    await attach(share: share);
+                    if (mounted && incomingFile == share)
+                      setState(() => incomingFile = null);
+                  },
           ),
         if (incoming != null)
           ListTile(
