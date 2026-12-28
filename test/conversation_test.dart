@@ -338,6 +338,10 @@ void main() {
       expect(find.text('@far '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
       await tester.pumpAndSettle();
+      final sidebar = Scrollable.of(
+        tester.element(find.byType(Draggable<String>)),
+      ).position;
+      final initialOffset = sidebar.pixels;
       await tester.ensureVisible(find.byType(Draggable<String>));
       await tester.pumpAndSettle();
       final drag = await tester.startGesture(
@@ -350,6 +354,7 @@ void main() {
       );
       await tester.pump();
       await drag.up();
+      sidebar.jumpTo(initialOffset);
       await tester.pumpAndSettle();
       expect(find.text('@root '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), r'$');
