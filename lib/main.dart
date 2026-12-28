@@ -217,7 +217,7 @@ class _ConsoleState extends State<Console> {
   List approvals = [], machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
-  bool fast = false;
+  bool fast = false, peerWrites = false;
   String? worktree;
   Map? get currentMachine =>
       machines.where((m) => m['name'] == machine).firstOrNull;
@@ -240,6 +240,7 @@ class _ConsoleState extends State<Console> {
     final catalog = modelCatalog;
     var sendOnEnter = enterSends;
     var selection = 0;
+    var delegate = peerWrites;
     var quick = fast && catalog != null;
     var separate = worktree != null;
     var name = model;
@@ -303,6 +304,14 @@ class _ConsoleState extends State<Console> {
                     onChanged: (value) => level = value ?? '',
                   ),
                 CheckboxListTile(
+                  title: const Text('允许会话协作写入（仅本轮）'),
+                  subtitle: const Text(
+                    '可向同组发送消息或新建同机子会话，合计最多 4 次，可能产生费用。需执行机开启协作。',
+                  ),
+                  value: delegate,
+                  onChanged: (value) => update(() => delegate = value!),
+                ),
+                CheckboxListTile(
                   title: const Text('Enter 发送消息'),
                   subtitle: const Text('Shift+Enter 换行，Ctrl/Cmd+Enter 发送'),
                   value: sendOnEnter,
@@ -328,6 +337,7 @@ class _ConsoleState extends State<Console> {
       setState(() {
         enterSends = sendOnEnter;
         preferences?.setBool('enterSends', enterSends);
+        peerWrites = delegate;
         fast = quick;
         if (selected == null) worktree = separate ? 'session' : null;
         model = name;
@@ -711,6 +721,7 @@ class _ConsoleState extends State<Console> {
     notes = [];
     noteKey = noteBody = null;
 
+    peerWrites = false;
     fast = false;
     model = effort = '';
     parent = null;
@@ -1486,6 +1497,7 @@ class _ConsoleState extends State<Console> {
       'prompt': prompt.text.trim().isEmpty ? '请查看附件' : prompt.text.trim(),
       if (files.isNotEmpty) 'files': files,
       if (fast) 'fast': true,
+      if (peerWrites) 'allowPeerWrites': true,
       if (selected == null && worktree != null) 'worktreeName': worktree,
       if (model.isNotEmpty) 'model': model,
       if (effort.isNotEmpty) 'effort': effort,
@@ -1510,6 +1522,7 @@ class _ConsoleState extends State<Console> {
       if (!mounted) return;
       if (res.statusCode != 200) throw const FormatException();
       fast = false;
+      peerWrites = false;
       selected ??= retryKey;
       parent = null;
       files.clear();
@@ -1972,7 +1985,9 @@ class _ConsoleState extends State<Console> {
           ),
           actions: [
             TextButton(
-              onPressed: () => update(() => data = fetch()),
+              onPressed: () => update(() {
+                data = fetch();
+              }),
               child: const Text('刷新统计'),
             ),
             TextButton(
@@ -2584,6 +2599,7 @@ class _ConsoleState extends State<Console> {
               onChanged: sending || selected != null
                   ? null
                   : (a) => setState(() {
+                      peerWrites = false;
                       agent = a;
                       fast = false;
                       model = effort = '';

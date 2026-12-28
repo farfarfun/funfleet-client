@@ -391,6 +391,8 @@ void main() {
           await tester.tap(find.byIcon(Icons.tune));
           await tester.pumpAndSettle();
           await tester.tap(find.text('隔离 Git 工作树'));
+          await tester.ensureVisible(find.text('允许会话协作写入（仅本轮）'));
+          await tester.tap(find.text('允许会话协作写入（仅本轮）'));
           await tester.ensureVisible(find.text('Enter 发送消息'));
           await tester.tap(find.text('Enter 发送消息'));
           await tester.pumpAndSettle();
@@ -417,6 +419,8 @@ void main() {
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');
       expect(sent.first['fast'], true);
+      expect(sent.first.containsKey('allowPeerWrites'), isFalse);
+      expect(sent.last['allowPeerWrites'], true);
       expect(sent.last.containsKey('fast'), isFalse);
       expect(sent.last.containsKey('model'), isFalse);
       await tester.ensureVisible(find.byTooltip('会话操作'));
