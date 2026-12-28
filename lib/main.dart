@@ -115,7 +115,6 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     final session = passkeySession;
     passkeySession = null;
     if (session != null) unawaited(revokePasskey(session));
-    notify = false;
     disconnect();
     cloudflare = false;
     telegram = telegramId = null;
@@ -153,6 +152,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   void disconnect() {
+    if (notify) clearNotifications();
+    notify = false;
     timer?.cancel();
     reconnect?.cancel();
     watchdog?.cancel();
@@ -5077,11 +5078,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 final session = readPrefix;
                 final enabled = value && await enableNotifications();
                 if (!mounted || !connected || readPrefix != session) return;
+                if (!enabled) clearNotifications();
                 setState(() => notify = enabled);
                 if (value && !enabled) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('未获得浏览器通知权限')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('请检查通知权限，或关闭旧标签页后重新打开')),
+                  );
                 }
               },
             ),

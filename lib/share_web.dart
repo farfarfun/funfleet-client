@@ -15,6 +15,9 @@ external bool get canNotify;
 external JSPromise<JSBoolean> _enable();
 Future<bool> enableNotifications() async => (await _enable().toDart).toDart;
 
+@JS('funfleetClearNotifications')
+external void clearNotifications();
+
 @JS('funfleetNotify')
 external void notifyActivity(int requests, int finished, int blockers);
 

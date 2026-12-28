@@ -18,13 +18,19 @@ self.addEventListener('fetch', event => {
   })());
 });
 
+self.addEventListener('message', event => {
+  if (event.data === 'funfleet-activity-client' && event.source?.type === 'window')
+    event.ports[0]?.postMessage(event.source.id);
+});
+
 self.addEventListener('notificationclick', event => {
-  if (event.notification.tag !== 'funfleet-activity') return;
+  const tag = event.notification.tag;
+  if (tag !== 'funfleet-activity' && !tag.startsWith('funfleet-activity:')) return;
   event.notification.close();
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({type:'window'});
-    const page = windows.find(client => new URL(client.url).pathname === '/');
-    if (page) await page.focus();
+    const id = tag.slice('funfleet-activity:'.length);
+    const page = id && await self.clients.get(id);
+    if (page && page.type === 'window') await page.focus();
     else await self.clients.openWindow('/');
   })());
 });

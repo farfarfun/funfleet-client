@@ -41,7 +41,8 @@ const {chromium} = require('playwright-core');
       delete document.hidden;
       return calls;
     });
-    assert.deepEqual(notices,[['FunFleet',{body:'待处理请求 2 · 已结束任务 1 · 待确认提醒 3',tag:'funfleet-activity'}]]);
+    assert.match(notices[0][1].tag,/^funfleet-activity:.+$/);
+    assert.deepEqual(notices,[['FunFleet',{body:'待处理请求 2 · 已结束任务 1 · 待确认提醒 3',tag:notices[0][1].tag}]]);
     const speech = await page.evaluate(async () => {
       const calls = [];
       const events = [];
@@ -91,6 +92,36 @@ const {chromium} = require('playwright-core');
     assert.equal(manifest.share_target.action, '/share');
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/share-worker.js'));
+    await browser.grantPermissions(['notifications'], {origin});
+    const other = await browser.newPage();
+    await other.route('**/flutter_bootstrap.js', route => route.fulfill({body:'',contentType:'text/javascript'}));
+    await other.goto(origin);
+    for (const tab of [page, other]) {
+      assert.equal(await tab.evaluate(() => window.funfleetEnableNotifications()),true);
+      await tab.evaluate(async () => {
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        await window.funfleetNotify(1,0);
+        await window.funfleetNotify(0,2);
+      });
+    }
+    const visibleNotices = () => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return (await registration.getNotifications()).map(n => [n.tag,n.body]);
+    });
+    const active = await visibleNotices();
+    assert.equal(active.length,2);
+    assert.notEqual(active[0][0],active[1][0]);
+    assert.ok(active.every(([,body]) => body==='已结束任务 2'));
+    await other.evaluate(() => window.funfleetClearNotifications());
+    await other.close();
+    assert.equal((await visibleNotices()).length,1);
+    await page.evaluate(async () => {
+      window.funfleetNotify(3,0);
+      await window.funfleetClearNotifications();
+      await window.funfleetNotify(1,1);
+      delete document.hidden;
+    });
+    assert.deepEqual(await visibleNotices(),[]);
     const cdp = await page.context().newCDPSession(page);
     const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
     assert.deepEqual(installabilityErrors, []);

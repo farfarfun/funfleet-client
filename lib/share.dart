@@ -7,6 +7,7 @@ String? takePairingToken() => null;
 
 bool get canNotify => false;
 Future<bool> enableNotifications() async => false;
+void clearNotifications() {}
 void notifyActivity(int requests, int finished, int blockers) {}
 String? takeTelegram() => null;
 bool get passkeysSupported => false;

@@ -35,20 +35,49 @@ window.funfleetTakePairingToken = (() => {
 
 window.funfleetCanNotify = 'Notification' in window && 'serviceWorker' in navigator &&
   typeof ServiceWorkerRegistration.prototype.showNotification === 'function';
+let activityTag;
+let pendingNotice = Promise.resolve();
 window.funfleetEnableNotifications = async () => {
   try {
-    return window.funfleetCanNotify && await Notification.requestPermission() === 'granted';
+    if (!window.funfleetCanNotify || await Notification.requestPermission() !== 'granted') return false;
+    const worker = (await navigator.serviceWorker.getRegistration('/'))?.active;
+    if (!worker) return false;
+    const channel = new MessageChannel();
+    const id = await new Promise(resolve => {
+      const timeout = setTimeout(() => resolve(null), 3000);
+      channel.port1.onmessage = event => {
+        clearTimeout(timeout);
+        resolve(event.data);
+      };
+      worker.postMessage('funfleet-activity-client', [channel.port2]);
+    });
+    channel.port1.close();
+    if (!id) return false;
+    activityTag = 'funfleet-activity:' + id;
+    return true;
   } catch { return false; }
 };
-window.funfleetNotify = async (requests, finished, blockers = 0) => {
-  if (!document.hidden || !window.funfleetCanNotify || Notification.permission !== 'granted') return;
-  try {
+window.funfleetNotify = (requests, finished, blockers = 0) => {
+  const tag = activityTag;
+  if (!tag || !document.hidden || Notification.permission !== 'granted') return;
+  const body = [requests && '待处理请求 ' + requests, finished && '已结束任务 ' + finished, blockers && '待确认提醒 ' + blockers]
+    .filter(Boolean).join(' · ');
+  if (!body) return;
+  return pendingNotice = pendingNotice.then(async () => {
     const registration = await navigator.serviceWorker.getRegistration('/');
-    if (!registration || !document.hidden) return;
-    const body = [requests && '待处理请求 ' + requests, finished && '已结束任务 ' + finished, blockers && '待确认提醒 ' + blockers]
-      .filter(Boolean).join(' · ');
-    if (body) await registration.showNotification('FunFleet', {body, tag:'funfleet-activity'});
-  } catch { /* Browser or OS can revoke permission independently. */ }
+    if (registration && document.hidden && tag === activityTag)
+      await registration.showNotification('FunFleet', {body, tag});
+  }).catch(() => {});
+};
+window.funfleetClearNotifications = () => {
+  const tag = activityTag;
+  activityTag = null;
+  if (!tag) return;
+  return pendingNotice = pendingNotice.then(async () => {
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    if (registration)
+      for (const notice of await registration.getNotifications({tag})) notice.close();
+  }).catch(() => {});
 };
 
 window.funfleetTakeTelegram = (() => {
