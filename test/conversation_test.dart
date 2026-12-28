@@ -460,7 +460,7 @@ void main() {
               'codexPlan': true,
               'workspaces': ['default', 'docs'],
               'online': 1,
-              'agents': ['codex', 'opencode'],
+              'agents': ['codex', 'opencode', 'pi'],
               'toolApprovalAgents': ['opencode'],
             },
           ],
@@ -1183,6 +1183,16 @@ void main() {
       await tester.ensureVisible(find.text('复制草稿清单和草稿附件'));
       await tester.tap(find.text('复制草稿清单和草稿附件'));
       await tester.pumpAndSettle();
+      final chooseAgent = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(DropdownButton<String>),
+      );
+      await tester.ensureVisible(chooseAgent);
+      await tester.pumpAndSettle();
+      await tester.tap(chooseAgent);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('pi').last);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('向目标 Agent 发送历史消息附件'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('向目标 Agent 发送历史消息附件'));
@@ -1201,6 +1211,7 @@ void main() {
       expect(sent.last['copyScratch'], true);
       expect(sent.last['sendAttachments'], true);
       expect(sent.last['targetMachine'], 'alpha');
+      expect(sent.last['agent'], 'pi');
       expect(sent.last['targetWorkspace'], 'default');
       expect(sent.last['instruction'], 'new work');
       await tester.pumpWidget(const SizedBox());

@@ -1845,7 +1845,20 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     final source = selected;
     if (source == null || sending || machine == null) return;
     var instruction = '';
-    var target = agent == 'claude' ? 'claude' : 'codex';
+    final availableTargets = {
+      for (final m in machines)
+        if (m['online'] == 1)
+          m['name']: <String>[
+            for (final id in ['codex', 'claude', 'pi'])
+              if (m['agents'].contains(id)) id,
+          ],
+    };
+    final localTargets = availableTargets[machine] ?? const <String>[];
+    var target = native
+        ? "codex"
+        : localTargets.contains(agent)
+        ? agent!
+        : localTargets.firstOrNull;
     var include = true;
     var copyScratch = false;
     var sendAttachments = false;
@@ -1941,6 +1954,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           ],
                           onChanged: (value) => update(() {
                             destination = value!;
+                            final agents =
+                                availableTargets[destination.$1] ??
+                                const <String>[];
+                            if (!agents.contains(target))
+                              target = agents.firstOrNull;
                             copyScratch = false;
                             sendAttachments = false;
                             if (destinations[destination] != true)
@@ -1973,9 +1991,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         ),
                       DropdownButton<String>(
                         value: target,
+                        hint: const Text("目标机器没有在线的可用 Agent"),
                         isExpanded: true,
                         items: [
-                          for (final id in ['codex', 'claude'])
+                          for (final id
+                              in availableTargets[destination.$1] ??
+                                  const <String>[])
                             DropdownMenuItem(value: id, child: Text(id)),
                         ],
                         onChanged: (value) => update(() {
@@ -2014,9 +2035,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     child: const Text('取消'),
                   ),
                   FilledButton(
-                    onPressed: () {
-                      if (instruction.isNotEmpty) Navigator.pop(context, true);
-                    },
+                    onPressed: target == null
+                        ? null
+                        : () {
+                            if (instruction.isNotEmpty)
+                              Navigator.pop(context, true);
+                          },
                     child: const Text('创建并发送'),
                   ),
                 ],
