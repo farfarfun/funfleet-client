@@ -133,6 +133,14 @@ void main() {
           200,
         );
       if (request.url.path.endsWith('/fleet')) {
+        if (request.url.queryParameters['q'] == 'distant') {
+          expectSync(request.url.queryParameters['compact'], 'true');
+          expectSync(request.url.queryParameters['offset'], '0');
+          return http.Response(
+            '{"sessions":[{"thread":"far","title":"Distant","machine":"beta","active":0}]}',
+            200,
+          );
+        }
         snapshots++;
         if (snapshots == 2) return http.Response("", 401);
         activeFilter = request.url.queryParameters['active'] == 'true';
@@ -300,6 +308,7 @@ void main() {
       await tester.tap(find.text('Example · alpha'));
       await tester.pumpAndSettle();
       expect(find.text('@root '), findsOneWidget);
+      expect(find.byTooltip('@root'), findsOneWidget);
       await tester.tap(find.byTooltip('引用会话或文件'));
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -308,6 +317,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('@root @"file with spaces.md" '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
+      await tester.tap(find.byTooltip('引用会话或文件'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'distant',
+      );
+      await tester.tap(find.byTooltip('跨页搜索会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收起非活跃会话'));
+      await tester.pumpAndSettle();
+      expect(find.text('Distant · beta'), findsNothing);
+      await tester.tap(find.text('展开非活跃会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Distant · beta'));
+      await tester.pumpAndSettle();
+      expect(find.text('@far '), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, '输入消息…'), '');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(Draggable<String>));
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byType(Draggable<String>)),
+      );
+      await drag.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await drag.moveTo(
+        tester.getCenter(find.widgetWithText(TextField, '输入消息…')),
+      );
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.text('@root '), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), r'$');
       await tester.pumpAndSettle();
       await tester.tap(find.text(r'$format'));

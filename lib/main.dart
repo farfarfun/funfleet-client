@@ -63,6 +63,7 @@ class _ConsoleState extends State<Console> {
     prompt.clear();
     connected = false;
     incoming = null;
+    referenceTitles.clear();
     drafts.clear();
     files.clear();
     fileDrafts.clear();
@@ -375,6 +376,46 @@ class _ConsoleState extends State<Console> {
   final files = <Map<String, String>>[];
   final fileDrafts = <String?, List<Map<String, String>>>{};
 
+  final referenceTitles = <String, String>{};
+
+  Widget mentionChips() => ValueListenableBuilder(
+    valueListenable: prompt,
+    builder: (context, value, _) {
+      final tokens = value.text
+          .split(RegExp(r'\s+'))
+          .toSet()
+          .where(referenceTitles.containsKey);
+      if (tokens.isEmpty) return const SizedBox.shrink();
+      return SizedBox(
+        height: 48,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (final token in tokens)
+              InputChip(
+                label: Text(referenceTitles[token]!),
+                tooltip: token,
+                onDeleted: sending
+                    ? null
+                    : () {
+                        final text = prompt.text.replaceAll(
+                          RegExp('(?<!\\S)${RegExp.escape(token)}(?!\\S)'),
+                          '',
+                        );
+                        prompt.value = TextEditingValue(
+                          text: text,
+                          selection: TextSelection.collapsed(
+                            offset: text.length,
+                          ),
+                        );
+                      },
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
   Future<void> mention([String trigger = '@']) async {
     final reference = trigger == '@';
     if (sending || scratch || !connected) return;
@@ -388,11 +429,13 @@ class _ConsoleState extends State<Console> {
         : cursor;
     final target = machine;
     final session = selected;
-    final options = <(String, String)>[
-      for (final row in sessions)
-        if (reference && row['thread'] != selected)
-          ("${row['title']} · ${row['machine']}", "@${row['thread']}"),
-    ];
+    final references = {
+      if (reference)
+        for (final row in sessions) row['thread']: row,
+    };
+    var nextPage = 0;
+    var loading = false, failed = false, inactive = true;
+    final scope = readPrefix;
     final canList =
         worktree == null &&
         (!reference || ['codex', 'copilot'].contains(agent)) &&
@@ -471,6 +514,55 @@ class _ConsoleState extends State<Console> {
                         Navigator.pop(context, matches[index].$2);
                     }
 
+                    Future<void> loadMore() async {
+                      if (!connected || scope != readPrefix) return;
+                      final term = search;
+                      update(() {
+                        loading = true;
+                        failed = false;
+                      });
+                      try {
+                        final response = await client
+                            .get(
+                              endpoint('fleet').replace(
+                                queryParameters: {
+                                  'q': term,
+                                  'compact': 'true',
+                                  'offset': '$nextPage',
+                                  'archived': '$archived',
+                                },
+                              ),
+                              headers: headers,
+                            )
+                            .timeout(const Duration(seconds: 8));
+                        if (response.statusCode != 200)
+                          throw const FormatException();
+                        final rows =
+                            jsonDecode(
+                                  utf8.decode(response.bodyBytes),
+                                )['sessions']
+                                as List;
+                        if (!context.mounted ||
+                            term != search ||
+                            !connected ||
+                            scope != readPrefix)
+                          return;
+                        update(() {
+                          for (final row in rows) {
+                            references[row['thread']] = row;
+                          }
+                          nextPage = rows.length == 40 ? nextPage + 40 : -1;
+                          index = 0;
+                          if (scroll.hasClients) scroll.jumpTo(0);
+                        });
+                      } catch (_) {
+                        if (context.mounted && term == search)
+                          update(() => failed = true);
+                      } finally {
+                        if (context.mounted) update(() => loading = false);
+                      }
+                    }
+
                     return CallbackShortcuts(
                       bindings: {
                         const SingleActivator(
@@ -492,9 +584,28 @@ class _ConsoleState extends State<Console> {
                         onSubmitted: (_) => choose(),
                         decoration: InputDecoration(
                           hintText: reference ? '筛选会话或项目文件' : '按名称筛选',
+                          suffixIcon: !reference || nextPage < 0
+                              ? null
+                              : IconButton(
+                                  tooltip: failed
+                                      ? '读取失败，重试'
+                                      : nextPage == 0
+                                      ? '跨页搜索会话'
+                                      : '加载更多会话',
+                                  icon: Icon(
+                                    failed
+                                        ? Icons.refresh
+                                        : nextPage == 0
+                                        ? Icons.search
+                                        : Icons.expand_more,
+                                  ),
+                                  onPressed: loading ? null : loadMore,
+                                ),
                         ),
                         onChanged: (text) => update(() {
                           search = text.toLowerCase();
+                          nextPage = 0;
+                          failed = false;
                           index = 0;
                           if (scroll.hasClients) scroll.jumpTo(0);
                         }),
@@ -508,7 +619,17 @@ class _ConsoleState extends State<Console> {
                     builder: (context, result) {
                       matches =
                           [
-                                ...options,
+                                for (final active in [
+                                  true,
+                                  if (inactive) false,
+                                ])
+                                  for (final row in references.values)
+                                    if (row['thread'] != session &&
+                                        (row['active'] == 1) == active)
+                                      (
+                                        "${row['title']} · ${row['machine']}",
+                                        "@${row['thread']}",
+                                      ),
                                 for (final path in result.data ?? <String>[])
                                   if (reference)
                                     (path, '@${jsonEncode(path)}')
@@ -523,7 +644,30 @@ class _ConsoleState extends State<Console> {
                               .toList();
                       return Column(
                         children: [
-                          if (result.connectionState != ConnectionState.done)
+                          if (reference &&
+                              references.values.any(
+                                (row) =>
+                                    row['active'] != 1 &&
+                                    row['thread'] != session,
+                              ))
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => update(() {
+                                  inactive = !inactive;
+                                  index = 0;
+                                  if (scroll.hasClients) scroll.jumpTo(0);
+                                }),
+                                icon: Icon(
+                                  inactive
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                ),
+                                label: Text(inactive ? '收起非活跃会话' : '展开非活跃会话'),
+                              ),
+                            ),
+                          if (loading ||
+                              result.connectionState != ConnectionState.done)
                             const LinearProgressIndicator(),
                           if (result.hasError) const Text('无法读取项目列表。'),
                           if (matches.isEmpty &&
@@ -578,9 +722,13 @@ class _ConsoleState extends State<Console> {
         !mounted ||
         !connected ||
         selected != session ||
+        scope != readPrefix ||
         machine != target ||
         before.text != prompt.text)
       return;
+    if (reference && references.containsKey(value.substring(1))) {
+      referenceTitles[value] = references[value.substring(1)]['title'];
+    }
     prompt.value = TextEditingValue(
       text: before.text.replaceRange(start, end, '$value '),
       selection: TextSelection.collapsed(offset: start + value.length + 1),
@@ -2437,58 +2585,75 @@ class _ConsoleState extends State<Console> {
               ),
             ),
             for (final s in group.value)
-              ListTile(
-                contentPadding: EdgeInsets.only(
-                  left: s['nested'] == true ? 32 : 16,
-                  right: 8,
-                ),
-                selected: selected == s['thread'],
-                selectedTileColor: Colors.white12,
-                selectedColor: Colors.white,
-                title: Text(
-                  "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${s['attachedJob'] == null ? '' : jobSummary(s['attachedJob'])}",
-                ),
-                trailing: PopupMenuButton<String>(
-                  enabled: !sending,
-                  onSelected: (op) => action(s, op),
-                  tooltip: '会话操作',
-                  itemBuilder: (_) => [
-                    if (!archived)
-                      const PopupMenuItem(value: 'child', child: Text('新建子会话')),
-                    if ((s['members'] ?? 0) > 0)
-                      const PopupMenuItem(
-                        value: 'dissolve',
-                        child: Text('解散会话组'),
+              Draggable<String>(
+                data: s['thread'],
+                maxSimultaneousDrags:
+                    sending ||
+                        scratch ||
+                        selected == s['thread'] ||
+                        MediaQuery.sizeOf(context).width < 760
+                    ? 0
+                    : 1,
+                feedback: Material(child: Chip(label: Text("@${s['thread']}"))),
+                child: ListTile(
+                  contentPadding: EdgeInsets.only(
+                    left: s['nested'] == true ? 32 : 16,
+                    right: 8,
+                  ),
+                  selected: selected == s['thread'],
+                  selectedTileColor: Colors.white12,
+                  selectedColor: Colors.white,
+                  title: Text(
+                    "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${s['attachedJob'] == null ? '' : jobSummary(s['attachedJob'])}",
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    enabled: !sending,
+                    onSelected: (op) => action(s, op),
+                    tooltip: '会话操作',
+                    itemBuilder: (_) => [
+                      if (!archived)
+                        const PopupMenuItem(
+                          value: 'child',
+                          child: Text('新建子会话'),
+                        ),
+                      if ((s['members'] ?? 0) > 0)
+                        const PopupMenuItem(
+                          value: 'dissolve',
+                          child: Text('解散会话组'),
+                        ),
+                      if (archived)
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Text('永久删除'),
+                        ),
+                      PopupMenuItem(
+                        value: 'unread',
+                        child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
                       ),
-                    if (archived)
-                      const PopupMenuItem(value: 'delete', child: Text('永久删除')),
-                    PopupMenuItem(
-                      value: 'unread',
-                      child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
-                    ),
-                    const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
-                    const PopupMenuItem(value: 'title', child: Text('重命名')),
-                    PopupMenuItem(
-                      value: 'pinned',
-                      child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
-                    ),
-                    PopupMenuItem(
-                      value: 'archived',
-                      child: Text(archived ? '恢复' : '归档'),
-                    ),
-                  ],
+                      const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
+                      const PopupMenuItem(value: 'title', child: Text('重命名')),
+                      PopupMenuItem(
+                        value: 'pinned',
+                        child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
+                      ),
+                      PopupMenuItem(
+                        value: 'archived',
+                        child: Text(archived ? '恢复' : '归档'),
+                      ),
+                    ],
+                  ),
+                  onTap: sending
+                      ? null
+                      : () {
+                          navigate(() => select(s));
+                          closeDrawer();
+                        },
                 ),
-                onTap: sending
-                    ? null
-                    : () {
-                        navigate(() => select(s));
-                        closeDrawer();
-                      },
               ),
           ],
           if (canNotify)
@@ -2696,6 +2861,7 @@ class _ConsoleState extends State<Console> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+        if (!scratch) mentionChips(),
         if (!scratch && files.isNotEmpty)
           SizedBox(
             height: 48,
@@ -2795,32 +2961,55 @@ class _ConsoleState extends State<Console> {
               shift: true,
             ): toggleNotes,
           },
-          child: TextField(
-            controller: prompt,
-            onChanged: (text) {
-              final cursor = prompt.selection.extentOffset;
-              if (cursor > 0 &&
-                  cursor <= text.length &&
-                  (text[cursor - 1] == '@' ||
-                      (text[cursor - 1] == r'$' && agent == 'codex') ||
-                      (cursor == 1 &&
-                          text[0] == '/' &&
-                          ['claude', 'copilot'].contains(agent))) &&
-                  (cursor == 1 || text[cursor - 2].trim().isEmpty))
-                mention(text[cursor - 1]);
+          child: DragTarget<String>(
+            onWillAcceptWithDetails: (details) =>
+                !sending &&
+                !scratch &&
+                selected != details.data &&
+                sessions.any((row) => row['thread'] == details.data),
+            onAcceptWithDetails: (details) {
+              final row = sessions
+                  .where((s) => s['thread'] == details.data)
+                  .firstOrNull;
+              if (row == null || sending || scratch || selected == details.data)
+                return;
+              referenceTitles['@${details.data}'] = row['title'];
+              final text = prompt.text;
+              final prefix = text.isEmpty || text.endsWith(' ') ? '' : ' ';
+              final next = '$text$prefix@${details.data} ';
+              prompt.value = TextEditingValue(
+                text: next,
+                selection: TextSelection.collapsed(offset: next.length),
+              );
             },
-            enabled: !sending,
-            minLines: 2,
-            maxLines: 5,
-            decoration: InputDecoration(
-              hintText: scratch ? '输入草稿…' : '输入消息…',
-              suffixIcon: scratch
-                  ? null
-                  : IconButton(
-                      tooltip: '引用会话或文件',
-                      icon: const Icon(Icons.alternate_email),
-                      onPressed: sending ? null : mention,
-                    ),
+            builder: (context, candidates, rejected) => TextField(
+              controller: prompt,
+              onChanged: (text) {
+                final cursor = prompt.selection.extentOffset;
+                if (cursor > 0 &&
+                    cursor <= text.length &&
+                    (text[cursor - 1] == '@' ||
+                        (text[cursor - 1] == r'$' && agent == 'codex') ||
+                        (cursor == 1 &&
+                            text[0] == '/' &&
+                            ['claude', 'copilot'].contains(agent))) &&
+                    (cursor == 1 || text[cursor - 2].trim().isEmpty))
+                  mention(text[cursor - 1]);
+              },
+              enabled: !sending,
+              minLines: 2,
+              maxLines: 5,
+              decoration: InputDecoration(
+                filled: candidates.isNotEmpty,
+                hintText: scratch ? '输入草稿…' : '输入消息…',
+                suffixIcon: scratch
+                    ? null
+                    : IconButton(
+                        tooltip: '引用会话或文件',
+                        icon: const Icon(Icons.alternate_email),
+                        onPressed: sending ? null : mention,
+                      ),
+              ),
             ),
           ),
         ),
