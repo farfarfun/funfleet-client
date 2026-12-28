@@ -13,6 +13,7 @@ import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
 import 'storage.dart';
 import 'github.dart';
+import 'passkeys.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 
 void main() => runApp(const Fleet());
@@ -57,7 +58,7 @@ class _ConsoleState extends State<Console> {
     disconnect();
     cloudflare = false;
     telegram = telegramId = null;
-    viaTelegram = false;
+    viaTelegram = viaPasskey = false;
     owner = false;
     readPrefix = null;
     bearer = null;
@@ -1757,12 +1758,27 @@ class _ConsoleState extends State<Console> {
     super.dispose();
   }
 
+  bool get allowPasskey => kIsWeb && preset.isEmpty && passkeysSupported;
+  bool viaPasskey = false;
   String? telegram, telegramId;
   bool viaTelegram = false;
   bool cloudflare = false, owner = false;
   String? bearer;
   DateTime? renewAt;
   Future<bool> exchange() async {
+    if (viaPasskey) {
+      if (connected) return false;
+      try {
+        final result = await passkey(client, endpoint('fleet'));
+        if (!mounted) return false;
+        bearer = result['token'] as String;
+        renewAt = DateTime.now().add(const Duration(hours: 3, minutes: 58));
+        return true;
+      } catch (_) {
+        viaPasskey = false;
+        throw const LoginException('通行密钥操作取消或 Hub 未配置');
+      }
+    }
     final binding = viaTelegram && telegramId != null;
     final request =
         http.Request(
@@ -1792,10 +1808,10 @@ class _ConsoleState extends State<Console> {
         if (result['error'] == 'not_bound' && result['telegramId'] is int) {
           telegramId = result['telegramId'].toString();
           token.clear();
-          throw const TelegramLoginException('请核对 Telegram ID 后手动绑定');
+          throw const LoginException('请核对 Telegram ID 后手动绑定');
         }
       }
-      throw TelegramLoginException(switch (response.statusCode) {
+      throw LoginException(switch (response.statusCode) {
         503 => 'Hub 尚未启用 Telegram',
         409 => '该 Telegram 身份已绑定其他空间',
         _ => binding ? '绑定失败，请检查令牌或重新打开小程序' : 'Telegram 登录失效，请重新打开小程序',
@@ -1891,7 +1907,7 @@ class _ConsoleState extends State<Console> {
       if (agent == null && choices.isNotEmpty) agent = choices.first;
 
       error = null;
-    } on TelegramLoginException catch (e) {
+    } on LoginException catch (e) {
       if (connected) logout();
       error = e.message;
     } catch (_) {
@@ -2085,7 +2101,7 @@ class _ConsoleState extends State<Console> {
               ),
               onChanged: (_) => cloudflare = false,
               onSubmitted: (_) {
-                viaTelegram = false;
+                viaTelegram = viaPasskey = false;
                 refresh();
               },
             ),
@@ -2094,11 +2110,23 @@ class _ConsoleState extends State<Console> {
               onPressed: refreshing
                   ? null
                   : () {
-                      cloudflare = viaTelegram = false;
+                      cloudflare = viaTelegram = viaPasskey = false;
                       refresh();
                     },
               child: Text(refreshing ? '连接中…' : '连接 Hub'),
             ),
+            if (allowPasskey)
+              TextButton(
+                onPressed: refreshing
+                    ? null
+                    : () {
+                        viaTelegram = cloudflare = false;
+                        token.clear();
+                        viaPasskey = true;
+                        refresh();
+                      },
+                child: const Text('使用通行密钥登录'),
+              ),
             if (telegram != null) ...[
               if (telegramId != null)
                 Text(
@@ -2108,7 +2136,7 @@ class _ConsoleState extends State<Console> {
                 onPressed: refreshing
                     ? null
                     : () {
-                        cloudflare = false;
+                        cloudflare = viaPasskey = false;
                         viaTelegram = true;
                         refresh();
                       },
@@ -2124,7 +2152,7 @@ class _ConsoleState extends State<Console> {
                 onPressed: refreshing
                     ? null
                     : () {
-                        viaTelegram = false;
+                        viaTelegram = viaPasskey = false;
                         cloudflare = true;
                         token.clear();
                         refresh();
@@ -2269,6 +2297,18 @@ class _ConsoleState extends State<Console> {
                           : null,
                     ),
                   const Text('后续消息默认排队，工具权限沿用 Runner 限制。'),
+                  if (allowPasskey)
+                    TextButton(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => PasskeyDialog(
+                          client: client,
+                          base: uri,
+                          headers: headers,
+                        ),
+                      ),
+                      child: const Text('管理通行密钥'),
+                    ),
                   if (editable && owner)
                     TextButton.icon(
                       icon: const Icon(Icons.key),
@@ -3372,7 +3412,7 @@ class _ConsoleState extends State<Console> {
   );
 }
 
-class TelegramLoginException implements Exception {
-  const TelegramLoginException(this.message);
+class LoginException implements Exception {
+  const LoginException(this.message);
   final String message;
 }

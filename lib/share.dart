@@ -6,3 +6,6 @@ bool get canNotify => false;
 Future<bool> enableNotifications() async => false;
 void notifyActivity(int requests, int finished) {}
 String? takeTelegram() => null;
+bool get passkeysSupported => false;
+Future<String> credential(bool register, String raw) =>
+    throw UnsupportedError('Web only');

@@ -21,3 +21,10 @@ external void notifyActivity(int requests, int finished);
 @JS('funfleetTakeTelegram')
 external JSString? _telegram();
 String? takeTelegram() => _telegram()?.toDart;
+
+@JS('funfleetPasskeys')
+external bool get passkeysSupported;
+@JS('funfleetCredential')
+external JSPromise<JSString> _credential(bool register, JSString raw);
+Future<String> credential(bool register, String raw) async =>
+    (await _credential(register, raw.toJS).toDart).toDart;
