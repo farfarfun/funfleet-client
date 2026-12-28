@@ -52,6 +52,7 @@ class _ConsoleState extends State<Console> {
     disconnect();
     cloudflare = false;
     owner = false;
+    readPrefix = null;
     bearer = null;
     renewAt = null;
     token.clear();
@@ -1087,22 +1088,52 @@ class _ConsoleState extends State<Console> {
 
   final outputTail = GlobalKey();
   Map? receipt;
-  bool acknowledging = false;
+  String? readPrefix;
+  final acknowledging = <String>{};
+
+  Future<void> replayReads() async {
+    final prefs = preferences;
+    final prefix = readPrefix;
+    if (prefs == null || prefix == null) return;
+    for (final key
+        in prefs.getKeys().where((k) => k.startsWith(prefix)).take(8)) {
+      if (!mounted || !connected || prefix != readPrefix) return;
+      final id = key.substring(prefix.length);
+      final entry = prefs.getStringList(key);
+      if (entry == null || entry.length != 2) continue;
+      final version = int.tryParse(entry.first);
+      final revision = int.tryParse(entry.last);
+      if (version != null && revision != null) {
+        await markRead(id, version, revision, automatic: true, replay: true);
+      }
+    }
+  }
 
   Future<void> markRead(
     String id,
     int version,
     int? revision, {
     bool automatic = false,
+    bool replay = false,
   }) async {
-    if (automatic && acknowledging) return;
-    if (automatic) acknowledging = true;
+    if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) return;
+    final prefix = readPrefix;
+    final key = '$prefix$id';
+    final prefs = prefix == null ? null : preferences;
+    if (automatic && !acknowledging.add(key)) return;
+    final uri = endpoint('fleet').resolve('/api/sessions/$id/read-state');
+    final auth = headers;
     try {
-      final uri = endpoint('fleet').resolve('/api/sessions/$id/read-state');
+      if (automatic && !replay && prefs != null) {
+        try {
+          await prefs.setStringList(key, ['$version', '$revision']);
+        } catch (_) {}
+      }
+      if (!mounted || !connected || prefix != readPrefix) return;
       final response = await client
           .put(
             uri,
-            headers: headers,
+            headers: auth,
             body: jsonEncode({
               'type': revision == null ? 'unread' : 'read',
               'expectedVersion': version,
@@ -1110,14 +1141,20 @@ class _ConsoleState extends State<Console> {
             }),
           )
           .timeout(const Duration(seconds: 8));
+      if (prefs != null && [200, 400, 404, 409].contains(response.statusCode)) {
+        try {
+          await prefs.remove(key);
+        } catch (_) {}
+      }
       if (response.statusCode != 200) throw const FormatException();
-      if (mounted && connected) await refresh();
+      if (!replay && mounted && connected && prefix == readPrefix)
+        await refresh();
     } catch (_) {
       if (!automatic && mounted)
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('已读状态更新失败，请刷新后重试')));
     } finally {
-      if (automatic) acknowledging = false;
+      if (automatic) acknowledging.remove(key);
     }
   }
 
@@ -1486,6 +1523,8 @@ class _ConsoleState extends State<Console> {
       if (response.statusCode != 200) throw const FormatException();
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
+      final scope = data['readScope'];
+      readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
       approvals = data['approvals'] ?? [];
       notes = data['notes'] ?? [];
@@ -1505,6 +1544,7 @@ class _ConsoleState extends State<Console> {
           if (!live || tick.tick % 5 == 0) refresh();
         });
       }
+      unawaited(replayReads());
       final online = machines.where((m) => m['online'] == 1).toList();
       if (machine == null && online.isNotEmpty) {
         machine = online.first['name'];
