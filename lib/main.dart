@@ -1448,7 +1448,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }) async {
     setState(() => sending = true);
     try {
-      final uri = pin || path == '$selected/switch'
+      final uri =
+          pin || path.endsWith('/permission-mode') || path == '$selected/switch'
           ? endpoint('fleet').resolve('/api/sessions/$path')
           : endpoint('sessions/$path');
       final res =
@@ -1466,7 +1467,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('操作失败，请刷新状态。归档前请先结束排队和运行中的任务。')),
+          SnackBar(
+            content: Text(
+              path.endsWith('/permission-mode')
+                  ? '未切换模式，请确认 Runner 在线且会话空闲。'
+                  : '操作失败，请刷新状态。归档前请先结束排队和运行中的任务。',
+            ),
+          ),
         );
     } finally {
       if (mounted) setState(() => sending = false);
@@ -2397,6 +2404,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         item['metadata']?['summary']?['text'] ?? '',
         255,
       );
+    }
+    if (op == 'opencode-mode') {
+      return update("${Uri.encodeComponent(item['thread'])}/permission-mode", {
+        'mode': item['permissionMode'] == 'plan' ? 'default' : 'plan',
+      });
     }
     if (op == 'translate') {
       final enabled = item['metadata']?['translateInput'] ?? translateDefault;
@@ -4251,7 +4263,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}",
+                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${s['permissionMode'] == 'plan' ? ' · 计划模式' : ''}",
                       ),
                       if (s['metadata']?['summary']?['text'] != null &&
                           s['metadata']['summary']['text'] != s['title'])
@@ -4331,6 +4343,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'screen',
                           child: Text('只读终端'),
+                        ),
+                      if (!archived &&
+                          s['agent'] == 'opencode' &&
+                          s['permissionMode'] != null)
+                        PopupMenuItem(
+                          value: 'opencode-mode',
+                          enabled: s['state'] != 'running',
+                          child: Text(
+                            s['permissionMode'] == 'plan'
+                                ? '恢复 OpenCode 构建模式'
+                                : '切换至 OpenCode 计划模式',
+                          ),
                         ),
                       if (translationAvailable && !archived)
                         PopupMenuItem(

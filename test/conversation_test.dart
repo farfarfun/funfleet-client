@@ -1028,11 +1028,17 @@ void main() {
     String? displayName, summary;
     bool global = false;
     bool? translate;
+    var mode = 'default';
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/sessions/root/permission-mode' &&
+          request.method == 'POST') {
+        mode = jsonDecode(request.body)['mode'];
+        return http.Response('{"ok":true}', 200);
+      }
       if (request.url.path == '/api/machines/alpha' &&
           request.method == 'PATCH') {
         displayName = jsonDecode(request.body)['displayName'];
@@ -1117,14 +1123,15 @@ void main() {
               'displayName': displayName,
               'project': 1,
               'online': 1,
-              'agents': ['codex'],
+              'agents': ['opencode'],
             },
           ],
           'sessions': [
             {
               'thread': 'root',
               'machine': 'alpha',
-              'agent': 'codex',
+              'agent': 'opencode',
+              'permissionMode': mode,
               'title': 'Export me',
               'globalPinned': global ? 1 : 0,
               'metadata': {
@@ -1190,6 +1197,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('切换至 OpenCode 计划模式'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('切换至 OpenCode 计划模式'));
+      await tester.pumpAndSettle();
+      expect(mode, 'plan');
+      expect(find.textContaining('done · 计划模式'), findsOneWidget);
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('恢复 OpenCode 构建模式'), findsOneWidget);
       await tester.ensureVisible(find.text('开启本会话英文翻译'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('开启本会话英文翻译'));
