@@ -1198,6 +1198,7 @@ void main() {
     String? displayName, summary;
     var dismissed = false;
     var tier = "fast";
+    var reopened = false;
     String? savedModel = "gpt-5.4", savedEffort;
     bool global = false;
     bool manualLock = false;
@@ -1208,6 +1209,14 @@ void main() {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/sessions/root/reopen') {
+        expect(request.method, 'POST');
+        reopened = true;
+        return http.Response(
+          '{"ok":true,"sessionId":"root","resumed":true}',
+          200,
+        );
+      }
       if (request.url.path == '/api/sessions/root/model') {
         expect(request.method, 'POST');
         final data = jsonDecode(request.body);
@@ -1598,6 +1607,21 @@ void main() {
       }
       expect(savedModel, isNull);
       expect(savedEffort, 'xhigh');
+      await tester.tap(find.text('已归档'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('恢复并打开会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('恢复并打开会话'));
+      await tester.pumpAndSettle();
+      expect(reopened, isTrue);
+      expect(
+        tester
+            .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '已归档'))
+            .value,
+        isFalse,
+      );
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));

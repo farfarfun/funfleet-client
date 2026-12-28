@@ -2535,6 +2535,44 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   Future<void> action(Map item, String op) async {
+    if (op == 'reopen') {
+      final scope = readPrefix;
+      final auth = headers;
+      final uri = endpoint(
+        'fleet',
+      ).resolve('/api/sessions/${Uri.encodeComponent(item['thread'])}/reopen');
+      bool current() =>
+          mounted &&
+          connected &&
+          scope == readPrefix &&
+          headers['Authorization'] == auth['Authorization'] &&
+          archived;
+      setState(() => sending = true);
+      try {
+        final response = await client
+            .post(uri, headers: auth, body: '{}')
+            .timeout(const Duration(seconds: 8));
+        if (!current()) return;
+        if (response.statusCode != 200 ||
+            jsonDecode(response.body)['sessionId'] != item['thread'])
+          throw const FormatException();
+        select(item);
+        archived = false;
+        filter = 'all';
+        search = '';
+        offset = 0;
+        closeDrawer();
+        await refresh();
+      } catch (_) {
+        if (current())
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('无法确认恢复结果，请刷新列表并检查原执行机是否在线。')),
+          );
+      } finally {
+        if (mounted) setState(() => sending = false);
+      }
+      return;
+    }
     if (op == 'git') {
       await sessionGit(item['thread']);
       return;
@@ -4929,6 +4967,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         PopupMenuItem(
                           value: 'pinned',
                           child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
+                        ),
+                      if (archived &&
+                          s['metadata']?['desktopView'] != true &&
+                          (s['resumable'] == 1 || s['state'] == 'waiting'))
+                        const PopupMenuItem(
+                          value: 'reopen',
+                          child: Text('恢复并打开会话'),
                         ),
                       PopupMenuItem(
                         value: 'archived',
