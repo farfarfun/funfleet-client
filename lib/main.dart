@@ -1599,10 +1599,10 @@ class _ConsoleState extends State<Console> {
                   CheckboxListTile(
                     title: const Text('从 HEAD 创建独立工作树'),
                     value: separate,
-                    onChanged: worktree != null
-                        ? null
-                        : (value) => update(() => separate = value!),
+                    onChanged: (value) => update(() => separate = value!),
                   ),
+                if (destination == here && worktree != null && !separate)
+                  const Text('新会话将沿用原工作树，能看到未提交的修改。两个会话共享文件，任务依次执行。'),
                 TextField(
                   maxLines: 3,
                   maxLength: 4096,
@@ -1619,12 +1619,6 @@ class _ConsoleState extends State<Console> {
             ),
             FilledButton(
               onPressed: () {
-                if (worktree != null && !separate) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('目标机器需要支持独立工作树')),
-                  );
-                  return;
-                }
                 if (instruction.isNotEmpty) Navigator.pop(context, true);
               },
               child: const Text('创建并发送'),
