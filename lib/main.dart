@@ -2644,6 +2644,8 @@ class _ConsoleState extends State<Console> {
     '/reasoning',
     '/fast',
     '/plan',
+    '/default',
+    '/execute',
   ];
   static const localOnly = [
     '/compat',
@@ -2689,6 +2691,12 @@ class _ConsoleState extends State<Console> {
         effort = ['auto', 'default'].contains(arg) ? '' : arg;
       } else {
         warning = "推理强度支持 ${effortLevels.skip(1).join('、')} 或 default。";
+      }
+    } else if (command == '/default' || command == '/execute') {
+      if (arg.isEmpty) {
+        planMode = false;
+      } else {
+        warning = '$command 不接受参数';
       }
     } else if (command == '/plan' && arg != 'status') {
       if (!['', 'on', 'off'].contains(arg)) {
