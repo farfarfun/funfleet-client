@@ -38,7 +38,7 @@ class _ConsoleState extends State<Console> {
   Timer? timer;
   bool connected = false, refreshing = false, sending = false;
   String? error, machine, agent, selected, retryKey, retryBody;
-  List machines = [], sessions = [], messages = [];
+  List approvals = [], machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
   Future<void> configure() async {
@@ -58,18 +58,19 @@ class _ConsoleState extends State<Console> {
                 decoration: const InputDecoration(labelText: '模型 ID（留空使用默认值）'),
                 onChanged: (value) => name = value.trim(),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: effort,
-                decoration: const InputDecoration(labelText: '推理强度'),
-                items: [
-                  for (final key in ['', 'low', 'medium', 'high'])
-                    DropdownMenuItem(
-                      value: key,
-                      child: Text(key.isEmpty ? '默认' : key),
-                    ),
-                ],
-                onChanged: (value) => level = value ?? '',
-              ),
+              if (agent == 'codex' || agent == 'claude')
+                DropdownButtonFormField<String>(
+                  initialValue: effort,
+                  decoration: const InputDecoration(labelText: '推理强度'),
+                  items: [
+                    for (final key in ['', 'low', 'medium', 'high'])
+                      DropdownMenuItem(
+                        value: key,
+                        child: Text(key.isEmpty ? '默认' : key),
+                      ),
+                  ],
+                  onChanged: (value) => level = value ?? '',
+                ),
             ],
           ),
         ),
@@ -146,6 +147,35 @@ class _ConsoleState extends State<Console> {
     } finally {
       if (mounted) setState(() => sending = false);
     }
+  }
+
+  Future<void> review(Map request) async {
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text("${request['machine']} · ${request['agent']} 请求执行工具"),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            "会话 ${request['thread']}\n\n${request['details']}",
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('拒绝'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('仅允许本次'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && allow != null)
+      await update("${request['task']}/decision", {
+        'key': request['key'],
+        'allow': allow,
+      });
   }
 
   Future<void> action(Map item, String op) async {
@@ -274,6 +304,7 @@ class _ConsoleState extends State<Console> {
       if (response.statusCode != 200) throw const FormatException();
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
+      approvals = data['approvals'] ?? [];
       messages = data['messages'];
       machines = data['machines'];
       sessions = data['sessions'];
@@ -543,6 +574,14 @@ class _ConsoleState extends State<Console> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (approvals.isNotEmpty)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.lock_outline),
+            label: Text(
+              "待审批 ${approvals.length} · ${approvals.first['machine']}",
+            ),
+            onPressed: sending ? null : () => review(approvals.first),
+          ),
         if (error != null)
           Text(error!, style: const TextStyle(color: Colors.red)),
         Expanded(
@@ -706,6 +745,7 @@ class _ConsoleState extends State<Console> {
                       filter = 'all';
                       search = '';
                       sessions = [];
+                      approvals = [];
                       machines = [];
                       error = null;
                       retryBody = null;
