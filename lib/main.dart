@@ -4047,7 +4047,9 @@ class _ConsoleState extends State<Console> {
                 if (cursor > 0 &&
                     cursor <= text.length &&
                     (text[cursor - 1] == '@' ||
-                        (text[cursor - 1] == r'$' && agent == 'codex') ||
+                        (text[cursor - 1] == r'$' &&
+                            agent != null &&
+                            agent != 'claude') ||
                         (cursor == 1 &&
                             text[0] == '/' &&
                             [
@@ -4055,6 +4057,7 @@ class _ConsoleState extends State<Console> {
                               'claude',
                               'copilot',
                               'opencode',
+                              'grok',
                             ].contains(agent))) &&
                     (cursor == 1 || text[cursor - 2].trim().isEmpty))
                   mention(text[cursor - 1]);
