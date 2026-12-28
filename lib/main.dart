@@ -247,6 +247,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   StreamSubscription<Uri>? linkSubscription;
+  StreamSubscription<dynamic>? shareSubscription;
   bool confirmingLink = false;
 
   Future<void> confirmPairing(Uri uri) async {
@@ -301,6 +302,26 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         ].contains(defaultTargetPlatform)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (androidShares) {
+          shareSubscription = const EventChannel('funfleet/shared-text')
+              .receiveBroadcastStream()
+              .listen(
+                (text) {
+                  if (mounted &&
+                      text is String &&
+                      text.trim().isNotEmpty &&
+                      utf8.encode(text).length <= 16384) {
+                    setState(() => incoming = text);
+                  }
+                },
+                onError: (_) {
+                  if (mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('无法接收分享，请手动粘贴。')),
+                    );
+                },
+              );
+        }
         linkSubscription = AppLinks().uriLinkStream.listen(
           confirmPairing,
           onError: (_) {
@@ -2885,6 +2906,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     linkSubscription?.cancel();
+    shareSubscription?.cancel();
     cancelSpeech();
     disconnect();
     client.close();
@@ -3411,6 +3433,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 12),
             ],
+            if (incoming != null)
+              TextButton.icon(
+                onPressed: () => setState(() => incoming = null),
+                icon: const Icon(Icons.close),
+                label: const Text('已收到分享，连接后可预览。点击忽略'),
+              ),
             TextField(
               controller: token,
               obscureText: true,

@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+bool get androidShares => Platform.isAndroid;
 String? sharedText() => null;
 
 String? takePairingToken() => null;

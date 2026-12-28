@@ -28,3 +28,5 @@ external bool get passkeysSupported;
 external JSPromise<JSString> _credential(bool register, JSString raw);
 Future<String> credential(bool register, String raw) async =>
     (await _credential(register, raw.toJS).toDart).toDart;
+
+bool get androidShares => false;
