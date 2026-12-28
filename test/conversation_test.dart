@@ -91,7 +91,7 @@ void main() {
       if (request.url.path == '/api/hub-settings') {
         if (request.method == 'PUT') sent.add(jsonDecode(request.body));
         return http.Response(
-          '{"canEdit":true,"agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
+          '{"canEdit":true,"followUpDefault":"queue","agentTitlePolicy":"allow_rename","peerSpawnDefaults":{"agent":"codex","models":{}}}',
           200,
         );
       }
@@ -480,8 +480,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Agent 仅可命名一次'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('优先转向运行中的会话'));
+      await tester.tap(find.text('优先转向运行中的会话'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
+      expect(sent.last['followUpDefault'], 'steer');
       expect(sent.last['agentTitlePolicy'], 'name_once');
       expect(
         sent.removeLast()['peerSpawnDefaults']['models']['codex'],
