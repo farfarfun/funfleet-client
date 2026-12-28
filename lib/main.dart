@@ -413,6 +413,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   bool archived = false, reload = false;
   String search = '', filter = 'all', model = '', effort = '';
   bool fast = false, peerWrites = false;
+  String? fastThread;
   bool denyTools = false;
   bool planMode = false;
   bool get canPlan => agent == 'codex' && currentMachine?['codexPlan'] == true;
@@ -496,7 +497,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     if (!levelsFor(name).contains(level)) level = '';
                   }),
                 ),
-                if (catalog != null)
+                if (catalog != null &&
+                    (selected == null || selected != fastThread))
                   CheckboxListTile(
                     title: const Text('快速模式（仅本轮）'),
                     subtitle: const Text('可能额外计费，取决于模型和账户权限'),
@@ -1576,6 +1578,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final uri =
           pin ||
               (path.endsWith('/permission-mode') ||
+                  path.endsWith('/service-tier') ||
                   path.endsWith('/collaboration-mode')) ||
               path == '$selected/switch'
           ? endpoint('fleet').resolve('/api/sessions/$path')
@@ -1598,6 +1601,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           SnackBar(
             content: Text(
               (path.endsWith('/permission-mode') ||
+                      path.endsWith('/service-tier') ||
                       path.endsWith('/collaboration-mode'))
                   ? '未切换模式，请确认 Runner 在线且会话空闲。'
                   : '操作失败，请刷新状态。归档前请先结束排队和运行中的任务。',
@@ -3074,6 +3078,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (selected != null && data.containsKey('worktree')) {
         worktree = data['worktree'];
       }
+      fastThread = data['serviceTier'] == 'fast'
+          ? uri.queryParameters['thread']
+          : null;
       desktopView = data['desktopView'] == true;
       terminalControlled = data['terminalControlled'] == true;
       final pending = data['approvals'] as List? ?? [];
@@ -3224,6 +3231,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     } else if (command == '/fast' && arg != 'status') {
       if (!['', 'on', 'off'].contains(arg)) {
         warning = '用法 /fast on、off 或 status';
+      } else if (selected != null && selected == fastThread && arg == 'off') {
+        warning = '请点击会话快速模式提示，切换到标准模式。';
       } else if (modelCatalog == null && arg != 'off') {
         warning = '当前执行机未启用 Codex 快速模式。';
       } else {
@@ -3237,7 +3246,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         ? commands.join(' · ')
         : command == '/permissions' || command == '/permission'
         ? "Codex 文件沙箱只读 · 本轮协作写入${peerWrites ? '已开启' : '已关闭'}"
-        : "Codex · ${model.isEmpty ? '自动' : model} · 推理 ${effort.isEmpty ? '默认' : effort} · ${fast ? '本轮快速（可能额外计费）' : '标准'}${planMode ? ' · 本轮计划模式' : ''}";
+        : "Codex · ${model.isEmpty ? '自动' : model} · 推理 ${effort.isEmpty ? '默认' : effort} · ${selected != null && selected == fastThread
+              ? '会话快速（可能额外计费）'
+              : fast
+              ? '本轮快速（可能额外计费）'
+              : '标准'}${planMode ? ' · 本轮计划模式' : ''}";
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(warning ?? info)));
@@ -4853,6 +4866,19 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (selected != null && fastThread == selected)
+          TextButton.icon(
+            onPressed: sending
+                ? null
+                : () {
+                    fast = false;
+                    update("${Uri.encodeComponent(selected!)}/service-tier", {
+                      'serviceTier': 'standard',
+                    });
+                  },
+            icon: const Icon(Icons.bolt),
+            label: const Text('会话快速模式可能额外计费，切换到标准模式'),
+          ),
         if (incoming != null)
           ListTile(
             title: const Text('收到分享，确认后加入输入框'),

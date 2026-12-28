@@ -1197,6 +1197,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     String? displayName, summary;
     var dismissed = false;
+    var tier = "fast";
     bool global = false;
     bool manualLock = false;
     bool? translate;
@@ -1206,6 +1207,11 @@ void main() {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/sessions/root/service-tier') {
+        expect(request.method, 'POST');
+        tier = jsonDecode(request.body)['serviceTier'];
+        return http.Response('{"ok":true}', 200);
+      }
       if (request.url.path == '/api/sessions/root/blocked-ack') {
         expect(request.method, 'PUT');
         expect(jsonDecode(utf8.decode(request.bodyBytes)), {
@@ -1307,6 +1313,7 @@ void main() {
           'readScope': 'space',
           'translationAvailable': true,
           'translateInputByDefault': false,
+          'serviceTier': tier,
           'machines': [
             {
               'name': 'alpha',
@@ -1540,6 +1547,12 @@ void main() {
       expect(find.textContaining('超出 Hub 导出大小限制'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Export me').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('会话快速模式可能额外计费'));
+      await tester.pumpAndSettle();
+      expect(tier, 'standard');
+      expect(find.textContaining('会话快速模式可能额外计费'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
