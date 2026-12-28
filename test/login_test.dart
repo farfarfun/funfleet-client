@@ -109,6 +109,58 @@ void main() {
       }, () => client);
     },
   );
+  testWidgets(
+    'SSE retries retain the last applied snapshot and pause in background',
+    (tester) async {
+      final ids = <String?>[];
+      var reads = 0;
+      final client = MockClient((r) async {
+        if (r.url.path == '/api/auth')
+          return http.Response('{"token":"fixture"}', 200);
+        if (r.url.path.endsWith('/events')) {
+          ids.add(r.headers['Last-Event-ID']);
+          if (ids.length > 2) return http.Response('', 503);
+          return http.Response(
+            'id: fixture:${ids.length}\ndata: refresh\n\n',
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }
+        reads++;
+        if (reads == 2) return http.Response('', 503);
+        return http.Response(
+          '{"sessions":[],"messages":[],"machines":[]}',
+          200,
+        );
+      });
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const Fleet());
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Hub 地址'),
+          'https://fixture.example',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Hub 访问令牌'),
+          'fixture',
+        );
+        await tester.tap(find.text('连接 Hub'));
+        for (var i = 0; i < 10 && ids.length < 3; i++) {
+          await tester.pump(const Duration(milliseconds: 550));
+        }
+        expect(ids.take(3), [null, null, 'fixture:2']);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        final count = ids.length;
+        await tester.pump(const Duration(seconds: 40));
+        expect(ids.length, count);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(ids.length, greaterThan(count));
+        await tester.pumpWidget(const SizedBox());
+      }, () => client);
+    },
+  );
   testWidgets('credentials required before viewing sessions', (tester) async {
     await tester.pumpWidget(const Fleet());
     expect(find.text('连接 Hub'), findsOneWidget);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
@@ -55,13 +56,37 @@ class Console extends StatefulWidget {
   State<Console> createState() => _ConsoleState();
 }
 
-class _ConsoleState extends State<Console> {
+class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   final token = TextEditingController(), prompt = TextEditingController();
   final client = http.Client();
   Timer? timer, reconnect, watchdog;
   Completer<void>? events;
   bool live = false;
-  String? eventId;
+  String? eventId, pendingEvent;
+  int attempts = 0;
+  bool background = false;
+  DateTime? lastFrame;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) return;
+    final hidden = state != AppLifecycleState.resumed;
+    if (hidden == background) return;
+    background = hidden;
+    if (!connected) return;
+    reconnect?.cancel();
+    if (hidden) return;
+    if (lastFrame != null &&
+        DateTime.now().difference(lastFrame!) > const Duration(seconds: 45)) {
+      watchdog?.cancel();
+      events?.complete();
+      events = null;
+      live = false;
+    }
+    attempts = 0;
+    listen();
+    refresh();
+  }
 
   bool notify = false;
 
@@ -130,14 +155,16 @@ class _ConsoleState extends State<Console> {
     reconnect?.cancel();
     watchdog?.cancel();
     timer = null;
-    eventId = null;
+    eventId = pendingEvent = null;
+    lastFrame = null;
+    attempts = 0;
     events?.complete();
     events = null;
     live = false;
   }
 
   Future<void> listen() async {
-    if (!connected || events != null) return;
+    if (!connected || background || events != null) return;
     final stop = Completer<void>();
     events = stop;
     void retry() {
@@ -146,7 +173,23 @@ class _ConsoleState extends State<Console> {
       events = null;
       stop.complete();
       live = false;
-      reconnect = Timer(const Duration(seconds: 5), listen);
+      if (background) return;
+      final seconds = const [
+        0,
+        1,
+        2,
+        4,
+        8,
+        16,
+        30,
+        30,
+        300,
+      ][attempts.clamp(0, 8)];
+      attempts++;
+      reconnect = Timer(
+        Duration(milliseconds: seconds * 1000 + Random().nextInt(501)),
+        listen,
+      );
     }
 
     try {
@@ -170,10 +213,12 @@ class _ConsoleState extends State<Console> {
         retry();
         return;
       }
+      attempts = 0;
       String? cursor;
       void heartbeat() {
+        lastFrame = DateTime.now();
         watchdog?.cancel();
-        watchdog = Timer(const Duration(seconds: 35), retry);
+        watchdog = Timer(const Duration(seconds: 90), retry);
       }
 
       heartbeat();
@@ -186,7 +231,7 @@ class _ConsoleState extends State<Console> {
               heartbeat();
               if (line.startsWith('id: ')) cursor = line.substring(4);
               if (line == 'data: refresh') {
-                eventId = cursor;
+                pendingEvent = cursor;
                 live = true;
                 refresh();
               }
@@ -246,6 +291,7 @@ class _ConsoleState extends State<Console> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb &&
         preset.isEmpty &&
         [
@@ -2469,6 +2515,7 @@ class _ConsoleState extends State<Console> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     linkSubscription?.cancel();
     cancelSpeech();
     disconnect();
@@ -2581,6 +2628,7 @@ class _ConsoleState extends State<Console> {
       return;
     }
     final uri = snapshot;
+    final revision = pendingEvent;
     setState(() => refreshing = true);
     try {
       final paired =
@@ -2658,7 +2706,8 @@ class _ConsoleState extends State<Console> {
         selected = null;
         listen();
         timer = Timer.periodic(const Duration(seconds: 3), (tick) {
-          if (!live || tick.tick % 5 == 0) refresh();
+          if ((!background || notify) && (!live || tick.tick % 5 == 0))
+            refresh();
         });
       }
       unawaited(replayReads());
@@ -2669,6 +2718,11 @@ class _ConsoleState extends State<Console> {
       final choices = agents;
       if (agent == null && choices.isNotEmpty) agent = choices.first;
 
+      // Commit only the revision observed before this successful snapshot request.
+      if (revision != null) {
+        eventId = revision;
+        if (pendingEvent == revision) pendingEvent = null;
+      }
       error = null;
     } on LoginException catch (e) {
       if (connected) logout();
