@@ -3946,7 +3946,7 @@ class _ConsoleState extends State<Console> {
               onPressed: sending || scheduled != null ? null : attach,
               icon: const Icon(Icons.attach_file),
             ),
-            if (!scratch)
+            if (!scratch && !desktopView)
               IconButton(
                 tooltip: '定时发送',
                 onPressed: sending || files.isNotEmpty ? null : schedule,

@@ -51,6 +51,7 @@ void main() {
     var pageRead = false;
     var cancels = 0;
     var steered = false;
+    var desktop = false;
     var activeFilter = false;
     const fileId = 'a0000000-0000-4000-b000-000000000001';
     const draftFile = {
@@ -307,6 +308,8 @@ void main() {
                 'attachments': [draftFile],
               },
             ],
+          'desktopView':
+              desktop && request.url.queryParameters['thread'] == 'root',
           'owner': exchanges == 2,
           'readScope': 'space',
           'approvals': [
@@ -826,11 +829,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DrawerButton));
       await tester.pumpAndSettle();
+      desktop = true;
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(sent.last.containsKey('thread'), isFalse);
+      expect(find.textContaining('Codex 桌面只读记录'), findsOneWidget);
+      final beforeDesktop = sent.length;
+      await tester.enterText(input, 'draft only');
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.enter);
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(sent.length, beforeDesktop);
+      expect(find.text('draft only'), findsOneWidget);
+      await tester.enterText(input, '');
       await tester.ensureVisible(find.text('创建分支'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('创建分支'));
