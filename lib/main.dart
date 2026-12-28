@@ -702,6 +702,40 @@ class _ConsoleState extends State<Console> {
       await update("${m['id']}/queue", {'prompt': result});
   }
 
+  Future<void> steer(Map message) async {
+    var text = '';
+    final input = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('追加到当前轮次'),
+        content: TextField(
+          maxLength: 1000,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: '补充指令'),
+          onChanged: (s) => text = s.trim(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (text.isNotEmpty) Navigator.pop(context, text);
+            },
+            child: const Text('追加'),
+          ),
+        ],
+      ),
+    );
+    if (input != null && mounted && connected)
+      await update("${message['id']}/steer", {
+        'id': const Uuid().v4(),
+        'text': input,
+      });
+  }
+
   Future<void> review(Map request) async {
     if (request['question'] == 1) {
       var text = '';
@@ -1825,6 +1859,12 @@ class _ConsoleState extends State<Console> {
                                     ),
                                   ),
                                 ],
+                                if (m['state'] == 'running' &&
+                                    m['steerable'] == 1)
+                                  TextButton(
+                                    onPressed: sending ? null : () => steer(m),
+                                    child: const Text('补充指令'),
+                                  ),
                                 if (m['state'] == 'queued' ||
                                     m['state'] == 'running')
                                   TextButton(
@@ -1835,6 +1875,14 @@ class _ConsoleState extends State<Console> {
                                   ),
                               ],
                             ),
+                            for (final item in m['steering'] ?? [])
+                              Text(
+                                "补充指令（${switch (item['state']) {
+                                  'accepted' => '已接收',
+                                  'rejected' => '已拒绝',
+                                  _ => m['state'] == 'running' ? '等待接收' : '未确认',
+                                }}）· ${item['text']}",
+                              ),
                             if (!concise)
                               for (final tool in m['tools'] ?? [])
                                 ExpansionTile(

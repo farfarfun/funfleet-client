@@ -18,6 +18,7 @@ void main() {
     var exchanges = 0;
     var snapshots = 0;
     var reads = 0;
+    var steered = false;
     var activeFilter = false;
     final mock = MockClient((request) async {
       expectSync(request.url.origin, 'https://fixture.example');
@@ -91,6 +92,7 @@ void main() {
           200,
         );
       }
+      if (request.url.path == '/api/v1/sessions/turn/steer') steered = true;
       if (request.method == 'POST') {
         sent.add(jsonDecode(request.body));
         return http.Response('{}', 200);
@@ -157,7 +159,13 @@ void main() {
                     'usage': {'inputTokens': 10, 'outputTokens': 4},
                     'elapsedSeconds': 2,
                     'output': 'reply',
-                    'state': 'done',
+                    'id': 'turn',
+                    'state': steered ? 'done' : 'running',
+                    'steerable': 1,
+                    if (steered)
+                      'steering': [
+                        {'text': 'focus', 'state': 'accepted'},
+                      ],
                   },
                 ]
               : [],
@@ -246,6 +254,19 @@ void main() {
       expect(find.text('SQLite 共 456 字节'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('补充指令'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'focus',
+      );
+      await tester.tap(find.text('追加'));
+      await tester.pumpAndSettle();
+      expect(sent.removeLast()['text'], 'focus');
+      expect(find.textContaining('已接收'), findsOneWidget);
       expect(find.text('fixture tool'), findsOneWidget);
       await tester.tap(find.byTooltip('精简视图'));
       await tester.pumpAndSettle();
