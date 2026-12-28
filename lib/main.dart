@@ -484,6 +484,7 @@ class _ConsoleState extends State<Console> {
     files
       ..clear()
       ..addAll(fileDrafts.remove(selected) ?? []);
+    receipt = null;
     messages = [];
     pages.clear();
     scheduled = null;
@@ -579,6 +580,68 @@ class _ConsoleState extends State<Console> {
       });
   }
 
+  final outputTail = GlobalKey();
+  Map? receipt;
+  bool acknowledging = false;
+
+  Future<void> markRead(
+    String id,
+    int version,
+    int? revision, {
+    bool automatic = false,
+  }) async {
+    if (automatic && acknowledging) return;
+    if (automatic) acknowledging = true;
+    try {
+      final uri = endpoint('fleet').resolve('/api/sessions/$id/read-state');
+      final response = await client
+          .put(
+            uri,
+            headers: headers,
+            body: jsonEncode({
+              'type': revision == null ? 'unread' : 'read',
+              'expectedVersion': version,
+              if (revision != null) 'readRevision': revision,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) throw const FormatException();
+      if (mounted && connected) await refresh();
+    } catch (_) {
+      if (!automatic && mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已读状态更新失败，请刷新后重试')));
+    } finally {
+      if (automatic) acknowledging = false;
+    }
+  }
+
+  void acknowledgeVisible(Duration _) {
+    if (!mounted ||
+        !connected ||
+        selected == null ||
+        scratch ||
+        pages.isNotEmpty ||
+        error != null ||
+        receipt == null ||
+        receipt!['manualUnread'] == true ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        scaffold.currentState?.isDrawerOpen == true)
+      return;
+    final revision = receipt!['readThroughRevision'] as int;
+    if (revision <= receipt!['readRevision']) return;
+    final marker = outputTail.currentContext;
+    if (marker == null) return;
+    final scroll = Scrollable.of(marker);
+    if (scroll.position.extentBefore > 1) return;
+    final viewport = scroll.context.findRenderObject() as RenderBox;
+    final box = marker.findRenderObject() as RenderBox;
+    final y = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    if (!y.isFinite || y < 0 || y > viewport.size.height) return;
+    markRead(selected!, receipt!['version'], revision, automatic: true);
+  }
+
   Future<void> action(Map item, String op) async {
     if (op == 'delete') {
       final confirmed = await showDialog<bool>(
@@ -601,6 +664,13 @@ class _ConsoleState extends State<Console> {
       if (confirmed == true && mounted)
         await update(item['thread'], {}, remove: true);
       return;
+    }
+    if (op == 'unread' && item['readState'] != null) {
+      return markRead(
+        item['thread'],
+        item['readState']['version'],
+        item['unread'] == 1 ? item['contentRevision'] : null,
+      );
     }
     if (op != 'title') {
       return update(item['thread'], {op: item[op] != 1});
@@ -725,6 +795,9 @@ class _ConsoleState extends State<Console> {
       approvals = data['approvals'] ?? [];
       notes = data['notes'] ?? [];
       messages = data['messages'];
+      receipt = data['page'];
+      if (receipt != null)
+        WidgetsBinding.instance.addPostFrameCallback(acknowledgeVisible);
       machines = data['machines'];
       sessions = data['sessions'];
       if (!connected) {
@@ -1334,6 +1407,11 @@ class _ConsoleState extends State<Console> {
                                     m['state'] != 'queued')) ...[
                               const Divider(),
                               Answer(m['output'] == '' ? '暂无输出' : m['output']),
+                              if (receipt != null &&
+                                  receipt!['readThroughRevision'] > 0 &&
+                                  m['contentRevision'] ==
+                                      receipt!['readThroughRevision'])
+                                SizedBox(key: outputTail, height: 1),
                               if (m['usage'] != null)
                                 Text(
                                   turnUsage(m['usage'], m['elapsedSeconds']),

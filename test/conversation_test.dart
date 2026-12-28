@@ -16,6 +16,7 @@ void main() {
     final sent = <Map>[];
     final cursors = <String?>[];
     var snapshots = 0;
+    var reads = 0;
     var activeFilter = false;
     final mock = MockClient((request) async {
       expect(request.url.origin, 'https://fixture.example');
@@ -55,6 +56,16 @@ void main() {
         snapshots++;
         activeFilter = request.url.queryParameters['active'] == 'true';
       }
+      if (request.method == 'PUT' &&
+          request.url.path == '/api/sessions/root/read-state') {
+        expect(jsonDecode(request.body), {
+          'type': 'read',
+          'expectedVersion': 0,
+          'readRevision': 2,
+        });
+        reads++;
+        return http.Response('{}', 200);
+      }
       if (request.method == 'POST') {
         sent.add(jsonDecode(request.body));
         return http.Response('{}', 200);
@@ -80,10 +91,18 @@ void main() {
               'resumable': 1,
             },
           ],
+          if (request.url.queryParameters['thread'] == 'root')
+            'page': {
+              'readThroughRevision': 2,
+              'manualUnread': false,
+              'version': reads,
+              'readRevision': reads == 0 ? 0 : 2,
+            },
           'messages': request.url.queryParameters['thread'] == 'root'
               ? [
                   {
                     'prompt': 'first',
+                    'contentRevision': 2,
                     'usage': {'inputTokens': 10, 'outputTokens': 4},
                     'elapsedSeconds': 2,
                     'output': 'reply',
@@ -125,9 +144,12 @@ void main() {
         (await SharedPreferences.getInstance()).getString('sessionFilter'),
         'active',
       );
+      expect(reads, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
+      expect(reads, 1);
       expect(find.textContaining('全轮平均 2.0 tokens/s'), findsOneWidget);
       await tester.tap(find.byTooltip('用量与存储'));
       await tester.pumpAndSettle();
