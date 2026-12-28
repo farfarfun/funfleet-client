@@ -43,6 +43,7 @@ void main() {
           'machines': [
             {
               'name': 'alpha',
+              'workspaces': ['default', 'docs'],
               'online': 1,
               'agents': ['codex'],
             },
@@ -50,6 +51,7 @@ void main() {
           'sessions': [
             {
               'thread': 'root',
+              'workspace': 'docs',
               'title': 'Example',
               'machine': 'alpha',
               'agent': 'codex',
@@ -139,6 +141,9 @@ void main() {
         await tester.tap(find.text('新会话'));
         await tester.pumpAndSettle();
       }
+      expect(find.text('alpha / docs'), findsOneWidget);
+      expect(sent.first['workspace'], 'docs');
+      expect(sent.last['workspace'], 'default');
       expect(sent.first['thread'], 'root');
       expect(sent.first['model'], 'gpt-5.4');
       expect(sent.first['effort'], 'medium');

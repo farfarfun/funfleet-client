@@ -15,6 +15,9 @@ const {chromium} = require('playwright-core');
     assert.equal(manifest.share_target.action, '/share');
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/share-worker.js'));
+    const cdp = await page.context().newCDPSession(page);
+    const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
+    assert.deepEqual(installabilityErrors, []);
     const msg = '智舰 + test # a&b';
     await page.evaluate(text => {
       const form = document.createElement('form');
