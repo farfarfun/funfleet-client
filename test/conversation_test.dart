@@ -9,19 +9,6 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('next session wraps unread before cycling the ten most recent', () {
-    final rows = [
-      for (var i = 0; i < 12; i++) {'thread': 's$i', 'created': i, 'unread': 0},
-    ];
-    expect(sessionTarget([], null), isNull);
-    expect(sessionTarget([rows.first], 's0'), isNull);
-    expect(sessionTarget(rows, 's2'), rows.last);
-    expect(sessionTarget(rows, 's11'), rows[10]);
-    rows[0]['unread'] = 1;
-    rows[5]['unread'] = 1;
-    expect(sessionTarget(rows, 's0'), rows[5]);
-    expect(sessionTarget(rows, 's5'), rows.first);
-  });
   test('count only new decisions and observed completion transitions', () {
     const pending = [
       {'task': 'a', 'key': 'k'},
@@ -159,6 +146,23 @@ void main() {
           200,
         );
       if (request.url.path.endsWith('/fleet')) {
+        if (request.url.queryParameters.containsKey('next_after')) {
+          expectSync(request.url.queryParameters['next_after'], '');
+          expectSync(request.url.queryParameters['progress'], 'off');
+          return http.Response(
+            jsonEncode({
+              'sessions': [
+                {
+                  'thread': 'root',
+                  'machine': 'alpha',
+                  'agent': 'codex',
+                  'workspace': 'docs',
+                },
+              ],
+            }),
+            200,
+          );
+        }
         if (request.url.queryParameters['q'] == 'distant') {
           expectSync(request.url.queryParameters['compact'], 'true');
           expectSync(request.url.queryParameters['offset'], '0');
@@ -600,8 +604,8 @@ void main() {
       expect(pageRead, true);
       expect(reads, 0);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.tap(find.text('Example'));
-      await tester.pumpAndSettle();
+      await tester.showKeyboard(input);
+      await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyG);
       expect(find.text('reply', findRichText: true), findsOneWidget);
       expect(reads, 1);
       await tester.showKeyboard(input);

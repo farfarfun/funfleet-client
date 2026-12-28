@@ -3873,7 +3873,7 @@ class _ConsoleState extends State<Console> {
   }
 
   String? lastQuestion;
-  void nextAttention() {
+  Future<void> nextAttention() async {
     if (sending || !prompt.value.composing.isCollapsed) return;
     final questions = approvals.where((a) => a['question'] == 1).toList();
     final local = questions.where((a) => a['thread'] == selected).toList();
@@ -3886,10 +3886,44 @@ class _ConsoleState extends State<Console> {
       review(request);
       return;
     }
-    final target = sessionTarget(sessions, selected);
-    if (target != null) {
-      navigate(() => select(target));
-      closeDrawer();
+    final origin = selected;
+    final scope = readPrefix;
+    final folder = archived;
+    final uri = endpoint('fleet').replace(
+      queryParameters: {
+        'next_after': origin ?? '',
+        'progress': progressPin,
+        'compact': 'true',
+        'archived': '$folder',
+      },
+    );
+    bool current() =>
+        mounted &&
+        connected &&
+        selected == origin &&
+        readPrefix == scope &&
+        archived == folder;
+    setState(() => sending = true);
+    try {
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (!current()) return;
+      if (response.statusCode != 200) throw const FormatException();
+      final rows =
+          jsonDecode(utf8.decode(response.bodyBytes))['sessions'] as List;
+      if (rows.isEmpty || !prompt.value.composing.isCollapsed) return;
+      final target = rows.single;
+      if (target['thread'] != origin) {
+        navigate(() => select(target));
+        closeDrawer();
+      }
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('无法读取下一个会话')));
+    } finally {
+      if (mounted) setState(() => sending = false);
     }
   }
 
@@ -3992,19 +4026,4 @@ class _ConsoleState extends State<Console> {
 class LoginException implements Exception {
   const LoginException(this.message);
   final String message;
-}
-
-Map? sessionTarget(List sessions, String? selected) {
-  if (sessions.isEmpty) return null;
-  final start = sessions.indexWhere((s) => s['thread'] == selected);
-  for (var i = 1; i <= sessions.length; i++) {
-    final row = sessions[(start + i) % sessions.length];
-    if (row['thread'] != selected && row['unread'] == 1) return row;
-  }
-  final recent = [...sessions]
-    ..sort((a, b) => ((b['created'] ?? 0) as int).compareTo(a['created'] ?? 0));
-  final top = recent.take(10).toList();
-  final index = top.indexWhere((s) => s['thread'] == selected);
-  final next = top[(index + 1) % top.length];
-  return next['thread'] == selected ? null : next;
 }
