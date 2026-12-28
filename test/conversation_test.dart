@@ -681,9 +681,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('默认将输入翻译为英文'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('请求 Claude 生成摘要'));
+      await tester.ensureVisible(find.text('请求 Claude 和 Pi 生成摘要'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('请求 Claude 生成摘要'));
+      await tester.tap(find.text('请求 Claude 和 Pi 生成摘要'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('在聊天中显示 Agent 摘要'));
       await tester.pumpAndSettle();

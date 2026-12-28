@@ -3514,7 +3514,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   if (data['sessionSummaryContract'] != null)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('请求 Claude 生成摘要'),
+                      title: const Text('请求 Claude 和 Pi 生成摘要'),
                       subtitle: const Text('对后续任务追加摘要指令，可能增加用量。其他 Agent 不受影响。'),
                       value: requestSummary,
                       onChanged: editable
