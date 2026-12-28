@@ -3601,14 +3601,18 @@ class _ConsoleState extends State<Console> {
           .timeout(const Duration(seconds: 15));
       if (response.statusCode == 403)
         throw const FormatException('仅默认空间所有者可查看');
+      if (response.statusCode == 400 && path.startsWith('usage/summary'))
+        throw const FormatException('时区不可用');
       if (response.statusCode != 200) throw const FormatException('读取统计失败');
       return jsonDecode(utf8.decode(response.bodyBytes)) as Map;
     }
 
     Future<Map>? quotas;
-    var range = '7d';
+    var range = '7d', zone = 'UTC';
     Future<List<Map>> fetch() => Future.wait([
-      load('usage/summary?range=$range'),
+      load(
+        'usage/summary?range=$range&timeZone=${Uri.encodeQueryComponent(zone)}',
+      ),
       load('storage/sqlite'),
     ]);
     var data = fetch();
@@ -3639,6 +3643,26 @@ class _ConsoleState extends State<Console> {
                         });
                     },
                   ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.schedule),
+                    label: Text('统计时区 · $zone'),
+                    onPressed: () async {
+                      final next = await editLabel(
+                        'IANA 时区，例如 Asia/Shanghai',
+                        zone,
+                        100,
+                      );
+                      if (!context.mounted ||
+                          !connected ||
+                          next == null ||
+                          next == zone)
+                        return;
+                      update(() {
+                        zone = next.isEmpty ? 'UTC' : next;
+                        data = fetch();
+                      });
+                    },
+                  ),
                   FutureBuilder<List<Map>>(
                     future: data,
                     builder: (context, result) {
@@ -3648,6 +3672,8 @@ class _ConsoleState extends State<Console> {
                         return Text(
                           result.error.toString().contains('仅默认空间')
                               ? '仅默认空间所有者可查看'
+                              : result.error.toString().contains('时区不可用')
+                              ? '请检查时区名称或改用 UTC。'
                               : '读取统计失败',
                         );
                       final summary = result.requireData.first;
@@ -3668,7 +3694,7 @@ class _ConsoleState extends State<Console> {
                           for (final section in {
                             'byAgent': '按 Agent',
                             'byModel': '按请求模型',
-                            'daily': '按日期（UTC）',
+                            'daily': "按日期（${summary['timeZone'] ?? 'UTC'}）",
                           }.entries) ...[
                             Text(
                               section.value,

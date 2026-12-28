@@ -199,6 +199,7 @@ void main() {
       if (request.url.path == '/api/usage/summary')
         return http.Response(
           jsonEncode({
+            'timeZone': request.url.queryParameters['timeZone'],
             'totals': {
               'inputTokens': 10,
               'outputTokens': 4,
@@ -746,6 +747,14 @@ void main() {
       await tester.tap(find.text('刷新统计'));
       await tester.pumpAndSettle();
       expect(storageReads, 2);
+      await tester.ensureVisible(find.text('统计时区 · UTC'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('统计时区 · UTC'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Asia/Shanghai');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('按日期（Asia/Shanghai）'), findsOneWidget);
       expect(find.textContaining('剩余 75%'), findsNothing);
       await tester.ensureVisible(find.text('查询账户配额'));
       await tester.pumpAndSettle();
@@ -753,7 +762,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('codex · 5h · 剩余 75%'), findsOneWidget);
       expect(find.text('older · 未启用配额查询'), findsOneWidget);
-      expect(storageReads, 2);
+      expect(storageReads, 3);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('补充指令'));
