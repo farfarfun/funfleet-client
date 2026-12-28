@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +92,11 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/sessions/root/export') {
+        return request.url.queryParameters['force'] == 'true'
+            ? http.Response('{}', 413)
+            : http.Response('{"type":"warning","count":20001}', 200);
+      }
       if (request.url.path.startsWith('/api/sessions/draft-')) {
         final id = request.url.pathSegments[2].substring(6);
         draftId ??= id;
@@ -840,6 +847,24 @@ void main() {
       expect(sent.last['allowPeerWrites'], true);
       expect(sent.last.containsKey('fast'), isFalse);
       expect(sent.last.containsKey('model'), isFalse);
+      final platform = debugDefaultTargetPlatformOverride;
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        await tester.ensureVisible(find.byTooltip('会话操作'));
+        await tester.tap(find.byTooltip('会话操作'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('导出会话和草稿（JSON）'));
+        await tester.tap(find.text('导出会话和草稿（JSON）'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('20001'), findsOneWidget);
+        await tester.tap(find.text('继续导出'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('超出 Hub 导出大小限制'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      } finally {
+        debugDefaultTargetPlatformOverride = platform;
+      }
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));

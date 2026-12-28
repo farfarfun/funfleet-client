@@ -2041,7 +2041,84 @@ class _ConsoleState extends State<Console> {
     }
   }
 
+  Future<void> exportSession(String id) async {
+    final url = endpoint('fleet')
+        .resolve('/api/sessions/${Uri.encodeComponent(id)}/export');
+    final auth = headers;
+    final scope = readPrefix;
+    bool current() =>
+        mounted &&
+        connected &&
+        scope == readPrefix &&
+        auth['Authorization'] == headers['Authorization'];
+    var force = false;
+    try {
+      while (current()) {
+        final response = await client
+            .get(force ? url.replace(query: 'force=true') : url, headers: auth)
+            .timeout(const Duration(seconds: 60));
+        if (!current()) return;
+        if (response.statusCode == 413) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('会话超出 Hub 导出大小限制。')));
+          return;
+        }
+        if (response.statusCode != 200) throw const FormatException();
+        final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+        if (data['type'] == 'warning' && !force) {
+          force =
+              await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('导出大型会话？'),
+                  content: Text("共 ${data['count']} 条消息，导出可能占用较多内存。"),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('继续导出'),
+                    ),
+                  ],
+                ),
+              ) ??
+              false;
+          if (!force) return;
+          continue;
+        }
+        if (data['schemaVersion'] != 2 ||
+            data['session']?['id'] != id ||
+            data['messages'] is! List ||
+            data['scratchlist'] is! List)
+          throw const FormatException();
+        final name =
+            'funfleet-${id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}.json';
+        final path = kIsWeb
+            ? name
+            : (await getSaveLocation(suggestedName: name))?.path;
+        if (path == null || !current()) return;
+        await XFile.fromData(
+          response.bodyBytes,
+          mimeType: 'application/json',
+          name: name,
+        ).saveTo(path);
+        return;
+      }
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('会话导出失败，请检查 Hub 版本和保存位置。')),
+        );
+    }
+  }
+
   Future<void> action(Map item, String op) async {
+    if (op == 'export') {
+      await exportSession(item['thread']);
+      return;
+    }
     if (op == 'screen') {
       final scope = readPrefix;
       final uri = endpoint("sessions/${item['thread']}/screen");
@@ -3700,6 +3777,17 @@ class _ConsoleState extends State<Console> {
                           ),
                         ),
                       const PopupMenuItem(value: 'title', child: Text('重命名')),
+                      if (!archived &&
+                          (kIsWeb ||
+                              [
+                                TargetPlatform.linux,
+                                TargetPlatform.windows,
+                                TargetPlatform.macOS,
+                              ].contains(defaultTargetPlatform)))
+                        const PopupMenuItem(
+                          value: 'export',
+                          child: Text('导出会话和草稿（JSON）'),
+                        ),
                       PopupMenuItem(
                         value: 'pinned',
                         child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
