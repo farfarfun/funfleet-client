@@ -215,7 +215,7 @@ void main() {
                   },
                   {
                     'agent': 'codex',
-                    'status': 'ok',
+                    'status': 'error',
                     'planLabel': 'Plus',
                     'note': 'Spend control limit reached',
                     'creditsLabel': '1,234.5 credits · 2 free resets',
@@ -908,6 +908,7 @@ void main() {
       await tester.tap(find.text('查询账户配额'));
       await tester.pumpAndSettle();
       expect(find.text('beta · codex · Plus'), findsOneWidget);
+      expect(find.text('beta · codex · 账户信息读取失败，以下配额仍可用'), findsOneWidget);
       expect(find.text('beta · agy · 配额查询失败，请稍后重试'), findsOneWidget);
       expect(find.text('beta · claude · 自定义服务，无配额窗口'), findsOneWidget);
       expect(find.text('已达到支出上限'), findsOneWidget);

@@ -35,13 +35,14 @@ class QuotaWindows extends StatelessWidget {
                 )
               else if (account['status'] == 'error')
                 Text(
-                  "${machine['machineName']} · ${account['agent']} · 配额查询失败，请稍后重试",
+                  "${machine['machineName']} · ${account['agent']} · ${account['buckets'] is List && account['buckets'].isNotEmpty ? '账户信息读取失败，以下配额仍可用' : '配额查询失败，请稍后重试'}",
                 )
               else if (account['status'] != 'ok')
                 Text(
                   "${machine['machineName']} · ${account['agent']} · 暂无可用配额信息",
-                )
-              else
+                ),
+              if ((account["status"] == "ok" || account["status"] == "error") &&
+                  account["buckets"] is List)
                 for (final bucket in account['buckets']) ...[
                   Text(
                     "${machine['machineName']} · ${account['agent']} · ${bucket['label']} · 剩余 ${(bucket['remainingPercent'] as num).toStringAsFixed(0)}%",
