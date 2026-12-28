@@ -41,6 +41,7 @@ class _ConsoleState extends State<Console> {
   Timer? timer;
   Completer<void>? events;
   bool live = false;
+  String? eventId;
 
   void logout() {
     disconnect();
@@ -64,6 +65,7 @@ class _ConsoleState extends State<Console> {
   void disconnect() {
     timer?.cancel();
     timer = null;
+    eventId = null;
     events?.complete();
     events = null;
     live = false;
@@ -79,6 +81,7 @@ class _ConsoleState extends State<Console> {
         endpoint('events'),
         abortTrigger: stop.future,
       )..headers.addAll(headers);
+      if (eventId != null) request.headers['Last-Event-ID'] = eventId!;
       final response = await client
           .send(request)
           .timeout(const Duration(seconds: 8));
@@ -89,13 +92,16 @@ class _ConsoleState extends State<Console> {
         await response.stream.drain<void>();
         return;
       }
+      String? cursor;
       await for (final line
           in response.stream
               .transform(utf8.decoder)
               .transform(const LineSplitter())
               .timeout(const Duration(seconds: 35))) {
         if (stop.isCompleted || !mounted) return;
+        if (line.startsWith('id: ')) cursor = line.substring(4);
         if (line == 'data: refresh') {
+          eventId = cursor;
           live = true;
           refresh();
         }

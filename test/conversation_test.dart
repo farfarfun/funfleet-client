@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/main.dart';
 import 'package:http/http.dart' as http;
@@ -11,8 +12,19 @@ void main() {
     tester,
   ) async {
     final sent = <Map>[];
+    final cursors = <String?>[];
+    var snapshots = 0;
     final mock = MockClient((request) async {
       expect(request.headers['Authorization'], 'Bearer token');
+      if (request.url.path.endsWith('/events')) {
+        cursors.add(request.headers['Last-Event-ID']);
+        return http.Response(
+          'id: fixture:1\ndata: refresh\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }
+      if (request.url.path.endsWith('/fleet')) snapshots++;
       if (request.method == 'POST') {
         sent.add(jsonDecode(request.body));
         return http.Response('{}', 200);
@@ -50,6 +62,13 @@ void main() {
       await tester.enterText(find.byType(TextField), 'token');
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
+      final first = snapshots;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(snapshots, greaterThan(first));
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpAndSettle();
+      expect(cursors, contains('fixture:1'));
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
       expect(find.text('reply', findRichText: true), findsOneWidget);
@@ -78,7 +97,13 @@ void main() {
       await tester.pumpAndSettle();
       for (final text in ['continue', 'fresh']) {
         await tester.enterText(find.widgetWithText(TextField, '输入消息…'), text);
-        await tester.tap(find.text('发送'));
+        if (text == 'continue') {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        } else {
+          await tester.tap(find.text('发送'));
+        }
         await tester.pumpAndSettle();
         await tester.tap(find.text('新会话'));
         await tester.pumpAndSettle();
