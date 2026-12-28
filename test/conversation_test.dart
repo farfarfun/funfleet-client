@@ -1022,6 +1022,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     String? displayName, summary;
     bool global = false;
+    bool? translate;
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
@@ -1030,6 +1031,11 @@ void main() {
       if (request.url.path == '/api/machines/alpha' &&
           request.method == 'PATCH') {
         displayName = jsonDecode(request.body)['displayName'];
+        return http.Response('{"ok":true}', 200);
+      }
+      if (request.url.path == '/api/v1/sessions/root' &&
+          request.method == 'POST') {
+        translate = jsonDecode(request.body)['translateInput'];
         return http.Response('{"ok":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/pin' &&
@@ -1098,6 +1104,8 @@ void main() {
       return http.Response(
         jsonEncode({
           'readScope': 'space',
+          'translationAvailable': true,
+          'translateInputByDefault': false,
           'machines': [
             {
               'name': 'alpha',
@@ -1115,6 +1123,7 @@ void main() {
               'title': 'Export me',
               'globalPinned': global ? 1 : 0,
               'metadata': {
+                'translateInput': translate,
                 'summary': summary == null ? null : {'text': summary},
               },
               'state': 'done',
@@ -1156,6 +1165,23 @@ void main() {
       expect(find.text('Builder · alpha'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('开启本会话英文翻译'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('开启本会话英文翻译'));
+      await tester.pumpAndSettle();
+      expect(translate, isNull);
+      await tester.tap(find.text('启用'));
+      await tester.pumpAndSettle();
+      expect(translate, isTrue);
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('关闭本会话英文翻译'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('关闭本会话英文翻译'));
+      await tester.pumpAndSettle();
+      expect(translate, isFalse);
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('全局置顶'));
