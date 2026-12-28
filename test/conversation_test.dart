@@ -104,7 +104,7 @@ void main() {
       if (request.url.path == '/api/machines/alpha/pi-models') {
         expectSync(request.method, 'GET');
         return http.Response(
-          '{"success":true,"availableModels":[{"provider":"local","modelId":"demo"}]}',
+          '{"success":true,"availableModels":[{"provider":"local","modelId":"demo","supportedReasoningEfforts":["off","medium","max"]}]}',
           200,
         );
       }
@@ -1161,9 +1161,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('local/demo').last);
       await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(DropdownButtonFormField<String>, '推理强度'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('xhigh'), findsNothing);
+      await tester.tap(find.text('max').last);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('模型设置 local/demo '), findsOneWidget);
+      expect(find.byTooltip('模型设置 local/demo max'), findsOneWidget);
       await tester.tap(find.widgetWithText(DropdownButton<String>, 'pi').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('opencode').last);

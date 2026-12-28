@@ -146,6 +146,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     approvals = [];
     machines = [];
     machine = agent = null;
+    piLevels.clear();
     branchKey = branchBody = null;
     error = retryKey = null;
     retryBody = null;
@@ -465,6 +466,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       ..showSnackBar(SnackBar(content: Text('已切换到 $model')));
   }
 
+  final piLevels = <(String, String), List<String>>{};
+
   Future<void> configure() async {
     final catalog = modelCatalog;
     var choices = catalog;
@@ -510,7 +513,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                             final path = selected == null
                                 ? 'machines/${Uri.encodeComponent(piMachine)}'
                                 : 'sessions/${Uri.encodeComponent(selected!)}';
-                            List<String> ids = [];
+                            final levels = <String, List<String>>{};
                             try {
                               final response = await client
                                   .get(
@@ -523,17 +526,35 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 final data = jsonDecode(
                                   utf8.decode(response.bodyBytes),
                                 );
-                                ids = [
-                                  for (final item in data['availableModels'])
-                                    "${item['provider']}/${item['modelId']}",
-                                ];
+                                for (final item in data['availableModels']) {
+                                  final id =
+                                      "${item['provider']}/${item['modelId']}";
+                                  final supported =
+                                      item['supportedReasoningEfforts']
+                                          as List?;
+                                  levels[id] = [
+                                    '',
+                                    ...(supported?.whereType<String>() ??
+                                        ['low', 'medium', 'high']),
+                                  ];
+                                }
                               }
                             } catch (_) {
                               // Manual model entry remains available when the runner cannot list models.
                             }
                             if (context.mounted)
                               update(() {
-                                choices = ids;
+                                choices = levels.keys.toList();
+                                piLevels.removeWhere(
+                                  (key, _) => key.$1 == piMachine,
+                                );
+                                for (final entry in levels.entries) {
+                                  piLevels[(piMachine, entry.key)] =
+                                      entry.value;
+                                }
+                                if (!levelsFor(name).contains(level))
+                                  level = '';
+                                selection++;
                                 loadingModels = false;
                               });
                           },
@@ -582,7 +603,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 if (agent != null && !['codex', 'claude', 'pi'].contains(agent))
                   const Text('ACP 仅接受已声明的推理强度。若不支持，该轮会在发送前失败。'),
                 DropdownButtonFormField<String>(
-                  key: ValueKey(name),
+                  key: ValueKey((name, selection)),
                   initialValue: levelsFor(name).contains(level) ? level : '',
                   decoration: const InputDecoration(labelText: '推理强度'),
                   items: [
@@ -5739,6 +5760,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   List<String> get effortLevels => levelsFor(model);
 
   List<String> levelsFor(String id) {
+    if (agent == 'pi' && machine != null)
+      return piLevels[(machine!, id)] ??
+          ['', 'off', 'minimal', 'low', 'medium', 'high'];
     if (agent == 'codex') {
       final catalog = currentMachine?['codexCatalog'] as List?;
       final entry = catalog
