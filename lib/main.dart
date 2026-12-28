@@ -96,6 +96,7 @@ class _ConsoleState extends State<Console> {
     viaTelegram = viaPasskey = false;
     owner = false;
     readPrefix = null;
+    draftUploads = false;
     maxUploadBytes = maxInlineBytes = 1048576;
     bearer = null;
     pairedOrigin = null;
@@ -535,7 +536,9 @@ class _ConsoleState extends State<Console> {
   List notes = [];
   String? noteKey, noteBody;
   int maxInlineBytes = 1048576, maxUploadBytes = 1048576;
-  int get fileLimit => selected == null ? maxInlineBytes : maxUploadBytes;
+  bool draftUploads = false;
+  int get fileLimit =>
+      selected == null && !draftUploads ? maxInlineBytes : maxUploadBytes;
   final files = <Map<String, String>>[];
   final fileDrafts = <String?, List<Map<String, String>>>{};
 
@@ -2432,6 +2435,7 @@ class _ConsoleState extends State<Console> {
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (uri != snapshot) return;
       maxInlineBytes = inlineLimit(data['maxInlineBytes']);
+      draftUploads = data['draftUploads'] == true;
       final uploadLimit = data['maxUploadBytes'];
       maxUploadBytes = uploadLimit is int
           ? uploadLimit.clamp(maxInlineBytes, 50 * 1048576).toInt()
@@ -2644,11 +2648,10 @@ class _ConsoleState extends State<Console> {
         (n, f) => n + attachmentSize(f['data']!),
       );
       if (size > maxInlineBytes) {
-        if (thread == null || size > maxUploadBytes)
-          throw const FormatException();
+        if (key == null || size > fileLimit) throw const FormatException();
         await withStagedFiles(
           client,
-          target.resolve('/api/sessions/$thread/'),
+          target.resolve('/api/sessions/${thread ?? 'draft-$key'}/'),
           auth,
           pending,
           current,
