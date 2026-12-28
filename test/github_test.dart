@@ -53,6 +53,7 @@ void main() {
       final calls = <String>[];
       final client = MockClient((req) async {
         calls.add(req.method);
+        expectSync(req.followRedirects, isFalse);
         expectSync(req.headers['Authorization'], 'Bearer fixture');
         if (req.method == 'PUT') {
           expectSync(jsonDecode(req.body), {

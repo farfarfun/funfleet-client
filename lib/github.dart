@@ -54,23 +54,27 @@ class _GithubCredentialState extends State<GithubCredential> {
       token.clear();
     });
     try {
-      final request = switch (method) {
-        'PUT' => client.put(
-          uri,
-          headers: {...headers, 'Content-Type': 'application/json'},
-          body: jsonEncode({'token': value, 'expectedRevision': revision}),
+      final target = switch (method) {
+        'DELETE' => uri.replace(
+          queryParameters: {'expectedRevision': '$revision'},
         ),
-        'DELETE' => client.delete(
-          uri.replace(queryParameters: {'expectedRevision': '$revision'}),
-          headers: headers,
-        ),
-        'POST' => client.post(
-          uri.replace(path: '${uri.path}/recheck'),
-          headers: headers,
-        ),
-        _ => client.get(uri, headers: headers),
+        'POST' => uri.replace(path: '${uri.path}/recheck'),
+        _ => uri,
       };
-      final response = await request.timeout(const Duration(seconds: 20));
+      final request = http.Request(method, target)
+        ..followRedirects = false
+        ..headers.addAll(headers);
+      if (method == 'PUT') {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = jsonEncode({
+          'token': value,
+          'expectedRevision': revision,
+        });
+      }
+      final response = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 20));
       if (!mounted) return;
       if (response.statusCode == 200 || response.statusCode == 409) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
