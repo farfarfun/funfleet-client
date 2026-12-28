@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -570,7 +571,21 @@ class _ConsoleState extends State<Console> {
     setState(() => scheduled = when);
   }
 
-  final base = const String.fromEnvironment('HUB_URL');
+  static const preset = String.fromEnvironment('HUB_URL');
+  final server = TextEditingController(text: preset);
+  String get base => kIsWeb ? preset : server.text.trim();
+  bool get validServer {
+    if (kIsWeb) return true;
+    final uri = Uri.tryParse(base);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        !uri.hasQuery &&
+        !uri.hasFragment &&
+        (uri.path.isEmpty || uri.path == '/');
+  }
+
   Uri endpoint(String path) => Uri.parse(
     base.isEmpty
         ? Uri.base.hasAuthority && Uri.base.scheme.startsWith('http')
@@ -587,12 +602,17 @@ class _ConsoleState extends State<Console> {
   void dispose() {
     disconnect();
     client.close();
+    server.dispose();
     token.dispose();
     prompt.dispose();
     super.dispose();
   }
 
   Future<void> refresh() async {
+    if (!validServer) {
+      setState(() => error = '请填写可信 Hub 的 HTTPS 地址，不含路径、参数或凭据');
+      return;
+    }
     if (refreshing) {
       reload = true;
       return;
@@ -719,6 +739,19 @@ class _ConsoleState extends State<Console> {
             ),
             const Text('多机 Agent 控制台', textAlign: TextAlign.center),
             const SizedBox(height: 30),
+            if (!kIsWeb) ...[
+              TextField(
+                controller: server,
+                enabled: !refreshing,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Hub 地址',
+                  hintText: 'https://hub.example.com',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextField(
               controller: token,
               obscureText: true,
