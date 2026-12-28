@@ -2156,7 +2156,7 @@ class _ConsoleState extends State<Console> {
     if (op == 'screen') {
       final scope = readPrefix;
       final uri = endpoint("sessions/${item['thread']}/screen");
-      Stream<String> frames() async* {
+      Stream<(String, String?)> frames() async* {
         while (mounted && connected && scope == readPrefix) {
           try {
             final response = await client
@@ -2164,13 +2164,21 @@ class _ConsoleState extends State<Console> {
                 .timeout(const Duration(seconds: 5));
             if (!mounted || !connected || scope != readPrefix) return;
             if (response.statusCode == 404) {
-              yield '终端未共享或已停止。请在执行机使用 funfleet terminal 和 --share-tmux 主动共享。';
+              yield (
+                '终端未共享或已停止。请在执行机使用 funfleet terminal 和 --share-tmux 主动共享。',
+                null,
+              );
               return;
             }
             if (response.statusCode != 200) throw const FormatException();
-            yield jsonDecode(utf8.decode(response.bodyBytes))['text'] as String;
+            final frame = jsonDecode(utf8.decode(response.bodyBytes));
+            final size = switch (frame) {
+              {'cols': int cols, 'rows': int rows} => '$cols × $rows',
+              _ => null,
+            };
+            yield (frame['text'] as String, size);
           } catch (_) {
-            yield '终端连接已断开';
+            yield ('终端连接已断开', null);
             return;
           }
           await Future<void>.delayed(const Duration(seconds: 1));
@@ -2185,19 +2193,27 @@ class _ConsoleState extends State<Console> {
           content: SizedBox(
             width: 800,
             height: 480,
-            child: StreamBuilder<String>(
+            child: StreamBuilder<(String, String?)>(
               stream: stream,
-              builder: (context, snapshot) => SingleChildScrollView(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SelectableText(
-                    snapshot.data ?? '正在连接…',
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
+              builder: (context, snapshot) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (snapshot.data?.$2 case final size?) Text(size),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SelectableText(
+                          snapshot.data?.$1 ?? '正在连接…',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
