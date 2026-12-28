@@ -1107,7 +1107,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     );
   }
 
-  bool canTranscribe = false;
+  List transcriptionProviders = const [];
+  bool get canTranscribe => owner && transcriptionProviders.isNotEmpty;
 
   Future<void> transcribeAudio() async {
     if (!canTranscribe || sending || scratch || speech != null) return;
@@ -1140,32 +1141,40 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (type == null || length == 0 || length > 25 * 1024 * 1024)
         throw const FormatException();
       if (!current()) return;
-      final approved = await showDialog<bool>(
+      final choices = transcriptionProviders;
+      final provider = await showDialog<String>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: const Text('转写音频到草稿？'),
-          content: Text(
-            '将把 ${picked.single.name} 上传至 ${uri.host} 并交给 Hub 配置的转写服务，可能产生费用。转写结果不会自动发送。',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '将把 ${picked.single.name} 上传至 ${uri.host} 并交给所选转写服务，可能产生费用。转写结果不会自动发送。',
+              ),
+              for (final item in choices)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, item['id'] as String),
+                  child: Text("上传并转写 · ${item['label']}"),
+                ),
+            ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('取消'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('上传并转写'),
-            ),
           ],
         ),
       );
-      if (approved != true || !current()) return;
+      if (provider == null || !current()) return;
       final bytes = await picked.single.readAsBytes();
       if (!current() || bytes.length != length) return;
       final request = http.MultipartRequest('POST', uri)
         ..followRedirects = false
         ..headers['Authorization'] = headers['Authorization']!
-        ..fields.addAll({'provider': 'openai-compatible', 'mode': 'standard'})
+        ..fields.addAll({'provider': provider, 'mode': 'standard'})
         ..files.add(
           http.MultipartFile.fromBytes(
             'file',
@@ -3000,7 +3009,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
-      canTranscribe = owner && data['transcriptionAvailable'] == true;
+      transcriptionProviders =
+          data['transcriptionProviders'] as List? ?? const [];
       translationAvailable = data['translationAvailable'] == true;
       translateDefault = data['translateInputByDefault'] == true;
       if (selected != null && data.containsKey('worktree')) {

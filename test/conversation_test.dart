@@ -399,7 +399,10 @@ void main() {
           'desktopView':
               desktop && request.url.queryParameters['thread'] == 'root',
           'owner': exchanges == 2,
-          'transcriptionAvailable': true,
+          'transcriptionProviders': [
+            {'id': 'deepgram', 'label': 'Deepgram'},
+            {'id': 'openai-compatible', 'label': '内网服务'},
+          ],
           'readScope': 'space',
           'maxInlineBytes': 4,
           'maxUploadBytes': 5,
@@ -981,7 +984,7 @@ void main() {
           chooser.name = 'private.wav';
           final beforeVoice = sent.length;
           await tester.enterText(input, 'draft ');
-          for (final action in ['取消', '上传并转写']) {
+          for (final action in ['取消', '上传并转写 · 内网服务']) {
             await tester.ensureVisible(find.byTooltip('转写音频文件'));
             await tester.pumpAndSettle();
             await tester.tap(find.byTooltip('转写音频文件'));
