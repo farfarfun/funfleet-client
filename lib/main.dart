@@ -1419,7 +1419,15 @@ class _ConsoleState extends State<Console> {
       await update("${m['id']}/queue", {'prompt': result});
   }
 
-  Future<void> importOpenCode() async {
+  static const historySources = {
+    'opencode': 'OpenCode',
+    'pi': 'Pi',
+    'claude': 'Claude',
+  };
+
+  Future<void> importHistory() async {
+    final source = agent!;
+    final name = historySources[source]!;
     final hub = endpoint('fleet');
     final scope = readPrefix;
     final query = {'machineId': machine!, 'cwd': workspaceName};
@@ -1431,10 +1439,10 @@ class _ConsoleState extends State<Console> {
         machine == query['machineId'] &&
         workspaceName == query['cwd'] &&
         selected == null &&
-        agent == 'opencode';
+        agent == source;
     setState(() => sending = true);
     try {
-      final endpoint = hub.resolve('/api/opencode/');
+      final endpoint = hub.resolve('/api/$source/');
       final response = await client
           .get(
             endpoint.resolve('sessions').replace(queryParameters: query),
@@ -1448,7 +1456,7 @@ class _ConsoleState extends State<Console> {
       final id = await showDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
-          title: const Text('导入 OpenCode 历史'),
+          title: Text('导入 $name 历史'),
           children: [
             Padding(
               padding: const EdgeInsets.all(16),
@@ -1510,9 +1518,7 @@ class _ConsoleState extends State<Console> {
     } catch (_) {
       if (mounted && current())
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('未确认导入。请检查 Runner 是否已开启 OpenCode 历史共享，再刷新会话列表。'),
-          ),
+          SnackBar(content: Text('未确认导入。请检查 Runner 是否已开启 $name 历史共享，再刷新会话列表。')),
         );
     } finally {
       if (mounted) setState(() => sending = false);
@@ -3717,7 +3723,7 @@ class _ConsoleState extends State<Console> {
                   }),
           ),
         if (selected == null &&
-            agent == 'opencode' &&
+            historySources.containsKey(agent) &&
             machines.any(
               (m) =>
                   m['name'] == machine && m['online'] == 1 && m['project'] == 1,
@@ -3725,9 +3731,9 @@ class _ConsoleState extends State<Console> {
             parent == null &&
             worktree == null)
           TextButton.icon(
-            onPressed: sending ? null : importOpenCode,
+            onPressed: sending ? null : importHistory,
             icon: const Icon(Icons.history),
-            label: const Text('导入 OpenCode 历史'),
+            label: Text('导入 ${historySources[agent]} 历史'),
           ),
         if (desktopView && selected != null)
           const Text('Codex 桌面只读记录 · 仅同步已完成的文字对话'),

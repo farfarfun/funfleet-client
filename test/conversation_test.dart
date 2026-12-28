@@ -870,97 +870,106 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }, () => mock);
   });
-  testWidgets(
-    'OpenCode import needs an explicit choice and opens archived history',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      var imports = 0;
-      const scope = {'machineId': 'alpha', 'cwd': 'default'};
-      final mock = MockClient((request) async {
-        http.Response reply(Map body) => http.Response(jsonEncode(body), 200);
-        switch (request.url.path) {
-          case '/api/auth':
-            return reply({'token': 'signed'});
-          case '/api/v1/events':
-            return http.Response('', 503);
-          case '/api/opencode/sessions':
-            expectSync(request.url.queryParameters, scope);
-            return reply({
-              'sessions': [
-                {'id': 'ses_test', 'title': 'Sample'},
-              ],
-            });
-          case '/api/opencode/import-sessions':
-            expectSync(jsonDecode(request.body), {
-              ...scope,
-              'sessionIds': ['ses_test'],
-            });
-            imports++;
-            return reply({
-              'success': true,
-              'results': [
-                {'hapiSessionId': 'imported'},
-              ],
-            });
-          default:
-            return reply({
-              'machines': [
-                {
-                  'name': 'alpha',
-                  'online': 1,
-                  'project': 1,
-                  'agents': ['opencode'],
-                },
-              ],
-              'sessions': [
-                if (imports > 0)
+  for (final (source, name) in [
+    ('opencode', 'OpenCode'),
+    ('pi', 'Pi'),
+    ('claude', 'Claude'),
+  ]) {
+    testWidgets(
+      '$name import needs an explicit choice and opens archived history',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        var imports = 0;
+        const scope = {'machineId': 'alpha', 'cwd': 'default'};
+        final mock = MockClient((request) async {
+          http.Response reply(Map body) => http.Response(jsonEncode(body), 200);
+          switch (request.url.path.replaceFirst(
+            '/api/$source/',
+            '/api/history/',
+          )) {
+            case '/api/auth':
+              return reply({'token': 'signed'});
+            case '/api/v1/events':
+              return http.Response('', 503);
+            case '/api/history/sessions':
+              expectSync(request.url.queryParameters, scope);
+              return reply({
+                'sessions': [
+                  {'id': 'ses_test', 'title': 'Sample'},
+                ],
+              });
+            case '/api/history/import-sessions':
+              expectSync(jsonDecode(request.body), {
+                ...scope,
+                'sessionIds': ['ses_test'],
+              });
+              imports++;
+              return reply({
+                'success': true,
+                'results': [
+                  {'hapiSessionId': 'imported'},
+                ],
+              });
+            default:
+              return reply({
+                'machines': [
                   {
-                    'thread': 'imported',
-                    'machine': 'alpha',
-                    'agent': 'opencode',
-                    'title': 'Sample',
-                    'archived': 1,
-                    'state': 'done',
-                    'resumable': 1,
+                    'name': 'alpha',
+                    'online': 1,
+                    'project': 1,
+                    'agents': [source],
                   },
-              ],
-              'messages': [
-                if (request.url.queryParameters['thread'] == 'imported')
-                  {
-                    'id': 'imported',
-                    'state': 'done',
-                    'prompt': 'first',
-                    'output': 'imported answer',
-                  },
-              ],
-              'approvals': [],
-            });
-        }
-      });
-      await http.runWithClient(() async {
-        await tester.pumpWidget(const Fleet());
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Hub 地址'),
-          'https://fixture.example',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Hub 访问令牌'),
-          'token',
-        );
-        await tester.tap(find.text('连接 Hub'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('导入 OpenCode 历史'));
-        await tester.pumpAndSettle();
-        expect(imports, 0);
-        await tester.tap(find.text('导入 · Sample'));
-        await tester.pumpAndSettle();
-        expect(imports, 1);
-        expect(
-          find.text('imported answer', findRichText: true),
-          findsOneWidget,
-        );
-        await tester.pumpWidget(const SizedBox());
-      }, () => mock);
-    },
-  );
+                ],
+                'sessions': [
+                  if (imports > 0)
+                    {
+                      'thread': 'imported',
+                      'machine': 'alpha',
+                      'agent': source,
+                      'title': 'Sample',
+                      'archived': 1,
+                      'state': 'done',
+                      'resumable': 1,
+                    },
+                ],
+                'messages': [
+                  if (request.url.queryParameters['thread'] == 'imported')
+                    {
+                      'id': 'imported',
+                      'state': 'done',
+                      'prompt': 'first',
+                      'output': 'imported answer',
+                    },
+                ],
+                'approvals': [],
+              });
+          }
+        });
+        await http.runWithClient(() async {
+          await tester.pumpWidget(const Fleet());
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Hub 地址'),
+            'https://fixture.example',
+          );
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Hub 访问令牌'),
+            'token',
+          );
+          await tester.tap(find.text('连接 Hub'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('导入 $name 历史'));
+          await tester.pumpAndSettle();
+          expect(imports, 0);
+          await tester.tap(find.text('导入 · Sample'));
+          await tester.pumpAndSettle();
+          expect(imports, 1);
+          expect(
+            find.text('imported answer', findRichText: true),
+            findsOneWidget,
+          );
+          await tester.pumpWidget(const SizedBox());
+        }, () => mock);
+      },
+    );
+  }
 }
