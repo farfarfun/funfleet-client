@@ -2750,8 +2750,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     }
     if (op == 'screen') {
       final scope = readPrefix;
-      final uri = endpoint("sessions/${item['thread']}/screen");
-      Stream<(TextSpan, String?, String?)> frames() async* {
+      Uri terminalUri(int slot) => endpoint(
+        "sessions/${item['thread']}/${slot == 1 ? 'screen' : 'screens/$slot'}",
+      );
+      Stream<(TextSpan, String?, String?)> frames(Uri uri) async* {
         while (mounted && connected && scope == readPrefix) {
           try {
             final response = await client
@@ -2817,81 +2819,119 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         }
       }
 
-      final stream = frames();
+      var slot = 1;
+      var stream = frames(terminalUri(slot));
       await showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text("共享终端 · ${item['machine']}"),
-          content: SizedBox(
-            width: 800,
-            height: 480,
-            child: StreamBuilder<(TextSpan, String?, String?)>(
-              stream: stream,
-              builder: (context, snapshot) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            final uri = terminalUri(slot);
+            return AlertDialog(
+              title: Row(
                 children: [
-                  if (snapshot.data?.$2 case final size?) Text(size),
                   Expanded(
-                    child: SingleChildScrollView(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: SelectableText.rich(
-                          snapshot.data?.$1 ?? const TextSpan(text: '正在连接…'),
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13,
+                    child: Text(
+                      "共享终端 · ${item['machine']}",
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownButton<int>(
+                    value: slot,
+                    items: [
+                      for (var number = 1; number <= 4; number++)
+                        DropdownMenuItem(
+                          value: number,
+                          child: Text('终端 $number'),
+                        ),
+                    ],
+                    onChanged: (next) {
+                      if (next == null || next == slot) return;
+                      update(() {
+                        slot = next;
+                        stream = frames(terminalUri(slot));
+                      });
+                    },
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 800,
+                height: 480,
+                child: StreamBuilder<(TextSpan, String?, String?)>(
+                  key: ValueKey(slot),
+                  stream: stream,
+                  builder: (context, snapshot) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (snapshot.data?.$2 case final size?) Text(size),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SelectableText.rich(
+                              snapshot.data?.$1 ??
+                                  const TextSpan(text: '正在连接…'),
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 13,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                  if (snapshot.data?.$3 case final challenge?)
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: TerminalInput(
-                          challenge: challenge,
-                          send: (code, nonce, input) async {
-                            if (!mounted ||
-                                !connected ||
-                                scope != readPrefix ||
-                                snapshot.data?.$3 != nonce)
-                              return false;
-                            try {
-                              final request =
-                                  http.Request(
-                                      'POST',
-                                      uri.replace(path: '${uri.path}/input'),
-                                    )
-                                    ..followRedirects = false
-                                    ..headers.addAll(headers)
-                                    ..body = jsonEncode({
-                                      'code': code,
-                                      'challenge': nonce,
-                                      'input': input,
-                                    });
-                              final response = await client
-                                  .send(request)
-                                  .then(http.Response.fromStream)
-                                  .timeout(const Duration(seconds: 5));
-                              return response.statusCode == 200 &&
-                                  jsonDecode(response.body)['queued'] == true;
-                            } catch (_) {
-                              return false;
-                            }
-                          },
+                      if (snapshot.data?.$3 case final challenge?)
+                        Flexible(
+                          child: SingleChildScrollView(
+                            child: TerminalInput(
+                              challenge: challenge,
+                              send: (code, nonce, input) async {
+                                if (!mounted ||
+                                    !connected ||
+                                    scope != readPrefix ||
+                                    !context.mounted ||
+                                    snapshot.data?.$3 != nonce)
+                                  return false;
+                                try {
+                                  final request =
+                                      http.Request(
+                                          'POST',
+                                          uri.replace(
+                                            path: '${uri.path}/input',
+                                          ),
+                                        )
+                                        ..followRedirects = false
+                                        ..headers.addAll(headers)
+                                        ..body = jsonEncode({
+                                          'code': code,
+                                          'challenge': nonce,
+                                          'input': input,
+                                        });
+                                  final response = await client
+                                      .send(request)
+                                      .then(http.Response.fromStream)
+                                      .timeout(const Duration(seconds: 5));
+                                  return response.statusCode == 200 &&
+                                      jsonDecode(response.body)['queued'] ==
+                                          true;
+                                } catch (_) {
+                                  return false;
+                                }
+                              },
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
-            ),
-          ],
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('关闭'),
+                ),
+              ],
+            );
+          },
         ),
       );
       return;

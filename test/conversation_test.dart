@@ -153,6 +153,12 @@ void main() {
           headers: {'content-type': 'text/event-stream'},
         );
       }
+      if (request.url.path == '/api/v1/sessions/root/screens/2') {
+        return http.Response(
+          '{"text":"second","cols":80,"rows":24,"readOnly":false,"challenge":"two"}',
+          200,
+        );
+      }
       if (request.url.path == '/api/v1/sessions/root/screen') {
         return http.Response(
           '{"text":"pane fixture","runs":[{"text":"pane fixture","fg":16711680,"bold":true,"italic":true,"underline":true}],"cols":92,"rows":12,"readOnly":true}',
@@ -1137,6 +1143,18 @@ void main() {
         pane.textSpan!.children!.single.style!.fontWeight,
         FontWeight.bold,
       );
+      await tester.tap(find.text('终端 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('终端 2').last);
+      await tester.pumpAndSettle();
+      expect(find.text('80 × 24'), findsOneWidget);
+      expect(find.text('92 × 12'), findsNothing);
+      expect(find.text('执行机临时码'), findsOneWidget);
+      await tester.tap(find.text('终端 2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('终端 1').last);
+      await tester.pumpAndSettle();
+      expect(find.text('执行机临时码'), findsNothing);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
