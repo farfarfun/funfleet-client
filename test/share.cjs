@@ -6,7 +6,15 @@ const {chromium} = require('playwright-core');
   try {
     const page = await browser.newPage();
     const origin = 'http://127.0.0.1:8301';
-    await page.goto(origin);
+    await page.route('**/flutter_bootstrap.js', route => route.fulfill({body:'',contentType:'text/javascript'}));
+    await page.goto(origin + '/#hub=https%3A%2F%2Fother.example&token=fixture');
+    assert.equal(page.url(), origin + '/');
+    assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), null);
+    await page.goto(origin + '/?pairing#hub=' + encodeURIComponent(origin) + '&token=fixture');
+    assert.equal(page.url(), origin + '/');
+    assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), 'fixture');
+    await page.unroute('**/flutter_bootstrap.js');
+    assert.equal(await page.evaluate(() => window.funfleetTakePairingToken()), null);
     const manifest = await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
       return (await fetch(document.querySelector('link[rel=manifest]').href)).json();

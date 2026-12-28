@@ -49,6 +49,8 @@ class _ConsoleState extends State<Console> {
 
   void logout() {
     disconnect();
+    bearer = null;
+    renewAt = null;
     token.clear();
     prompt.clear();
     connected = false;
@@ -151,6 +153,7 @@ class _ConsoleState extends State<Console> {
   @override
   void initState() {
     super.initState();
+    token.text = takePairingToken() ?? "";
     final shared = sharedText();
     if (shared != null && utf8.encode(shared).length <= 16384)
       incoming = shared;
@@ -963,7 +966,7 @@ class _ConsoleState extends State<Console> {
         : base,
   ).resolve('/api/v1/$path');
   Map<String, String> get headers => {
-    'Authorization': 'Bearer ${token.text.trim()}',
+    'Authorization': 'Bearer $bearer',
     'Content-Type': 'application/json',
   };
 
@@ -975,6 +978,27 @@ class _ConsoleState extends State<Console> {
     token.dispose();
     prompt.dispose();
     super.dispose();
+  }
+
+  String? bearer;
+  DateTime? renewAt;
+  Future<bool> exchange() async {
+    final request = http.Request('POST', endpoint('fleet').resolve('/api/auth'))
+      ..followRedirects = false
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'accessToken': token.text.trim()});
+    final response = await client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 8));
+    if (!mounted) return false;
+    if (response.statusCode == 401) return false;
+    if (response.statusCode != 200) throw const FormatException();
+    final result = jsonDecode(response.body)['token'] as String;
+    if (result.isEmpty) throw const FormatException();
+    bearer = result;
+    renewAt = DateTime.now().add(const Duration(hours: 3, minutes: 58));
+    return true;
   }
 
   Future<void> refresh() async {
@@ -989,9 +1013,22 @@ class _ConsoleState extends State<Console> {
     final uri = snapshot;
     setState(() => refreshing = true);
     try {
-      final response = await client
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 8));
+      final renew =
+          !connected || renewAt == null || !DateTime.now().isBefore(renewAt!);
+      if (renew && !await exchange()) {
+        if (mounted) {
+          logout();
+          error = '访问令牌无效';
+        }
+        return;
+      }
+      Future<http.Response> load() =>
+          client.get(uri, headers: headers).timeout(const Duration(seconds: 8));
+      var response = await load();
+      if (!mounted) return;
+      if (response.statusCode == 401 && !renew && await exchange()) {
+        response = await load();
+      }
       if (!mounted) return;
       if (response.statusCode == 401) {
         logout();

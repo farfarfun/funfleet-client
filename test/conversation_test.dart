@@ -15,12 +15,19 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final sent = <Map>[];
     final cursors = <String?>[];
+    var exchanges = 0;
     var snapshots = 0;
     var reads = 0;
     var activeFilter = false;
     final mock = MockClient((request) async {
       expectSync(request.url.origin, 'https://fixture.example');
-      expectSync(request.headers['Authorization'], 'Bearer token');
+      if (request.url.path == '/api/auth') {
+        expectSync(jsonDecode(request.body), {'accessToken': 'token'});
+        expectSync(request.headers['Authorization'], isNull);
+        exchanges++;
+        return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
+      }
+      expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
       if (request.url.path.endsWith('/events')) {
         cursors.add(request.headers['Last-Event-ID']);
         if (cursors.length == 1)
@@ -61,6 +68,7 @@ void main() {
         );
       if (request.url.path.endsWith('/fleet')) {
         snapshots++;
+        if (snapshots == 2) return http.Response("", 401);
         activeFilter = request.url.queryParameters['active'] == 'true';
       }
       if (request.method == 'PUT' &&
@@ -186,6 +194,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(cursors, contains('fixture:1'));
+      expect(exchanges, 2);
       await tester.tap(find.text('全部会话').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('运行中和排队中').last);
