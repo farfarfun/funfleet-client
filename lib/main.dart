@@ -1616,6 +1616,13 @@ class _ConsoleState extends State<Console> {
     return "输入 ${usage['inputTokens']} · 输出 $output$rate$context";
   }
 
+  String jobSummary(Map job) {
+    final done = job['done'];
+    final total = job['total'];
+    final meter = done != null && total != null ? ' · $done/$total' : '';
+    return "\n${job['stale'] == 1 ? '心跳超时' : '后台运行'} · ${job['label']}$meter";
+  }
+
   Widget sidebar() => Material(
     color: const Color(0xff12213a),
     child: Theme(
@@ -1761,7 +1768,7 @@ class _ConsoleState extends State<Console> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  "${s['machine']} · ${s['agent']} · ${s['state']}",
+                  "${s['machine']} · ${s['agent']} · ${s['state']}${s['attachedJob'] == null ? '' : jobSummary(s['attachedJob'])}",
                 ),
                 trailing: PopupMenuButton<String>(
                   enabled: !sending,

@@ -132,6 +132,12 @@ void main() {
               'thread': 'root',
               'workspace': 'docs',
               'title': 'Example',
+              'attachedJob': {
+                'label': 'import',
+                'stale': 1,
+                'done': 2,
+                'total': 10,
+              },
               'machine': 'alpha',
               'agent': 'codex',
               'state': 'done',
@@ -247,6 +253,7 @@ void main() {
         (await SharedPreferences.getInstance()).getString('sessionFilter'),
         'active',
       );
+      expect(find.textContaining('心跳超时 · import · 2/10'), findsOneWidget);
       expect(reads, 0);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.tap(find.text('Example'));
