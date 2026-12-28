@@ -40,7 +40,58 @@ class _ConsoleState extends State<Console> {
   String? error, machine, agent, selected, retryKey, retryBody;
   List machines = [], sessions = [], messages = [];
   bool archived = false, reload = false;
-  String search = '';
+  String search = '', filter = 'all', model = '', effort = '';
+  Future<void> configure() async {
+    var name = model;
+    var level = effort;
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('模型设置'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                initialValue: model,
+                maxLength: 100,
+                decoration: const InputDecoration(labelText: '模型 ID（留空使用默认值）'),
+                onChanged: (value) => name = value.trim(),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: effort,
+                decoration: const InputDecoration(labelText: '推理强度'),
+                items: [
+                  for (final key in ['', 'low', 'medium', 'high'])
+                    DropdownMenuItem(
+                      value: key,
+                      child: Text(key.isEmpty ? '默认' : key),
+                    ),
+                ],
+                onChanged: (value) => level = value ?? '',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (save == true && mounted)
+      setState(() {
+        model = name;
+        effort = level;
+      });
+  }
+
   int offset = 0;
   final pages = <int>[];
   DateTime? scheduled;
@@ -48,6 +99,7 @@ class _ConsoleState extends State<Console> {
   Uri get snapshot => endpoint('fleet').replace(
     queryParameters: {
       'q': search,
+      if (filter != 'all') filter: 'true',
       'offset': '$offset',
       'archived': '$archived',
       if (selected != null) 'thread': selected!,
@@ -56,6 +108,7 @@ class _ConsoleState extends State<Console> {
   );
 
   void select([Map? item]) {
+    model = effort = '';
     selected = item?['thread'];
     messages = [];
     pages.clear();
@@ -71,19 +124,19 @@ class _ConsoleState extends State<Console> {
     refresh();
   }
 
-  Future<void> update(String path, Map data) async {
+  Future<void> update(String path, Map data, {bool remove = false}) async {
     setState(() => sending = true);
     try {
-      final res = await client
-          .post(
-            endpoint('sessions/$path'),
-            headers: headers,
-            body: jsonEncode(data),
-          )
-          .timeout(const Duration(seconds: 8));
+      final uri = endpoint('sessions/$path');
+      final res =
+          await (remove
+                  ? client.delete(uri, headers: headers)
+                  : client.post(uri, headers: headers, body: jsonEncode(data)))
+              .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (res.statusCode != 200) throw const FormatException();
-      if (data.containsKey('archived') && path == selected) select();
+      if ((remove || data.containsKey('archived')) && path == selected)
+        select();
       await refresh();
     } catch (_) {
       if (mounted)
@@ -96,6 +149,28 @@ class _ConsoleState extends State<Console> {
   }
 
   Future<void> action(Map item, String op) async {
+    if (op == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('永久删除已归档会话？'),
+          content: Text('将从 Hub 删除「${item["title"]}」的全部消息。执行机上的原生记录会保留。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('永久删除'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && mounted)
+        await update(item['thread'], {}, remove: true);
+      return;
+    }
     if (op != 'title') {
       return update(item['thread'], {op: item[op] != 1});
     }
@@ -242,6 +317,8 @@ class _ConsoleState extends State<Console> {
       'machine': machine,
       'agent': agent,
       'prompt': prompt.text.trim(),
+      if (model.isNotEmpty) 'model': model,
+      if (effort.isNotEmpty) 'effort': effort,
       if (selected != null) 'thread': selected,
       if (scheduled != null)
         'scheduled': scheduled!.millisecondsSinceEpoch ~/ 1000,
@@ -267,6 +344,7 @@ class _ConsoleState extends State<Console> {
       scheduled = null;
       archived = false;
       offset = 0;
+      filter = 'all';
       search = '';
       retryBody = null;
       prompt.clear();
@@ -392,6 +470,19 @@ class _ConsoleState extends State<Console> {
                     select();
                   }),
           ),
+          DropdownButton<String>(
+            value: filter,
+            isExpanded: true,
+            items: const [
+              DropdownMenuItem(value: 'all', child: Text('全部会话')),
+              DropdownMenuItem(value: 'unread', child: Text('仅未读')),
+              DropdownMenuItem(value: 'active', child: Text('运行中和排队中')),
+            ],
+            onChanged: (value) => navigate(() {
+              filter = value!;
+              offset = 0;
+            }),
+          ),
           if (offset > 0)
             TextButton(
               onPressed: () => navigate(() => offset -= 40),
@@ -403,7 +494,7 @@ class _ConsoleState extends State<Console> {
               selectedTileColor: Colors.white12,
               selectedColor: Colors.white,
               title: Text(
-                "${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
+                "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 ? '★ ' : ''}${s['title']}",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -412,6 +503,12 @@ class _ConsoleState extends State<Console> {
                 enabled: !sending,
                 onSelected: (op) => action(s, op),
                 itemBuilder: (_) => [
+                  if (archived)
+                    const PopupMenuItem(value: 'delete', child: Text('永久删除')),
+                  PopupMenuItem(
+                    value: 'unread',
+                    child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
+                  ),
                   const PopupMenuItem(value: 'title', child: Text('重命名')),
                   PopupMenuItem(
                     value: 'pinned',
@@ -474,6 +571,10 @@ class _ConsoleState extends State<Console> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(m['state']),
+                                if (m['model'] != null)
+                                  Text(" · ${m['model']}"),
+                                if (m['effort'] != null)
+                                  Text(" · ${m['effort']}"),
                                 if (m['scheduled'] != null)
                                   Text(
                                     ' · ${DateTime.fromMillisecondsSinceEpoch(m["scheduled"] * 1000)}',
@@ -528,7 +629,9 @@ class _ConsoleState extends State<Console> {
           maxLines: 5,
           decoration: const InputDecoration(hintText: '输入消息…'),
         ),
-        Row(
+        Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             DropdownButton<String>(
               hint: const Text('Agent'),
@@ -539,9 +642,16 @@ class _ConsoleState extends State<Console> {
               ],
               onChanged: sending || selected != null
                   ? null
-                  : (a) => setState(() => agent = a),
+                  : (a) => setState(() {
+                      agent = a;
+                      model = effort = '';
+                    }),
             ),
-            const Spacer(),
+            IconButton(
+              tooltip: '模型设置 $model $effort',
+              onPressed: sending ? null : configure,
+              icon: const Icon(Icons.tune),
+            ),
             IconButton(
               tooltip: '定时发送',
               onPressed: sending ? null : schedule,
@@ -593,6 +703,7 @@ class _ConsoleState extends State<Console> {
                       select();
                       archived = false;
                       offset = 0;
+                      filter = 'all';
                       search = '';
                       sessions = [];
                       machines = [];
