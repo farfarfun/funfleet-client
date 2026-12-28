@@ -13,9 +13,12 @@ void main() {
     'pairing QR needs explicit reveal and round-trips an opaque secret',
     (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(
+        MaterialApp(
           home: Scaffold(
-            body: PairingCode('https://hub.example:444', 'test+:space'),
+            body: PairingCode(
+              'https://hub.example:444',
+              () async => 'ffpair1.test+:space',
+            ),
           ),
         ),
       );

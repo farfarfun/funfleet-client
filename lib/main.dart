@@ -1946,6 +1946,8 @@ class _ConsoleState extends State<Console> {
                   }
                 : cloudflare
                 ? {'cloudflareAccess': true}
+                : token.text.trim().startsWith('ffpair1.')
+                ? {'pairingCode': token.text.trim()}
                 : {'accessToken': token.text.trim()},
           );
     final response = await client
@@ -1976,6 +1978,7 @@ class _ConsoleState extends State<Console> {
       token.clear();
       telegramId = null;
     }
+    if (token.text.trim().startsWith('ffpair1.')) token.clear();
     bearer = result;
     renewAt = DateTime.now().add(const Duration(hours: 3, minutes: 58));
     return true;
@@ -2508,8 +2511,27 @@ class _ConsoleState extends State<Console> {
                       label: const Text('配对移动设备'),
                       onPressed: () => showDialog<void>(
                         context: context,
-                        builder: (_) =>
-                            PairingCode(uri.origin, token.text.trim()),
+                        builder: (_) => PairingCode(uri.origin, () async {
+                          if (!connected ||
+                              uri.origin != endpoint('fleet').origin)
+                            throw const FormatException();
+                          final request =
+                              http.Request('POST', uri.resolve('/api/pairing'))
+                                ..followRedirects = false
+                                ..headers['Authorization'] =
+                                    'Bearer ${token.text.trim()}';
+                          final response = await client
+                              .send(request)
+                              .then(http.Response.fromStream)
+                              .timeout(const Duration(seconds: 8));
+                          if (response.statusCode != 200)
+                            throw const FormatException();
+                          final code =
+                              jsonDecode(response.body)['code'] as String;
+                          if (!code.startsWith('ffpair1.'))
+                            throw const FormatException();
+                          return code;
+                        }),
                       ),
                     ),
                   if (allowPasskey)
