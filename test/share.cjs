@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {chromium} = require('playwright-core');
 
 (async () => {
-  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
+  const browser = await chromium.launchPersistentContext('', {executablePath:process.env.CHROME_BIN});
   try {
     const page = await browser.newPage();
     const origin = 'http://127.0.0.1:8301';
