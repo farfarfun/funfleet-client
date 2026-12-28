@@ -1320,7 +1320,11 @@ void main() {
             {
               'thread': 'root',
               'machine': 'alpha',
-              'agent': manualLock ? 'codex' : 'opencode',
+              'agent': manualLock
+                  ? 'codex'
+                  : global
+                  ? 'claude'
+                  : 'opencode',
               if (manualLock)
                 'collaborationMode': mode
               else
@@ -1445,6 +1449,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
+      for (final label in ['恢复 Claude 默认模式', '切换至 Claude 计划模式']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(mode, label.startsWith('恢复') ? 'default' : 'plan');
+        await tester.tap(find.byTooltip('会话操作'));
+        await tester.pumpAndSettle();
+      }
       await tester.ensureVisible(find.text('改为手动锁定标题'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('改为手动锁定标题'));
