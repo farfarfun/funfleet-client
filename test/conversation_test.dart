@@ -140,7 +140,7 @@ void main() {
       }
       if (request.url.path == '/api/v1/sessions/root/screen') {
         return http.Response(
-          '{"text":"pane fixture","runs":[{"text":"pane fixture","fg":16711680,"bold":true}],"cols":92,"rows":12,"readOnly":true}',
+          '{"text":"pane fixture","runs":[{"text":"pane fixture","fg":16711680,"bold":true,"italic":true,"underline":true}],"cols":92,"rows":12,"readOnly":true}',
           200,
         );
       }
@@ -1100,6 +1100,14 @@ void main() {
       expect(
         pane.textSpan!.children!.single.style!.color,
         const Color(0xffff0000),
+      );
+      expect(
+        pane.textSpan!.children!.single.style!.fontStyle,
+        FontStyle.italic,
+      );
+      expect(
+        pane.textSpan!.children!.single.style!.decoration,
+        TextDecoration.underline,
       );
       expect(
         pane.textSpan!.children!.single.style!.fontWeight,

@@ -2629,6 +2629,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           style: TextStyle(
                             color: rgb(run['fg']),
                             backgroundColor: rgb(run['bg']),
+                            fontStyle: run['italic'] == true
+                                ? FontStyle.italic
+                                : null,
+                            decoration: TextDecoration.combine([
+                              if (run['underline'] == true)
+                                TextDecoration.underline,
+                              if (run['strike'] == true)
+                                TextDecoration.lineThrough,
+                            ]),
                             fontWeight: run['bold'] == true
                                 ? FontWeight.bold
                                 : null,
