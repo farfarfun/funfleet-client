@@ -36,6 +36,59 @@ class _ConsoleState extends State<Console> {
   final token = TextEditingController(), prompt = TextEditingController();
   final client = http.Client();
   Timer? timer;
+  Completer<void>? events;
+  bool live = false;
+
+  void disconnect() {
+    timer?.cancel();
+    timer = null;
+    events?.complete();
+    events = null;
+    live = false;
+  }
+
+  Future<void> listen() async {
+    if (!connected || events != null) return;
+    final stop = Completer<void>();
+    events = stop;
+    try {
+      final request = http.AbortableRequest(
+        'GET',
+        endpoint('events'),
+        abortTrigger: stop.future,
+      )..headers.addAll(headers);
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200 ||
+          !(response.headers['content-type'] ?? '').startsWith(
+            'text/event-stream',
+          )) {
+        await response.stream.drain<void>();
+        return;
+      }
+      await for (final line
+          in response.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .timeout(const Duration(seconds: 35))) {
+        if (stop.isCompleted || !mounted) return;
+        if (line == 'data: refresh') {
+          live = true;
+          refresh();
+        }
+      }
+    } catch (_) {
+      // Periodic snapshots keep the console usable behind buffering proxies.
+    } finally {
+      if (events == stop) {
+        stop.complete();
+        events = null;
+        live = false;
+      }
+    }
+  }
+
   bool connected = false, refreshing = false, sending = false;
   String? error, machine, agent, selected, retryKey, retryBody;
   List approvals = [], machines = [], sessions = [], messages = [];
@@ -100,6 +153,7 @@ class _ConsoleState extends State<Console> {
   Uri get snapshot => endpoint('fleet').replace(
     queryParameters: {
       'q': search,
+      'compact': 'true',
       if (filter != 'all') filter: 'true',
       'offset': '$offset',
       'archived': '$archived',
@@ -275,7 +329,7 @@ class _ConsoleState extends State<Console> {
 
   @override
   void dispose() {
-    timer?.cancel();
+    disconnect();
     client.close();
     token.dispose();
     prompt.dispose();
@@ -295,8 +349,7 @@ class _ConsoleState extends State<Console> {
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (response.statusCode == 401) {
-        timer?.cancel();
-        timer = null;
+        disconnect();
         connected = false;
         error = '访问令牌无效';
         return;
@@ -313,7 +366,11 @@ class _ConsoleState extends State<Console> {
         machine = null;
         agent = null;
         selected = null;
-        timer = Timer.periodic(const Duration(seconds: 3), (_) => refresh());
+        listen();
+        timer = Timer.periodic(const Duration(seconds: 3), (tick) {
+          if (!live || tick.tick % 5 == 0) refresh();
+          if (tick.tick % 5 == 0) listen();
+        });
       }
       final online = machines.where((m) => m['online'] == 1).toList();
       if (machine == null && online.isNotEmpty) {
@@ -733,8 +790,7 @@ class _ConsoleState extends State<Console> {
             onPressed: refreshing || sending
                 ? null
                 : () {
-                    timer?.cancel();
-                    timer = null;
+                    disconnect();
                     setState(() {
                       token.clear();
                       prompt.clear();
