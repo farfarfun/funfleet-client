@@ -1649,6 +1649,23 @@ class _ConsoleState extends State<Console> {
           )
           .timeout(const Duration(seconds: 8));
       if (!mounted || !connected || source != selected) return;
+      if ([400, 404, 409, 413].contains(response.statusCode)) {
+        final reason = jsonDecode(utf8.decode(response.bodyBytes))['error'];
+        final message = switch (reason) {
+          'Source machine offline' => '源机器离线，请在机器上线后重试。',
+          'Source checkout requires a separate worktree' => '请选择独立工作树。',
+          'Source has pending or running tasks' => '原会话还有任务，请等任务结束再创建分支。',
+          'Reference contains attachments' ||
+          'Reference contains an inline image' => '所选历史包含附件或图片，请选择更早的消息。',
+          'Branch reference exceeds 256 KiB' => '参考内容超过 256 KiB，请选择更早的消息。',
+          'Target machine, workspace or agent unavailable' =>
+            '请检查目标机器、工作区和 Agent 是否可用。',
+          _ => '分支请求被拒绝，请刷新后核对选项。',
+        };
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+        return;
+      }
       if (response.statusCode != 200) throw const FormatException();
       final id = jsonDecode(response.body)['sessionId'] as String;
       select({
