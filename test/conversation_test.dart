@@ -52,7 +52,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
-      expect(find.text('reply'), findsOneWidget);
+      expect(find.text('reply', findRichText: true), findsOneWidget);
       await tester.tap(find.byIcon(Icons.tune));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -86,7 +86,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Example'));
       await tester.pumpAndSettle();
-      expect(find.text('reply'), findsOneWidget);
+      expect(find.text('reply', findRichText: true), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(sent.last.containsKey('thread'), isFalse);
       await tester.pumpWidget(const SizedBox());

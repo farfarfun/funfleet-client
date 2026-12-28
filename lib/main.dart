@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import 'response.dart';
+
 void main() => runApp(const Fleet());
 
 class Fleet extends StatelessWidget {
@@ -788,9 +790,7 @@ class _ConsoleState extends State<Console> {
                               ],
                             ),
                             const Divider(),
-                            SelectableText(
-                              m['output'] == '' ? '暂无输出' : m['output'],
-                            ),
+                            Answer(m['output'] == '' ? '暂无输出' : m['output']),
                           ],
                         ),
                       ),
