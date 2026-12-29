@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'admin.dart';
 import 'api.dart';
 import 'common.dart';
 import 'legacy.dart';
@@ -142,7 +143,7 @@ class Account extends StatelessWidget {
                           openPage(context, '个人历史', LegacyHistory(api)),
                       child: const Text('个人历史'),
                     ),
-                  if (me['space'] == 'default' && me['role'] == 'owner')
+                  if (installationOwner(me)) ...[
                     TextButton(
                       onPressed: () => editTeam(
                         context,
@@ -154,6 +155,12 @@ class Account extends StatelessWidget {
                       ),
                       child: const Text('创建空间'),
                     ),
+                    TextButton(
+                      onPressed: () =>
+                          openPage(context, '站点状态', SiteHealth(api)),
+                      child: const Text('站点状态'),
+                    ),
+                  ],
                   if (api.manager)
                     TextButton(
                       onPressed: () => openPage(
@@ -216,41 +223,8 @@ class Account extends StatelessWidget {
               ),
             ],
           ),
-          if (api.manager) ...[
-            Section(
-              '空间成员',
-              [
-                for (final m in members)
-                  ListTile(
-                    leading: const Icon(Icons.person_outline),
-                    title: Text(labelOf(m)),
-                    subtitle: ReadableText('${roleName(m)} · ${idOf(m)}'),
-                    trailing: idOf(m) == api.user || m['role'] == 'owner'
-                        ? null
-                        : TextButton(
-                            onPressed: () => confirmTeam(
-                              context,
-                              api,
-                              m['enabled'] == true ? '停用成员？' : '恢复成员？',
-                              '${person(m)}\n停用后将失去当前访问资格。',
-                              () => api.post(
-                                '/members/${segment(idOf(m))}/status',
-                                {'enabled': m['enabled'] != true},
-                              ),
-                            ),
-                            child: Text(m['enabled'] == true ? '停用' : '恢复'),
-                          ),
-                  ),
-              ],
-              actions: [
-                FilledButton.icon(
-                  onPressed: () => invite(context, api),
-                  icon: const Icon(Icons.person_add_outlined),
-                  label: const Text('邀请成员'),
-                ),
-              ],
-            ),
-          ],
+          if (api.manager)
+            MemberDirectory(api, members, () => invite(context, api)),
           if (api.manager || invitations.isNotEmpty)
             Section('邀请记录', [
               for (final item in invitations)

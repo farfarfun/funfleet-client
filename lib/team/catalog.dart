@@ -391,22 +391,19 @@ class AssetDetails extends StatelessWidget {
     try {
       final project = item['project_id'];
       final list = project != null
-          ? await api.get('/projects/${segment(project)}')
-          : api.manager
-          ? await api.get('/members')
-          : null;
-      final choices = list == null
-          ? null
-          : options(
-              rows(list['members']).where(
-                (m) =>
-                    idOf(m) != api.user &&
-                    m['enabled'] != false &&
-                    !const ['viewer', 'guest'].contains(m['role']),
-              ),
-            );
-      if (!context.mounted) return;
-      if (choices != null && choices.isEmpty) {
+          ? rows((await api.get('/projects/${segment(project)}'))['members'])
+          : await conversationContacts(api);
+      final manual = project == null && !api.manager;
+      final choices = options(
+        list.where(
+          (m) =>
+              idOf(m) != api.user &&
+              m['enabled'] != false &&
+              !const ['viewer', 'guest'].contains(m['role']),
+        ),
+      );
+      if (!context.mounted || api.closed) return;
+      if (!manual && choices.isEmpty) {
         notice(context, '没有其他可接收的成员。');
         return;
       }
@@ -415,19 +412,32 @@ class AssetDetails extends StatelessWidget {
         api,
         '转移所有权',
         [
-          Field(
-            'owner_id',
-            choices == null ? '新所有者的用户 ID' : '新所有者',
-            choices: choices,
-            required: true,
-          ),
+          if (choices.isNotEmpty)
+            Field(
+              'contact',
+              '新所有者',
+              choices: {if (manual) '': '按用户 ID 转移', ...choices},
+              required: !manual,
+            ),
+          if (manual)
+            Field(
+              'owner_id',
+              '新所有者的用户 ID',
+              when: (v) => (v['contact'] ?? '') == '',
+              hint: '请输入同空间正式成员的完整 ID。',
+              required: true,
+            ),
         ],
-        (v) => api.post('$path/action', {
-          'version': item['version'],
-          'action': 'transfer',
-          ...v,
-        }),
-        note: '转移「${labelOf(item)}」后，你将失去所有者权限。',
+        (v) {
+          final receiver = v['owner_id'] ?? v['contact'];
+          if (receiver == api.user) throw const FormatException('请选择其他成员。');
+          return api.post('$path/action', {
+            'version': item['version'],
+            'action': 'transfer',
+            'owner_id': receiver,
+          });
+        },
+        note: '转移「${labelOf(item)}」后，你将失去所有者权限。请核对接收人并在最近五分钟内完成认证。',
         action: '确认转移',
         danger: true,
       );
