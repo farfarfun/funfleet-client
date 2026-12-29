@@ -75,7 +75,9 @@ class Hub {
         403: '当前账号未获授权，请核对账号和群成员资格。',
         404: '邀请或群聊已不可用，请重新核对。',
         409: '信息已变化或身份已绑定，请刷新并重新确认。',
-        410: '配对或预览已失效，请重新发起。',
+        410: err && err.staleGrant
+          ? '平台登录凭证已失效。请至少等待 6 秒，再重新打开应用获取配对码。'
+          : this.session ? '操作已失效，请刷新后重试。' : '配对码已失效，请重新获取。',
         429: '操作过于频繁，请稍后重试。',
         503: '渠道已暂停或暂时不可用，请在网页查看。',
       }[code] || '连接中断，请检查网络后重试。'
@@ -157,6 +159,11 @@ class Hub {
       const code = await grant()
       if (epoch !== this.epoch) return
       const result = await this.request('POST', '/channels/pair/start', { app: this.app, code })
+        .catch(error => {
+          // Only a rejected platform grant needs the post-revocation delay.
+          if (error && error.status === 410) throw { status: 410, staleGrant: true }
+          throw error
+        })
       this.proof = result.proof
       this.challenge = { code: result.code, account: result.account, approval: null }
       this.patch(this.challenge)

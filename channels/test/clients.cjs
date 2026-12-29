@@ -87,8 +87,18 @@ async function mini(browser, telegram) {
     }
     return route.abort()
   })
-  await page.goto(origin + '/channels/' + provider + '/?app=' + app + (telegram ? '&invite=' + invite : '&corp_id=corp-a'))
+  const launch = origin + '/channels/' + provider + '/?app=' + app + (telegram ? '&invite=' + invite : '&corp_id=corp-a')
+  await page.goto(launch)
   if (telegram) {
+    stage = 'Telegram requires a fresh launch after a stale login grant'
+    await page.route('**/api/v2/channels/pair/start', route => route.fulfill({ status: 410 }), { times: 1 })
+    await page.locator('#start').click()
+    await page.locator('#status').filter({ hasText: '至少等待 6 秒' }).waitFor()
+    assert.equal(await page.locator('#challenge code').count(), 0)
+    await page.getByRole('button', { name: '关闭小程序' }).click()
+    assert.ok(await page.evaluate(() => window.testClosed))
+    await page.goto(launch)
+    stage = 'Telegram reopens with the original invitation'
     assert.ok(!page.url().includes(invite))
     assert.ok(await page.evaluate(() => !window.testCopied))
     await page.getByRole('button', { name: '复制群邀请码' }).click()
@@ -184,6 +194,10 @@ function wechat(invite) {
       const url = new URL(options.url)
       assert.equal(url.origin, app.globalData.origin)
       assert.ok(url.pathname.startsWith('/api/v2/'))
+      if (url.pathname === page.expireOnce) {
+        page.expireOnce = null
+        return options.success({ statusCode: 410 })
+      }
       if (options.data && options.data.text === privateDraft) return options.fail()
       const response = await fetch(origin + url.pathname + url.search, {
         method: options.method, redirect: 'error', headers: options.header,
@@ -396,6 +410,14 @@ async function verify(browser) {
     assert.ok(!JSON.stringify(wx.data).includes(ticket.token))
     await wx.copyInvitation()
     assert.ok(wx.copiedInvite && wx.data.hud.note.includes('已复制群邀请码'))
+    stage = 'WeChat clears an expired pairing without a login grant warning'
+    wx.pair()
+    await wait(wx, hud => hud.code)
+    wx.expireOnce = '/api/v2/channels/pair/check'
+    wx.refresh()
+    await wait(wx, hud => hud.error.includes('配对码已失效'))
+    assert.ok(!wx.data.hud.error.includes('6 秒') && !wx.data.hud.code && !wx.hub.proof)
+    assert.ok(wx.data.hud.canCopyInvite)
     wx.pair()
     await wait(wx, hud => hud.code)
     const code = wx.data.hud.code
@@ -434,6 +456,11 @@ async function verify(browser) {
     stage = 'decline WeChat subscription'
     wx.open({ currentTarget: { dataset: { id: ROOM_ID } } })
     await wait(wx, hud => hud.messages.length === 2)
+    wx.expireOnce = '/api/v2/channels/preview'
+    wx.notice()
+    await wait(wx, hud => hud.error.includes('操作已失效'))
+    assert.ok(wx.data.hud.signed && !wx.data.hud.error.includes('配对'))
+    assert.equal(wx.data.hud.room.id, ROOM_ID)
     wx.notice()
     await wait(wx, hud => hud.notice)
     wx.permit()
