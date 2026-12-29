@@ -104,6 +104,37 @@ async function wait(page, ready) {
   }
 }
 
+async function verifyFlutter(browser, ids) {
+  stage = 'restore Flutter Web session'
+  const page = await browser.newPage({ viewport: { width: 1320, height: 1320 }, serviceWorkers: 'block' })
+  page.setDefaultTimeout(22000)
+  const [name, value] = TEST_ALICE.split('=')
+  await page.context().addCookies([{ name, value, url: origin + '/', httpOnly: true, sameSite: 'Lax' }])
+  await page.route('**/*', route =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  await page.goto(origin + '/?team=1')
+  await page.locator('flt-semantics-placeholder').evaluate(el => el.click())
+  const label = text => page.getByText(text).or(page.locator('[aria-label*="' + text + '"]')).first()
+  stage = 'Flutter Web opens the shared room'
+  const [response] = await Promise.all([
+    page.waitForResponse(res => new URL(res.url()).pathname === '/api/v2/conversations/' + ROOM_ID + '/messages'
+      && res.request().method() === 'GET'),
+    label('四端联调').click(),
+  ])
+  assert.ok(response.ok())
+  const { messages } = await response.json()
+  assert.deepEqual(messages.map(m => m.id), ids)
+  assert.deepEqual(messages.map(m => m.text), transcript)
+  assert.deepEqual(messages.map(m => m.author_name), ['alice', 'bob', 'bob'])
+  assert.equal(messages[1].reply_to, messages[0].id)
+  stage = 'Flutter Web shows all three channel messages'
+  for (const message of messages) {
+    await page.getByRole('button', { name: new RegExp('^消息操作 ' + message.seq) }).first().waitFor()
+    await label(message.text).waitFor()
+  }
+  await page.close()
+}
+
 async function verify(browser) {
   const tg = await mini(browser, true)
   const ding = await mini(browser, false)
@@ -166,6 +197,7 @@ async function verify(browser) {
       assert.deepEqual(await page.locator('#messages strong').allTextContents(), ['alice', 'bob', 'bob'])
       assert.ok(await page.evaluate(() => !localStorage.length && !sessionStorage.length))
     }
+    await verifyFlutter(browser, ids)
     stage = 'remove member during background'
     wx.onHide()
     const room = await web(TEST_ALICE, 'GET', '/conversations/' + ROOM_ID)
@@ -187,7 +219,7 @@ async function verify(browser) {
   } finally {
     wx.onUnload()
   }
-  console.log('Verified isolated Telegram and DingTalk pages and WeChat page logic, retry, revocation and logout')
+  console.log('Verified one room across Flutter Web, Telegram, DingTalk and WeChat page logic, retry, revocation and logout')
 }
 
 ;(async () => {
