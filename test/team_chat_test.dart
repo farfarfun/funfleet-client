@@ -173,11 +173,11 @@ void main() {
         'last_read_seq': 0,
       };
       final requests = <Json>[];
+      final headers = <Map<String, String>>[];
       final api = TeamApi(
         Uri.parse('https://hub.example'),
         MockClient((r) async {
-          expect(r.headers['X-FunFleet-Session'], 'device');
-          expect(r.headers['X-FunFleet-Space'], 'default');
+          headers.add(r.headers);
           if (r.url.path.endsWith('/room'))
             return http.Response(
               jsonEncode({...room, 'version': requests.isEmpty ? 1 : 2}),
@@ -202,6 +202,10 @@ void main() {
       await tester.tap(find.text('重试发送'));
       await tester.pumpAndSettle();
       expect(requests, hasLength(2));
+      for (final header in headers) {
+        expect(header['X-FunFleet-Session'], 'device');
+        expect(header['X-FunFleet-Space'], 'default');
+      }
       expect(requests.first, requests.last);
       expect(requests.first['generation'], 7);
       expect(requests.first['text'], '仅讨论');
@@ -334,8 +338,9 @@ void main() {
       final api = TeamApi(
         Uri.parse('https://hub.example'),
         MockClient((r) async {
+          // A refresh timer runs outside the tester.pump guard. Record the
+          // call here and assert on it once pump has completed.
           requests.add('${r.method} ${r.url.pathSegments.last}@$seq');
-          expect(r.method, 'GET');
           if (r.url.path.endsWith('/events')) {
             events.add(int.parse(r.url.queryParameters['after']!));
           }
@@ -420,6 +425,7 @@ void main() {
         final trace =
             'refreshes=$invalidations, cursor=$events, requests=$requests';
         expect(invalidations, greaterThan(before), reason: trace);
+        expect(requests, everyElement(startsWith('GET ')), reason: trace);
         expect(events.lastOrNull, seq - 1, reason: trace);
         expect(
           find.text('消息已撤回', skipOffstage: false),

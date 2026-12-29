@@ -185,6 +185,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       var role = 'admin';
       final seen = <String>[];
+      final reads = <String>[];
       final api = TeamApi(
         origin,
         MockClient((request) async {
@@ -192,7 +193,7 @@ void main() {
               request.method == 'POST') {
             return json({'token': 'single-use-credential'});
           }
-          expect(request.url.path, '/api/v2/projects/p');
+          reads.add('${request.method} ${request.url.path}');
           seen.add(role);
           return json({
             'id': 'p',
@@ -244,6 +245,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(seen.last, 'viewer');
+      expect(reads, everyElement('GET /api/v2/projects/p'));
       expect(find.text('Open'), findsOneWidget);
       expect(find.byType(ProjectDetails, skipOffstage: false), findsNothing);
       expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
