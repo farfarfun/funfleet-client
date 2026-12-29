@@ -1074,8 +1074,14 @@ void main() {
       expect(find.text('耗时 153 毫秒'), findsOneWidget);
       expect(find.text('退出码 0'), findsOneWidget);
       expect(find.text('输出\n/example', findRichText: true), findsOneWidget);
+      await Scrollable.ensureVisible(
+        tester.element(find.text('fixture tool')),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('fixture tool'));
       await tester.pumpAndSettle();
+      expect(find.text('调用链 · task1'), findsNothing);
       await tester.tap(find.byTooltip('精简视图'));
       await tester.pumpAndSettle();
       expect((await SharedPreferences.getInstance()).getBool('concise'), true);
@@ -1311,7 +1317,11 @@ void main() {
       await tester.tap(find.text('查询 Pi 可用模型'));
       await tester.pumpAndSettle();
       expect(find.text('快速模式（仅本轮）'), findsNothing);
-      await tester.tap(find.text('从执行机选择模型'));
+      final modelChoice = find.widgetWithText(
+        DropdownButton<String>,
+        '从执行机选择模型',
+      );
+      await tester.tap(modelChoice);
       await tester.pumpAndSettle();
       await tester.tap(find.text('local/demo').last);
       await tester.pumpAndSettle();
@@ -1333,7 +1343,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('查询 Claude 可用模型'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('从执行机选择模型'));
+      await tester.tap(modelChoice);
       await tester.pumpAndSettle();
       await tester.tap(find.text('opus').last);
       await tester.pumpAndSettle();
@@ -1366,7 +1376,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('查询 $label 可用模型'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('从执行机选择模型'));
+        await tester.tap(modelChoice);
         await tester.pumpAndSettle();
         await tester.tap(find.text(model).last);
         await tester.pumpAndSettle();
@@ -1409,7 +1419,12 @@ void main() {
       final beforeDesktop = sent.length;
       await tester.enterText(input, 'draft only');
       await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.enter);
-      await tester.tap(find.text('发送'));
+      final sendButton = find.ancestor(
+        of: find.text('发送'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton),
+      );
+      expect(tester.widget<FilledButton>(sendButton).onPressed, isNull);
+      await tester.tapAt(tester.getCenter(sendButton));
       await tester.pumpAndSettle();
       expect(sent.length, beforeDesktop);
       expect(find.text('draft only'), findsOneWidget);
