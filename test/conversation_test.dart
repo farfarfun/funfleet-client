@@ -104,6 +104,7 @@ void main() {
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
       final alias = const {
         '/api/machines/alpha/kimi-models': 'local-alias',
+        '/api/machines/alpha/dsh-models': '["deepseek","demo"]',
         '/api/machines/alpha/grok-models': 'local-grok',
         '/api/machines/alpha/opencode-models': 'provider/demo',
       }[request.url.path];
@@ -490,6 +491,7 @@ void main() {
               'opencodeModels': 1,
               'kimiModels': 1,
               'grokModels': 1,
+              'dshModels': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
               'codexCatalog': [
@@ -506,7 +508,7 @@ void main() {
                 'codex',
                 'opencode',
                 'pi',
-                if (extraAgentsAvailable) ...['claude', 'kimi', 'grok'],
+                if (extraAgentsAvailable) ...['claude', 'kimi', 'grok', 'dsh'],
               ],
               'toolApprovalAgents': ['opencode'],
             },
@@ -1251,6 +1253,7 @@ void main() {
       for (final (agent, label, model) in const [
         ('kimi', 'Kimi', 'local-alias'),
         ('grok', 'Grok', 'local-grok'),
+        ('dsh', 'DSH', '["deepseek","demo"]'),
         ('opencode', 'OpenCode', 'provider/demo'),
       ]) {
         await tester.tap(

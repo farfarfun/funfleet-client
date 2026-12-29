@@ -560,15 +560,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'opencode' => 'OpenCode',
       'kimi' => 'Kimi',
       'grok' => 'Grok',
+      'dsh' => 'DSH',
       _ => 'Claude',
     };
-    final aliasCatalog = const ['kimi', 'opencode', 'grok'].contains(kind);
+    final aliasCatalog = const [
+      'kimi',
+      'opencode',
+      'grok',
+      'dsh',
+    ].contains(kind);
     final catalogMachine =
         (kind == 'pi' ||
                 kind == 'claude' ||
                 (aliasCatalog &&
                     currentMachine?['${kind}Models'] == 1 &&
-                    (kind == 'kimi' || worktree == null))) &&
+                    (kind == 'kimi' || kind == 'dsh' || worktree == null))) &&
             currentMachine?['project'] == 1 &&
             currentMachine?['online'] == 1
         ? machine
