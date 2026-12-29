@@ -45,7 +45,11 @@ Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
       'ttl': int.parse(v['ttl']),
       'uses': int.parse(v['uses']),
     }),
-    note: project == null ? '用于加入当前空间。' : '加入项目「${labelOf(project)}」。',
+    note: project == null
+        ? '用于加入当前空间。'
+        : api.manager
+        ? '加入项目「${labelOf(project)}」。新用户和空间访客将成为空间正式成员。'
+        : '加入项目「${labelOf(project)}」。仅限当前空间的正式成员使用。',
     action: '生成邀请',
   );
   if (context.mounted &&
@@ -373,13 +377,13 @@ class _ProjectDetailsState extends State<ProjectDetails> {
     };
     final existing = rows(project['members']);
     Map<String, String>? users;
-    if (member == null && api.manager) {
+    if (member == null) {
       try {
-        final list = rows((await api.get('/members'))['members']);
+        final list = await conversationContacts(api);
         users = options(
           list.where(
             (m) =>
-                m['enabled'] == true &&
+                m['enabled'] != false &&
                 m['role'] != 'guest' &&
                 !existing.any((e) => idOf(e) == idOf(m)),
           ),
@@ -396,13 +400,21 @@ class _ProjectDetailsState extends State<ProjectDetails> {
       api,
       member == null ? '添加项目成员' : '调整成员权限',
       [
-        if (member == null)
+        if (member == null) ...[
+          if (users != null)
+            Field(
+              'contact',
+              '选择成员',
+              choices: {'': '按用户 ID 添加', ...users},
+            ),
           Field(
             'user',
-            users == null ? '用户 ID' : '选择成员',
+            '用户 ID',
             required: true,
-            choices: users,
+            when: (v) => (v['contact'] ?? '') == '',
+            hint: '请输入同空间正式成员的完整 ID。',
           ),
+        ],
         Field(
           'role',
           '项目角色',
@@ -410,11 +422,77 @@ class _ProjectDetailsState extends State<ProjectDetails> {
           choices: {...roles, if (member != null) 'remove': '移出项目'},
         ),
       ],
-      (values) => api.post('$path/members', {
-        ...values,
-        if (member != null) 'user': idOf(member),
-      }),
-      note: member == null ? null : person(member),
+      (values) {
+        final user = member == null
+            ? values['user'] ?? values['contact']
+            : idOf(member);
+        if (member == null && existing.any((m) => idOf(m) == user)) {
+          throw const FormatException('该用户已在项目中，请在成员列表调整权限。');
+        }
+        return change(project, 'members', {'user': user, 'role': values['role']});
+      },
+      note: member == null
+          ? '添加成员不会自动将其加入项目群。'
+          : '${person(member)}\n降权或移出前请先交接该成员管理的项目群。',
+    );
+  }
+
+  Future<Json> change(Json project, String action, [Json body = const {}]) async {
+    try {
+      return await api.post('$path/$action', {
+        ...body,
+        if (project['can_archive'] is bool && project['version'] is int)
+          'version': project['version'],
+      });
+    } on TeamError catch (e) {
+      if (e.status != 409) rethrow;
+      api.refresh();
+      throw FormatException(
+        action == 'archive'
+            ? '项目已变化。请核对未关闭的群聊和未结束的任务后再试。'
+            : '请刷新项目资料。如成员仍是项目群群主，请先转让群主或关闭该群。',
+      );
+    }
+  }
+
+  Future<void> endMembership(Json project, {required bool archive}) async {
+    final result = await confirmTeam(
+      context,
+      api,
+      '${archive ? '归档' : '退出'}项目「${labelOf(project)}」？',
+      archive
+          ? '所有成员将失去项目访问权。现有邀请、执行资源和项目专属的 AI 授权将失效。历史记录保留，无法通过应用恢复。',
+          : '你将失去项目、资源和依赖此身份加入的群聊的访问权。独立的群访客资格保留。请先转让或关闭你管理的项目群。',
+      () => change(project, archive ? 'archive' : 'leave'),
+      action: archive ? '确认归档' : '确认退出',
+    );
+    if (result != null && mounted && !api.closed) revoke();
+  }
+
+  Widget membership(Json project) {
+    final owner = project['role'] == 'owner';
+    final blockers = project['archive_blockers'] as List? ?? const [];
+    final ready = project['can_archive'] == true && blockers.isEmpty;
+    final note = [
+      if (owner) '如需退出项目，请先转移所有权。',
+      if (owner && blockers.contains('rooms')) '请先关闭所有项目群。',
+      if (owner && blockers.contains('tasks')) '请先结束执行中的任务并核对未知结果。',
+      if (owner && ready) '归档后所有成员失去访问权，无法通过应用恢复。',
+      if (!owner) '退出前请先交接你管理的项目群。退出项目不会退出空间。',
+    ];
+    return Section(
+      owner ? '归档管理' : '项目身份',
+      const [],
+      note: note.join('\n'),
+      actions: [
+        TextButton.icon(
+          icon: Icon(owner ? Icons.archive_outlined : Icons.logout),
+          label: Text(owner ? '归档项目' : '退出项目'),
+          onPressed: owner && !ready
+              ? null
+              : () => endMembership(project, archive: owner),
+        ),
+      ],
     );
   }
 
@@ -471,7 +549,9 @@ class _ProjectDetailsState extends State<ProjectDetails> {
                     'user',
                     '新所有者',
                     required: true,
-                    choices: options(members.where((m) => idOf(m) != api.user)),
+                    choices: options(
+                      members.where((m) => idOf(m) != api.user && m['enabled'] != false),
+                    ),
                   ),
                 ],
                 (v) => api.post('$path/transfer', {
@@ -496,6 +576,7 @@ class _ProjectDetailsState extends State<ProjectDetails> {
               leading: const Icon(Icons.person_outline),
               trailing:
                   manager &&
+                      idOf(m) != api.user &&
                       m['role'] != 'owner' &&
                       (m['role'] != 'admin' || project['role'] == 'owner')
                   ? IconButton(
@@ -554,6 +635,7 @@ class _ProjectDetailsState extends State<ProjectDetails> {
             ),
         ],
       ),
+      if (project['can_archive'] is bool) membership(project),
     ]);
   }, onDenied: revoke);
 }
