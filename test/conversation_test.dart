@@ -1367,6 +1367,7 @@ void main() {
     bool manualLock = false;
     bool? translate;
     var mode = 'default';
+    String? copilotMode;
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
@@ -1415,6 +1416,11 @@ void main() {
       if (request.url.path == '/api/sessions/root/collaboration-mode' &&
           request.method == 'POST') {
         mode = jsonDecode(request.body)['mode'];
+        return http.Response('{"ok":true}', 200);
+      }
+      if (request.url.path == '/api/sessions/root/copilot-agent-mode' &&
+          request.method == 'POST') {
+        copilotMode = jsonDecode(request.body)['mode'];
         return http.Response('{"ok":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/permission-mode' &&
@@ -1518,14 +1524,18 @@ void main() {
             {
               'thread': 'root',
               'machine': 'alpha',
-              'agent': manualLock
+              'agent': copilotMode != null
+                  ? 'copilot'
+                  : manualLock
                   ? 'codex'
                   : global
                   ? 'claude'
                   : 'opencode',
               if (manualLock || !global)
                 'sessionDefaults': {'model': savedModel, 'effort': savedEffort},
-              if (manualLock)
+              if (copilotMode != null)
+                'copilotAgentMode': copilotMode
+              else if (manualLock)
                 'collaborationMode': mode
               else
                 'permissionMode': mode,
@@ -1682,12 +1692,23 @@ void main() {
       for (final label in ['恢复 Claude 默认模式', '切换至 Claude 计划模式']) {
         await tester.ensureVisible(find.text(label));
         await tester.pumpAndSettle();
+        if (label.startsWith('切换')) copilotMode = 'interactive';
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
         expect(mode, label.startsWith('恢复') ? 'default' : 'plan');
         await tester.tap(find.byTooltip('会话操作'));
         await tester.pumpAndSettle();
       }
+      for (final label in ['切换至 Copilot 计划模式', '恢复 Copilot 交互模式']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(copilotMode, label.startsWith('恢复') ? 'interactive' : 'plan');
+        await tester.tap(find.byTooltip('会话操作'));
+        await tester.pumpAndSettle();
+      }
+      copilotMode = null;
       await tester.ensureVisible(find.text('改为手动锁定标题'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('改为手动锁定标题'));

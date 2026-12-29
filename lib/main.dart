@@ -1768,15 +1768,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     bool pin = false,
     bool sessionSetting = false,
   }) async {
+    final modeChange =
+        path.endsWith('/permission-mode') ||
+        path.endsWith('/service-tier') ||
+        path.endsWith('/copilot-agent-mode') ||
+        path.endsWith('/collaboration-mode');
     setState(() => sending = true);
     try {
       final uri =
-          pin ||
-              sessionSetting ||
-              (path.endsWith('/permission-mode') ||
-                  path.endsWith('/service-tier') ||
-                  path.endsWith('/collaboration-mode')) ||
-              path == '$selected/switch'
+          pin || sessionSetting || modeChange || path == '$selected/switch'
           ? endpoint('fleet').resolve('/api/sessions/$path')
           : endpoint('sessions/$path');
       final res =
@@ -1798,9 +1798,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             content: Text(
               sessionSetting
                   ? '无法保存会话默认值，请检查模型 ID 并确认会话空闲。'
-                  : (path.endsWith('/permission-mode') ||
-                        path.endsWith('/service-tier') ||
-                        path.endsWith('/collaboration-mode'))
+                  : modeChange
                   ? '未切换模式，请确认 Runner 在线且会话空闲。'
                   : '操作失败，请刷新状态。归档前请先结束排队和运行中的任务。',
             ),
@@ -3109,6 +3107,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       return update("${Uri.encodeComponent(item['thread'])}/$route", {
         field: value.isEmpty ? null : value,
       }, sessionSetting: true);
+    }
+    if (op == 'copilot-agent-mode') {
+      return update(
+        "${Uri.encodeComponent(item['thread'])}/copilot-agent-mode",
+        {'mode': item['copilotAgentMode'] == 'plan' ? 'interactive' : 'plan'},
+      );
     }
     if (op == 'codex-mode') {
       return update(
@@ -5135,7 +5139,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${(s['permissionMode'] ?? s['collaborationMode']) == 'plan' ? ' · 计划模式' : ''}",
+                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${(s['permissionMode'] ?? s['collaborationMode'] ?? s['copilotAgentMode']) == 'plan' ? ' · 计划模式' : ''}",
                       ),
                       if (s['blocker'] != null)
                         TextButton.icon(
@@ -5227,6 +5231,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'screen',
                           child: Text('共享终端'),
+                        ),
+                      if (!archived &&
+                          s['agent'] == 'copilot' &&
+                          s['copilotAgentMode'] != null)
+                        PopupMenuItem(
+                          value: 'copilot-agent-mode',
+                          enabled: s['active'] != 1 && s['state'] == 'done',
+                          child: Text(
+                            s['copilotAgentMode'] == 'plan'
+                                ? '恢复 Copilot 交互模式'
+                                : '切换至 Copilot 计划模式',
+                          ),
                         ),
                       if (!archived &&
                           s['agent'] == 'codex' &&
