@@ -1367,7 +1367,8 @@ void main() {
     bool manualLock = false;
     bool? translate;
     var mode = 'default';
-    String? copilotMode;
+    String? copilotMode, savedTitle;
+    var suggestions = 0;
     final exports = <Uri>[];
     final mock = MockClient((request) async {
       if (request.url.path == '/api/auth')
@@ -1418,6 +1419,11 @@ void main() {
         mode = jsonDecode(request.body)['mode'];
         return http.Response('{"ok":true}', 200);
       }
+      if (request.url.path == '/api/sessions/root/title-suggestion') {
+        expect(request.method, 'POST');
+        suggestions++;
+        return http.Response.bytes(utf8.encode('{"title":"建议标题"}'), 200);
+      }
       if (request.url.path == '/api/sessions/root/copilot-agent-mode' &&
           request.method == 'POST') {
         copilotMode = jsonDecode(request.body)['mode'];
@@ -1438,6 +1444,7 @@ void main() {
         final patch = jsonDecode(request.body);
         if (patch.containsKey('translateInput'))
           translate = patch['translateInput'];
+        if (patch.containsKey('title')) savedTitle = patch['title'];
         if (patch.containsKey('titleLocked')) manualLock = patch['titleLocked'];
         return http.Response('{"ok":true}', 200);
       }
@@ -1509,6 +1516,7 @@ void main() {
           'readScope': 'space',
           'translationAvailable': true,
           'translateInputByDefault': false,
+          'titleSuggestionAvailable': true,
           'serviceTier': tier,
           'machines': [
             {
@@ -1722,6 +1730,28 @@ void main() {
       await tester.tap(find.text('恢复 Codex 默认模式'));
       await tester.pumpAndSettle();
       expect(mode, 'default');
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('生成标题建议'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('生成标题建议'));
+      await tester.pumpAndSettle();
+      expect(suggestions, 0);
+      await tester.tap(find.text('生成'));
+      await tester.pumpAndSettle();
+      expect(suggestions, 1);
+      expect(savedTitle, isNull);
+      expect(find.text('建议标题'), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        '确认标题',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(savedTitle, '确认标题');
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('编辑摘要'));

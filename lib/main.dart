@@ -3244,11 +3244,65 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       );
       return;
     }
-    if (op != 'title') {
+    if (op != 'title' && op != 'suggest') {
       return update(item['thread'], {op: item[op] != 1});
     }
-    final result = await editLabel('重命名会话', item['title'], 120);
-    if (mounted && result != null && result.isNotEmpty)
+    final session = readPrefix;
+    String title = item['title'];
+    if (op == 'suggest') {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('生成标题建议？'),
+          content: const Text(
+            '将最近已完成的对话文本（最多 16000 字符）发给 Hub 配置的标题模型，可能包含敏感信息并产生费用。保存前可修改建议。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('生成'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !mounted || !connected || session != readPrefix)
+        return;
+      try {
+        final uri = endpoint('fleet').resolve(
+          "/api/sessions/${Uri.encodeComponent(item['thread'])}/title-suggestion",
+        );
+        final response = await client
+            .post(uri, headers: headers)
+            .timeout(const Duration(seconds: 12));
+        if (!mounted || !connected || session != readPrefix) return;
+        if (response.statusCode != 200) {
+          final message = switch (response.statusCode) {
+            422 => '还没有可用于生成标题的已完成对话。',
+            429 => '正在生成标题或请求过于频繁，请稍后再试。',
+            _ => '标题服务不可用，请稍后再试。',
+          };
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+          return;
+        }
+        title = jsonDecode(utf8.decode(response.bodyBytes))['title'] as String;
+      } catch (_) {
+        if (mounted && connected && session == readPrefix)
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('生成标题失败，请稍后再试。')));
+        return;
+      }
+    }
+    final result = await editLabel('重命名会话', title, 120);
+    if (mounted &&
+        connected &&
+        session == readPrefix &&
+        result != null &&
+        result.isNotEmpty)
       await update(item['thread'], {'title': result});
   }
 
@@ -3473,6 +3527,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   String? telegram, telegramId;
   bool viaTelegram = false;
   bool cloudflare = false, owner = false;
+  bool titleSuggestionAvailable = false;
   bool translationAvailable = false, translateDefault = false;
   String? bearer, pairedOrigin;
   DateTime? renewAt;
@@ -3624,6 +3679,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       owner = data['owner'] == true;
       transcriptionProviders =
           data['transcriptionProviders'] as List? ?? const [];
+      titleSuggestionAvailable = data['titleSuggestionAvailable'] == true;
       translationAvailable = data['translationAvailable'] == true;
       translateDefault = data['translateInputByDefault'] == true;
       if (selected != null && data.containsKey('worktree')) {
@@ -5388,6 +5444,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                           ),
                         ),
                       const PopupMenuItem(value: 'title', child: Text('重命名')),
+                      if (titleSuggestionAvailable)
+                        const PopupMenuItem(
+                          value: 'suggest',
+                          child: Text('生成标题建议'),
+                        ),
                       if (s['metadata']?.containsKey('summary') == true)
                         const PopupMenuItem(
                           value: 'summary',
