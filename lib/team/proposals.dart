@@ -88,6 +88,19 @@ Map<String, String> resourceActions(List<Json> resources, String id) {
   };
 }
 
+List<Json> permittedResources(List<Json> resources, Set<String> allowed) {
+  final permitted = <Json>[];
+  for (final resource in resources) {
+    if (resource['enabled'] != true) continue;
+    final actions = List<String>.from(resource['actions'])
+        .where(allowed.contains)
+        .where(taskActions.containsKey)
+        .toList();
+    if (actions.isNotEmpty) permitted.add({...resource, 'actions': actions});
+  }
+  return permitted;
+}
+
 Future<Json?> confirmProposal(
   BuildContext context,
   TeamApi api,
@@ -124,9 +137,21 @@ Future<String?> proposeTask(
   try {
     final project = await api.get('/projects/${segment(room['project_id'])}');
     if (!current()) return null;
-    final resources = rows(project['resources'])
+    final policies = room.containsKey('project_bound')
+        ? rows((await api.get('/projects/${segment(idOf(project))}/agents'))['agents'])
+        : null;
+    if (!current()) return null;
+    final permissions = <String, Set<String>>{
+      for (final agent in policies ?? const <Json>[])
+        agent['agent_id']: Set<String>.from(agent['actions']),
+    };
+    final enabled = rows(project['resources'])
         .where((r) => r['enabled'] == true)
         .toList();
+    List<Json> availableFor(String agent) => permittedResources(
+      enabled,
+      policies == null ? taskActions.keys.toSet() : permissions[agent] ?? const <String>{},
+    );
     final groups = rows((await api.get('/conversations'))['conversations'])
         .where(
           (r) =>
@@ -136,16 +161,16 @@ Future<String?> proposeTask(
         )
         .toList();
     final agents = rows(room['members'])
-        .where((m) => m['kind'] == 'agent')
+        .where((m) => m['kind'] == 'agent' && availableFor(idOf(m)).isNotEmpty)
         .toList();
     if (!context.mounted || api.closed || !current()) return null;
-    if (resources.isEmpty || agents.isEmpty || groups.isEmpty) {
+    if (enabled.isEmpty || agents.isEmpty || groups.isEmpty) {
       notice(
         context,
-        resources.isEmpty
+        enabled.isEmpty
             ? '请先由项目管理员登记可用执行资源。'
             : agents.isEmpty
-            ? '请先将可用 AI 角色添加到本群。'
+            ? '请将可用 AI 角色加入本群，并核对项目 AI 权限与执行资源允许的操作。'
             : '没有可接收任务卡片的项目群。',
       );
       return null;
@@ -173,6 +198,7 @@ Future<String?> proposeTask(
               as String?;
     if (agentId == null || !current()) return null;
     final role = agents.firstWhere((m) => idOf(m) == agentId);
+    final resources = availableFor(agentId);
     final binding = await api.get(
       '/conversations/${segment(idOf(room))}/agents/${segment(agentId)}/preview',
     );

@@ -14,6 +14,7 @@ const skillPolicies = {'manual': '手动', 'demand': '按需', 'always': '常驻
 String skillDescription(Json skill, {bool showLoad = true}) => [
   labelOf(skill),
   'v${skill['version']}',
+  if (skill['project_id'] != null) '项目技能',
   if (skill['source'] != null) skillSources[skill['source']] ?? skill['source'],
   if (skill['policy'] != null)
     skillPolicies[skill['policy']] ?? skill['policy'],
@@ -39,7 +40,11 @@ String localMarkdown(String name, List<int> bytes) {
   }
 }
 
-List<Field> pinFields(List<Json> skills, List<Json> pins) {
+List<Field> pinFields(
+  List<Json> skills,
+  List<Json> pins, {
+  String hint = '最多 16 个。仅可使用相同范围或空间公开的技能。已固定的版本不会自动升级。',
+}) {
   final existing = {for (final pin in pins) idOf(pin): pin};
   final choices = {
     for (final skill in skills.where(availableAsset)) idOf(skill): skill,
@@ -52,7 +57,7 @@ List<Field> pinFields(List<Json> skills, List<Json> pins) {
       '绑定技能',
       multiple: true,
       initial: existing.keys.toList(),
-      hint: '最多 16 个。仅可使用相同范围或空间公开的技能。已固定的版本不会自动升级。',
+      hint: hint,
       choices: {
         for (final id in ids)
           id: choices[id] == null
@@ -84,6 +89,19 @@ List<Field> pinFields(List<Json> skills, List<Json> pins) {
         when: (values) => values['pins'].contains(id),
       ),
     ],
+  ];
+}
+
+List<Json> selectedPins(Json values) {
+  final ids = List<String>.from(values['pins'] ?? []);
+  if (ids.length > 16) throw const FormatException('最多绑定 16 个技能。');
+  return [
+    for (final id in ids)
+      {
+        'id': id,
+        'version': int.parse(values['version:$id']),
+        'policy': values['policy:$id'],
+      },
   ];
 }
 
@@ -196,19 +214,10 @@ Json assetInput(
       });
     }
   } else {
-    final selected = List<String>.from(values['pins'] ?? []);
-    if (selected.length > 16) throw const FormatException('最多绑定 16 个技能。');
     result.addAll({
       'persona': values['persona'],
       'rules': values['rules'],
-      'skills': [
-        for (final id in selected)
-          {
-            'id': id,
-            'version': int.parse(values['version:$id']),
-            'policy': values['policy:$id'],
-          },
-      ],
+      'skills': selectedPins(values),
       if (kind == 'agents') ...{
         for (final key in ['avatar', 'model', 'proactive']) key: values[key],
         if (template != null) ...{

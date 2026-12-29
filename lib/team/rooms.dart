@@ -687,7 +687,9 @@ class RoomSettings extends StatelessWidget {
                     api,
                     '生成群邀请？',
                     current.containsKey('project_bound')
-                        ? '仅限一人使用，有效期一小时。新用户可凭此码登录，在消息页确认入群。'
+                        ? api.manager
+                              ? '仅限一人使用，有效期一小时。新用户可凭此码登录，在消息页确认入群。'
+                              : '仅限一位现有空间成员使用，有效期一小时。'
                         : '仅供一位已登录用户加入。有效期一小时。群成员或策略变更后失效。',
                     () => api.post('$path/invites', {
                       'version': current['version'],

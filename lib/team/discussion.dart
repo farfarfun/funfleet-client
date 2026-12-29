@@ -309,7 +309,11 @@ Future<Json?> previewContext(
       (v) async {
         final result = await Future.wait([
           for (final url in urls)
-            api.post(url, {'text': text, 'skills': v['skills']}),
+            api.post(url, {
+              'text': text,
+              'skills': v['skills'],
+              if (room.containsKey('project_bound')) 'action': 'mention',
+            }),
         ]);
         return {
           'agents': result,
@@ -353,6 +357,8 @@ Future<Json?> previewContext(
         context,
         e is TeamError && e.status == 422
             ? '绑定版本缺失、已停用或超出会话范围，请核对角色配置。'
+            : e is TeamError && e.status == 403 && isProjectRoom(room)
+            ? '请核对项目 AI 权限、允许的讨论方式和群成员范围。'
             : explain(e),
       );
     return null;

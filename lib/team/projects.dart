@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'common.dart';
 import 'legacy.dart';
+import 'project_agents.dart';
 
 Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
   final result = await editTeam(
@@ -461,8 +462,8 @@ class _ProjectDetailsState extends State<ProjectDetails> {
       api,
       '${archive ? '归档' : '退出'}项目「${labelOf(project)}」？',
       archive
-          ? '所有成员将失去项目访问权。现有邀请、执行资源和项目专属的 AI 授权将失效。历史记录保留，无法通过应用恢复。',
-          : '你将失去项目、资源和依赖此身份加入的群聊的访问权。独立的群访客资格保留。请先转让或关闭你管理的项目群。',
+          ? '所有成员将失去项目访问权。现有邀请、执行资源和项目专属的 AI 授权将失效。历史记录保留，无法通过应用恢复。'
+          : '退出后无法继续访问项目、资源和凭项目成员资格加入的群聊。独立的群访客资格保留。请先交接你管理的项目群。',
       () => change(project, archive ? 'archive' : 'leave'),
       action: archive ? '确认归档' : '确认退出',
     );
@@ -532,6 +533,17 @@ class _ProjectDetailsState extends State<ProjectDetails> {
         const [],
         note: '${roleName(project)} · $id',
         actions: [
+          if (project['can_archive'] is bool &&
+              (manager || project['role'] == 'developer'))
+            OutlinedButton.icon(
+              onPressed: () => openPage(
+                context,
+                '项目 AI 权限',
+                ProjectAgents(api, project),
+              ),
+              icon: const Icon(Icons.smart_toy_outlined),
+              label: const Text('项目 AI 权限'),
+            ),
           if (manager)
             OutlinedButton.icon(
               onPressed: () => invite(context, api, project: project),
