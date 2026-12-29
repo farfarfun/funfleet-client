@@ -68,7 +68,10 @@ function wechat(invite) {
   global.getApp = () => app
   global.Page = value => {
     page = value
-    page.setData = data => Object.assign(page.data, structuredClone(data))
+    page.setData = data => {
+      assert.ok(Buffer.byteLength(JSON.stringify(data)) < 1024 * 1024)
+      Object.assign(page.data, structuredClone(data))
+    }
   }
   let lost = false
   global.wx = {
@@ -173,6 +176,19 @@ async function verify(browser) {
     await wait(wx, hud => hud.invitation && hud.invitation.id === inviteRoom.id)
     wx.accept()
     await wait(wx, hud => hud.room && hud.room.id === inviteRoom.id)
+    stage = 'WeChat paginates a transcript larger than a single setData call'
+    wx.onHide()
+    const bulk = '字'.repeat(5300)
+    for (let i = 0; i < 66; i++) {
+      await web(TEST_ALICE, 'POST', '/conversations/' + inviteRoom.id + '/messages',
+        { client_msg_id: 'history-' + i, text: i + '-' + bulk })
+    }
+    wx.onShow()
+    await wait(wx, hud => hud.more && hud.messages.at(-1).text.startsWith('65-'))
+    for (let page = 0; page < 10 && wx.data.hud.more; page++) await wx.older()
+    assert.ok(wx.data.hud.messages[0].text.startsWith('0-'))
+    wx.latest()
+    await wait(wx, hud => !hud.newer && hud.messages.at(-1).text.startsWith('65-'))
     wx.back()
     assert.ok(wx.data.hud.rooms.some(room => room.id === ROOM_ID))
     stage = 'decline WeChat subscription'

@@ -257,7 +257,7 @@ class Hub {
   }
 
   async receipt(room) {
-    if (this.visible && this.after > room.last_read_seq) {
+    if (this.visible && !this.readingOlder && this.after > room.last_read_seq) {
       await this.request('PUT', path(room.id) + '/receipt', { generation: room.generation, seq: this.after })
     }
   }

@@ -1,5 +1,24 @@
 const Hub = require('../../lib/hub')
 
+// Leave room below the WeChat setData limit for JSON escaping and UTF-8.
+// Keep pagination anchors in the logic layer, never in shared cards.
+function messageWindow(messages, anchors) {
+  let end = messages.length
+  if (anchors.length) {
+    const boundary = messages.findIndex(m => m.id === anchors[anchors.length - 1])
+    if (boundary > 0) end = boundary
+    else anchors.length = 0
+  }
+  let start = end
+  let remaining = 128 * 1024
+  while (start && end - start < 40) {
+    remaining -= JSON.stringify(messages[start - 1]).length
+    if (remaining < 0 && start < end) break
+    start--
+  }
+  return { items: messages.slice(start, end), older: start > 0 }
+}
+
 function login() {
   return new Promise((resolve, reject) => wx.login({
     success: result => result.code ? resolve(result.code) : reject({ status: 401 }),
@@ -23,6 +42,8 @@ Page({
   data: { text: '', topic: '', agent: '不提及', hud: {}, origin: '' },
   onLoad(query) {
     wx.hideShareMenu()
+    this.anchors = []
+    this.roomPage = 0
     const { app, origin } = getApp().globalData
     this.setData({ origin })
     this.hub = new Hub(app, transport, hud => {
@@ -30,8 +51,21 @@ Page({
       if (old && (!hud.room || hud.room.id !== old.id || hud.room.generation !== old.generation)) {
         this.setData({ text: '', topic: '', agent: '不提及' })
       }
-      const agents = [{ id: '', name: '不提及' }, ...hud.agents]
-      this.setData({ hud: Object.assign({}, hud), agents,
+      if (!hud.room) this.anchors.length = 0
+      const messages = messageWindow(hud.messages, this.anchors)
+      this.hub.readingOlder = this.anchors.length > 0
+      const agents = [{ id: '', name: '不提及' }, ...hud.agents.map(({ id, name }) => ({ id, name }))]
+      this.roomPage = Math.min(this.roomPage, Math.max(0, Math.ceil(hud.rooms.length / 60) - 1))
+      const start = this.roomPage * 60
+      const rooms = hud.room ? [] : hud.rooms.slice(start, start + 60)
+        .map(({ id, name, unread }) => ({ id, name, unread }))
+      const view = Object.assign({}, hud, {
+        rooms, room: hud.room && Object.assign({}, hud.room, { members: [] }),
+        messages: messages.items, more: messages.older || hud.more, newer: this.anchors.length,
+        previousRooms: start > 0, nextRooms: start + 60 < hud.rooms.length,
+        pending: [], share: !!hud.share, agents: agents.slice(1),
+      })
+      this.setData({ hud: view, agents,
         agent: (agents.find(a => a.id === hud.mention) || agents[0]).name })
     }, query.invite)
     this.hub.patch({})
@@ -45,12 +79,36 @@ Page({
   logout() { this.hub.logout() },
   open(event) { this.hub.open(event.currentTarget.dataset.id) },
   back() { this.hub.back() },
-  older() { this.hub.older() },
+  rooms(event) {
+    this.roomPage = Math.max(0, this.roomPage + Number(event.currentTarget.dataset.step))
+    this.hub.patch({})
+  },
+  async older() {
+    const first = this.data.hud.messages[0]
+    if (!first || this.data.hud.busy) return
+    if (this.hub.ui.messages[0].id === first.id && this.hub.ui.more) await this.hub.older()
+    if (this.hub.ui.messages.findIndex(m => m.id === first.id) > 0) {
+      this.anchors.push(first.id)
+      this.hub.patch({})
+    }
+  },
+  newer() {
+    this.anchors.pop()
+    this.hub.patch({})
+    if (!this.anchors.length && this.hub.ui.room) this.hub.run(() => this.hub.receipt(this.hub.ui.room))
+  },
+  latest() {
+    this.anchors.length = 0
+    this.newer()
+  },
   input(event) { this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },
   reply(event) { this.hub.reply(event.currentTarget.dataset.id) },
   mention(event) { this.hub.patch({ mention: this.data.agents[event.detail.value].id }) },
   send() {
-    this.hub.send(this.data.text, this.data.topic, () => this.setData({ text: '', topic: '' }))
+    this.hub.send(this.data.text, this.data.topic, () => {
+      this.anchors.length = 0
+      this.setData({ text: '', topic: '' })
+    })
   },
   accept() { this.hub.accept() },
   dismiss() { this.hub.invitation = ''; this.hub.patch({ invitation: null }) },

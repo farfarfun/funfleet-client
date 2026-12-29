@@ -39,6 +39,10 @@
       <button wx:for="{{hud.rooms}}" wx:key="id" class="row panel" bindtap="open" data-id="{{item.id}}">
         <text>{{item.name}}</text><text class="badge">{{item.unread ? item.unread + ' 条未读' : '已读'}}</text>
       </button>
+      <view class="row">
+        <button wx:if="{{hud.previousRooms}}" bindtap="rooms" data-step="-1">上一页</button>
+        <button wx:if="{{hud.nextRooms}}" bindtap="rooms" data-step="1">下一页</button>
+      </view>
     </view>
     <view wx:else>
       <view class="row"><text bindtap="back">‹ 所有群聊</text><view class="title">{{hud.room.name}}</view></view>
@@ -62,6 +66,10 @@
         <view selectable="true" class="body">{{item.withdrawn ? '消息已撤回' : item.text}}</view>
         <view wx:if="{{item.attachments.length}}" class="hint">请在网页版查看私有附件</view>
         <text wx:if="{{!item.withdrawn && !item.task_id}}" class="badge" data-id="{{item.id}}" bindtap="reply">引用回复</text>
+      </view>
+      <view wx:if="{{hud.newer}}" class="row">
+        <button bindtap="newer">查看较新消息</button>
+        <button wx:if="{{hud.newer > 1}}" bindtap="latest">回到最新</button>
       </view>
       <view class="panel editor">
         <view wx:if="{{hud.reply}}" bindtap="reply" class="hint">回复 {{hud.reply.author_name}} 的 #{{hud.reply.seq}} · 取消</view>
