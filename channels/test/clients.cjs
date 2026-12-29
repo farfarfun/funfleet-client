@@ -127,10 +127,15 @@ async function verifyFlutter(browser, ids) {
   assert.deepEqual(messages.map(m => m.text), transcript)
   assert.deepEqual(messages.map(m => m.author_name), ['alice', 'bob', 'bob'])
   assert.equal(messages[1].reply_to, messages[0].id)
-  stage = 'Flutter Web shows all three channel messages'
   for (const message of messages) {
+    stage = 'Flutter Web message actions #' + message.seq
     await page.getByRole('button', { name: new RegExp('^消息操作 ' + message.seq) }).first().waitFor()
-    await label(message.text).waitFor()
+    // Flutter can expose SelectableText as a read-only field.
+    stage = 'Flutter Web visible text #' + message.seq
+    await page.waitForFunction(text =>
+      Array.from(document.querySelectorAll('flt-semantics,input,textarea')).some(el =>
+        el.getClientRects().length && [el.textContent, el.value, el.getAttribute('aria-label'),
+          el.getAttribute('aria-valuetext')].some(value => value && value.includes(text))), message.text)
   }
   await page.close()
 }
