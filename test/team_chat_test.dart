@@ -75,8 +75,10 @@ void main() {
   testWidgets(
     'unknown POST result retries the same message in the same membership',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(375, 760));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 760);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final room = <String, dynamic>{
         'id': 'room',
         'name': 'Group',

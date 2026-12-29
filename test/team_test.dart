@@ -65,8 +65,10 @@ void main() {
   testWidgets('narrow login never turns invite into an admin claim', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(375, 780));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 780);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final body = <Json>[];
     await http.runWithClient(
       () async {
@@ -116,15 +118,18 @@ void main() {
     tester,
   ) async {
     var revoked = false;
-    await tester.binding.setSurfaceSize(const Size(1200, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await http.runWithClient(
       () async {
         await tester.pumpWidget(
           TeamEntry(origin: origin, personal: const SizedBox()),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('项目').last);
+        expect(find.text('项目'), findsOneWidget);
+        await tester.tap(find.text('项目'));
         await tester.pumpAndSettle();
         expect(find.text('私有项目'), findsOneWidget);
         await tester.tap(find.text('新建项目'));
