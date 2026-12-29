@@ -46,6 +46,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   List<Json> discussions = [];
   Json? pending;
   bool pendingAudienceChanged = false;
+  bool reviewAudience = false;
   int readTo = 0;
   int? replySeq;
   bool revoked = false;
@@ -140,9 +141,9 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         return;
       }
       final guestChanged = guestAccessChanged(room, next);
+      final audienceChanged = guestChanged || next['version'] != room['version'];
       final changed =
-          guestChanged ||
-          next['version'] != room['version'] ||
+          audienceChanged ||
           next['can_discuss'] != room['can_discuss'] ||
           next['can_execute'] != room['can_execute'] ||
           next['internal'] != room['internal'];
@@ -180,6 +181,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         room = next;
         if (guestChanged && pending != null) pendingAudienceChanged = true;
         if (changed && pending == null) {
+          if (audienceChanged &&
+              (composer.text.trim().isNotEmpty || files.isNotEmpty)) {
+            reviewAudience = true;
+          }
           mentions.clear();
           skills.clear();
           limits = null;
@@ -251,10 +256,40 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     if (busy || blockedRetry ||
         (pending == null && composer.text.trim().isEmpty && files.isEmpty))
       return;
+    // Retrying an uncertain write must keep its original key and audience.
+    // A rejected draft can be sent to a new audience only after review.
+    final before = room;
+    if (pending == null && reviewAudience) {
+      final confirmed = await editTeam(
+        context,
+        api,
+        '核对会话后发送',
+        const [],
+        (_) async => {},
+        note: [
+          '${labelOf(before)} · v${before['version']}',
+          '外部渠道 · ${externalPolicy(before)}',
+          modelPolicy(before),
+          '当前可见成员',
+          for (final m in members)
+            '${person(m)}${m['kind'] == 'agent' ? ' · AI' : m['guest'] == true ? ' · 访客' : ''}',
+          if (files.isNotEmpty) '附件 · ${files.map((f) => f['name']).join('、')}',
+          '确认后将向当前会话发送草稿。',
+        ].join('\n'),
+        action: '确认发送',
+        refresh: false,
+        scope: mentionDialogs,
+      );
+      if (!valid ||
+          confirmed == null ||
+          before['version'] != room['version'] ||
+          guestAccessChanged(before, room)) return;
+    }
     if (pending == null) pendingAudienceChanged = false;
     final body = pending ??= {
       'client_msg_id': const Uuid().v4(),
       'generation': history.generation,
+      'room_version': before['version'],
       'text': composer.text,
       'mentions': mentions.toList(),
       'topic': topic,
@@ -265,6 +300,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     };
     setState(() {
       busy = true;
+      reviewAudience = false;
       sendError = null;
     });
     try {
@@ -286,7 +322,15 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       if (!valid) return;
       setState(() {
         if (e is TeamError && !e.uncertain) pending = null;
-        sendError = explain(e);
+        if (e is TeamError && e.status == 409) {
+          reviewAudience = true;
+          mentions.clear();
+          skills.clear();
+          limits = null;
+          reply = null;
+        } else {
+          sendError = explain(e);
+        }
       });
       refresh();
     } finally {
@@ -704,6 +748,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
               const Text('群内受众或访客权限已变化。原消息可能已送达，请核对会话后放弃重试。')
             else if (blockedRetry)
               const Text('模型讨论权限已变化。原消息可能已送达，请核对会话后放弃重试。')
+            else if (reviewAudience)
+              const Text('会话成员、设置或消息状态已变化。草稿已保留，请核对接收范围，按需重新选择提及和引用。')
             else if (sendError != null)
               Text(
                 sendError!,
@@ -858,6 +904,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                         ? '处理中'
                         : pending != null
                         ? '重试发送'
+                        : reviewAudience
+                        ? '核对后发送'
                         : '发送',
                   ),
                 ),

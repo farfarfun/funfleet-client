@@ -126,6 +126,9 @@ Future<void> interject(
   Json item,
 ) async {
   final key = const Uuid().v4();
+  final roomVersion = room['version'];
+  const changed = FormatException('会话成员、设置或讨论已变化。请关闭窗口，核对会话后重新补充发言。');
+  var stale = false;
   String? uncertain;
   await editTeam(
     context,
@@ -141,6 +144,7 @@ Future<void> interject(
       ),
     ],
     (values) async {
+      if (stale) throw changed;
       final text = (values['text'] as String).trim();
       if (utf8.encode(text).length > 2048) {
         throw const FormatException('补充内容超过 2,048 字节，请缩短。');
@@ -152,6 +156,7 @@ Future<void> interject(
         return await api.post('${roomPath(room)}/messages', {
           'client_msg_id': key,
           'generation': room['generation'],
+          'room_version': roomVersion,
           'discussion_id': idOf(item),
           'discussion_generation': item['generation'],
           'topic': item['topic'],
@@ -160,8 +165,9 @@ Future<void> interject(
       } on TeamError catch (e) {
         if (e.uncertain) uncertain = text;
         if (e.status == 409) {
+          stale = true;
           api.refresh();
-          throw const FormatException('讨论已变化或没有后续发言，请返回会话核对。');
+          throw changed;
         }
         rethrow;
       }

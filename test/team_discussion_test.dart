@@ -61,7 +61,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final sent = <Json>[], stopped = <Json>[];
       final api = apiFor((r) async {
-        if (r.url.path.endsWith('/room')) return reply(room);
+        if (r.url.path.endsWith('/room')) {
+          return reply({...room, 'version': sent.isEmpty ? 3 : 4});
+        }
         if (r.url.path.endsWith('/discussions')) {
           return reply({
             'discussions': [
@@ -112,6 +114,9 @@ void main() {
       await tester.enterText(find.byType(TextFormField), '只检查到账时间');
       await tester.tap(find.text('发送补充'));
       await tester.pumpAndSettle();
+      api.refresh();
+      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('发送补充'));
       await tester.pumpAndSettle();
       expect(sent, hasLength(2));
@@ -119,6 +124,7 @@ void main() {
       expect(sent.first['client_msg_id'], isNotEmpty);
       expect(sent.first, {
         'generation': 7,
+        'room_version': 3,
         'client_msg_id': sent.first['client_msg_id'],
         'discussion_id': 'refund',
         'discussion_generation': 9,
@@ -144,6 +150,50 @@ void main() {
       api.dispose();
     },
   );
+
+  testWidgets('a conflicting supplement cannot move to a newer audience', (
+    tester,
+  ) async {
+    final sent = <Json>[];
+    final current = {...room};
+    final api = apiFor((request) async {
+      sent.add(jsonDecode(utf8.decode(request.bodyBytes)) as Json);
+      if (sent.length == 1) return http.Response('{}', 409);
+      return reply({'id': 'ok'});
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => interject(context, api, current, discussion),
+              child: const Text('补充'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    await tap('补充');
+    current['version'] = 4;
+    await tester.enterText(find.byType(TextFormField), '核对公开说明');
+    await tap('发送补充');
+    expect(sent.single['room_version'], 3);
+    expect(find.textContaining('核对会话后重新补充发言'), findsOneWidget);
+    await tap('发送补充');
+    expect(sent, hasLength(1));
+    await tap('取消');
+    await tap('补充');
+    await tester.enterText(find.byType(TextFormField), '核对公开说明');
+    await tap('发送补充');
+    expect(sent.last['room_version'], 4);
+    expect(sent.last['client_msg_id'], isNot(sent.first['client_msg_id']));
+    await tester.pumpWidget(const SizedBox());
+    api.dispose();
+  });
 
   testWidgets(
     'history distinguishes pinned and loaded skills and explains interruptions',

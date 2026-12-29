@@ -212,9 +212,85 @@ void main() {
       }
       expect(requests.first, requests.last);
       expect(requests.first['generation'], 7);
+      expect(requests.last['room_version'], 1);
       expect(requests.first['text'], '仅讨论');
       expect(requests.first['client_msg_id'], isNotEmpty);
       expect(find.text('message sent'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  testWidgets(
+    'a room conflict preserves the draft through refresh until the sender reviews the new audience',
+    (tester) async {
+      final requests = <Json>[];
+      var version = 3;
+      Json room() => {
+        'id': 'room',
+        'name': 'Review',
+        'generation': 7,
+        'version': version,
+        'seq': 0,
+        'last_read_seq': 0,
+        'mode': 'mention',
+        'members': [
+          {'id': 'bob', 'kind': 'user', 'name': 'Bob'},
+          if (version >= 4) {'id': 'carol', 'kind': 'user', 'name': 'Carol'},
+        ],
+      };
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((r) async {
+          if (r.url.path.endsWith('/room')) {
+            return http.Response(jsonEncode(room()), 200);
+          }
+          if (r.method == 'POST') {
+            requests.add(jsonDecode(utf8.decode(r.bodyBytes)) as Json);
+            if (requests.length == 1) {
+              version = 4;
+              return http.Response('{}', 409);
+            }
+            return http.Response(jsonEncode(item('sent', 1)), 200);
+          }
+          return http.Response('{"messages":[],"generation":7,"seq":0}', 200);
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'bob', 'role': 'member'};
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: Chat(api, room()))),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Review this draft');
+      Future<void> tap(String label) async {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+      await tap('发送');
+      expect(requests.single['room_version'], 3);
+      expect(find.text('Review this draft'), findsOneWidget);
+      expect(find.textContaining('草稿已保留'), findsOneWidget);
+      expect(find.text('重试发送'), findsNothing);
+      await tap('核对后发送');
+      expect(find.textContaining('Carol · carol'), findsOneWidget);
+      await tap('取消');
+      expect(requests, hasLength(1));
+      expect(find.textContaining('草稿已保留'), findsOneWidget);
+      await tap('核对后发送');
+      version = 5;
+      api.refresh();
+      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(requests, hasLength(1));
+      await tap('核对后发送');
+      await tap('确认发送');
+      expect(requests, hasLength(2));
+      expect(requests.last['room_version'], 5);
+      expect(requests.last['generation'], 7);
+      expect(requests.last['client_msg_id'], isNot(requests.first['client_msg_id']));
+      expect(requests.last['text'], 'Review this draft');
+      expect(find.textContaining('草稿已保留'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       api.dispose();
     },
