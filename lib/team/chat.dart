@@ -10,6 +10,7 @@ import 'files.dart';
 import 'history.dart';
 import 'memory.dart';
 import 'message_browser.dart';
+import 'message_selection.dart';
 import 'proposals.dart';
 import 'rooms.dart';
 import 'tasks.dart';
@@ -429,12 +430,16 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   );
 
   Future<void> messageAction(Json message, String action) async {
-    final messages = action == 'propose'
-        ? history.latest.where(taskSource).toList()
-        : [message];
+    final messages = switch (action) {
+      'propose' => history.latest.where(taskSource).toList(),
+      'export' => history.latest.where(exportable).toList(),
+      _ => [message],
+    };
     final guard = MessageReview(messages);
     if (!guard.current(history) ||
-        !messages.any((m) => idOf(m) == idOf(message))) {
+        !messages.any(
+          (m) => idOf(m) == idOf(message) && m['version'] == message['version'],
+        )) {
       notice(context, '来源消息已变化，请重新核对。');
       return;
     }
@@ -456,6 +461,16 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     switch (action) {
       case 'reply':
         replyTo(message);
+      case 'export':
+        await exportMessages(
+          context,
+          api,
+          room,
+          message,
+          messages,
+          current: () => valid && review == guard && guard.current(history),
+          scope: reviewDialogs,
+        );
       case 'edit':
         await editTeam(
           context,
@@ -523,6 +538,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     final mine = own ? colors.primaryContainer : colors.surface;
     final menu = <String, String>{
       if (!locked && m['task_id'] == null) 'reply': '回复',
+      if (canExportRoom(api, room) && exportable(m)) 'export': '导出所选消息',
       if (taskSource(m) &&
           !api.guest &&
           room['internal'] == true &&

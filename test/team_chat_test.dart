@@ -6,6 +6,7 @@ import 'package:funfleet_client/team/chat.dart';
 import 'package:funfleet_client/team/common.dart';
 import 'package:funfleet_client/team/history.dart';
 import 'package:funfleet_client/team/message_browser.dart';
+import 'package:funfleet_client/team/message_selection.dart';
 import 'package:funfleet_client/team/rooms.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -310,7 +311,7 @@ void main() {
   );
 
   testWidgets(
-    'a withdrawal closes a narrow source picker or memory draft and clears old text',
+    'a withdrawal clears the narrow proposal, memory and export dialogs',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(375, 800);
@@ -333,6 +334,7 @@ void main() {
         'internal': true,
         'members': [
           {'id': 'agent', 'kind': 'agent', 'name': 'Reviewer'},
+          {'id': 'bob', 'kind': 'user', 'name': 'Bob'},
         ],
       };
       final api = TeamApi(
@@ -363,9 +365,11 @@ void main() {
               'events': [
                 {
                   'kind': 'withdraw',
-                  'message': seq == 7
-                      ? item('1', 1, version: 2, withdrawn: true)
-                      : item('6', 6, version: 2, withdrawn: true),
+                  'message': switch (seq) {
+                    7 => item('1', 1, version: 2, withdrawn: true),
+                    8 => item('6', 6, version: 2, withdrawn: true),
+                    _ => item('5', 5, version: 2, withdrawn: true),
+                  },
                 },
               ],
             },
@@ -391,14 +395,14 @@ void main() {
           return http.Response(jsonEncode(data), 200);
         }),
         onExpired: () => fail('unexpected sign-out'),
-      )..me = {'id': 'bob', 'role': 'member'};
+      )..me = {'id': 'bob', 'role': 'member', 'session': 'web'};
       api.addListener(() => invalidations++);
       await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: Chat(api, room))),
       );
       await tester.pumpAndSettle();
-      Future<void> open(String name) async {
-        await tester.tap(find.byTooltip('消息操作 6'));
+      Future<void> open(String name, [int number = 6]) async {
+        await tester.tap(find.byTooltip('消息操作 $number'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(name));
         await tester.pumpAndSettle();
@@ -460,7 +464,99 @@ void main() {
         findsNothing,
       );
       expect(find.text('消息已撤回'), findsWidgets);
+      await open('导出所选消息', 5);
+      expect(find.text('确认下载 JSON'), findsOneWidget);
+      await withdraw();
+      expect(
+        find.textContaining('message 5', skipOffstage: false),
+        findsNothing,
+      );
       await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  test(
+    'exports require a browser membership and only carry current identifiers',
+    () {
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((_) async => fail('unexpected request')),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'bob', 'role': 'member', 'session': 'browser'};
+      const room = <String, dynamic>{
+        'id': 'r',
+        'generation': 9,
+        'project_id': 'p',
+        'internal': true,
+        'members': [
+          {'id': 'bob', 'kind': 'user'},
+        ],
+      };
+      expect(canExportRoom(api, room), isTrue);
+      expect(canExportRoom(api, {...room, 'internal': false}), isFalse);
+      expect(canExportRoom(api, {...room, 'members': []}), isFalse);
+      api.me['role'] = 'guest';
+      expect(canExportRoom(api, room), isFalse);
+      api.me = {'id': 'bob', 'role': 'member'};
+      expect(canExportRoom(api, room), isFalse);
+      final first = item('old', 2, version: 4), second = item('new', 7);
+      final messages = [second, first];
+      final request = exportInput(room, messages, ['new', 'old']);
+      expect(request, {
+        'generation': 9,
+        'messages': [
+          {'id': 'old', 'version': 4},
+          {'id': 'new', 'version': 1},
+        ],
+      });
+      final response = <String, dynamic>{
+        'schemaVersion': 1,
+        'room': 'r',
+        'exportedAt': 1,
+        'messages': messages,
+      };
+      expect(matchesExport(room, request, response), isTrue);
+      expect(
+        matchesExport(room, request, {...response, 'room': 'other'}),
+        isFalse,
+      );
+      expect(
+        matchesExport(room, request, {
+          ...response,
+          'messages': [first, first],
+        }),
+        isFalse,
+      );
+      expect(
+        matchesExport(room, request, {
+          ...response,
+          'messages': [item('old', 2, version: 5), second],
+        }),
+        isFalse,
+      );
+      for (final invalid in [
+        {...first, 'text': '  '},
+        {...first, 'task_id': 'task'},
+        {...first, 'kind': 'task'},
+        {...first, 'withdrawn': true},
+      ]) {
+        expect(exportable(invalid), isFalse);
+        expect(
+          () => exportInput(room, [invalid], ['old']),
+          throwsFormatException,
+        );
+      }
+      for (final invalid in <List<String>>[
+        [],
+        ['old', 'old'],
+        List.generate(33, (i) => 'm$i'),
+      ]) {
+        expect(
+          () => exportInput(room, messages, invalid),
+          throwsFormatException,
+        );
+      }
       api.dispose();
     },
   );

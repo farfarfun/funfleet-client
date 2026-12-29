@@ -4,16 +4,13 @@ import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'asset_editor.dart';
 import 'common.dart';
+import 'message_selection.dart';
 import 'tasks.dart';
 
 bool taskSource(Json message) =>
     message['withdrawn'] != true &&
     message['task_id'] == null &&
     message['kind'] != 'task';
-String _excerpt(Json message) {
-  final text = (message['text'] as String).replaceAll(RegExp(r'\s+'), ' ');
-  return '#${message['seq']} · ${message['author_name']} · ${String.fromCharCodes(text.runes.take(26))}${text.runes.length > 26 ? '…' : ''}';
-}
 
 Json proposalInput(Json room, Json values) {
   final messages = List<String>.from(values['messages']);
@@ -127,9 +124,9 @@ Future<String?> proposeTask(
   try {
     final project = await api.get('/projects/${segment(room['project_id'])}');
     if (!current()) return null;
-    final resources = rows(
-      project['resources'],
-    ).where((r) => r['enabled'] == true).toList();
+    final resources = rows(project['resources'])
+        .where((r) => r['enabled'] == true)
+        .toList();
     final groups = rows((await api.get('/conversations'))['conversations'])
         .where(
           (r) =>
@@ -138,9 +135,9 @@ Future<String?> proposeTask(
               r['internal'] == true,
         )
         .toList();
-    final agents = rows(
-      room['members'],
-    ).where((m) => m['kind'] == 'agent').toList();
+    final agents = rows(room['members'])
+        .where((m) => m['kind'] == 'agent')
+        .toList();
     if (!context.mounted || api.closed || !current()) return null;
     if (resources.isEmpty || agents.isEmpty || groups.isEmpty) {
       notice(
@@ -187,22 +184,7 @@ Future<String?> proposeTask(
       api,
       '生成任务建议',
       [
-        Field(
-          'messages',
-          '选择来源消息',
-          choices: {
-            idOf(selected): _excerpt(selected),
-            for (final m in messages.where(taskSource)) idOf(m): _excerpt(m),
-          },
-          searchText: {
-            for (final m in messages.where(taskSource))
-              idOf(m): m['text'] as String,
-          },
-          initial: [idOf(selected)],
-          multiple: true,
-          required: true,
-          hint: '最多选择 32 条已加载的消息。只提交所选正文，不包含附件。',
-        ),
+        messageSelection(selected, messages.where(taskSource)),
         if (available.isNotEmpty)
           Field(
             'skills',
