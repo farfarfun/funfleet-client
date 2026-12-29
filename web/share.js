@@ -91,3 +91,26 @@ window.funfleetTakeTelegram = (() => {
     return value;
   };
 })();
+
+window.funfleetCanPush = window.funfleetCanNotify && 'PushManager' in window;
+window.funfleetWebPush = async (action, value) => {
+  if (action === 'subscribe' && await Notification.requestPermission() !== 'granted')
+    throw Error('Notifications disabled');
+  const registration = await navigator.serviceWorker.getRegistration('/');
+  if (!registration?.active) throw Error('Service worker unavailable');
+  const manager = registration.pushManager;
+  const current = await manager.getSubscription();
+  if (action === 'status') return current?.endpoint || '';
+  if (action === 'unsubscribe') {
+    if (!current) return '';
+    if (current.endpoint !== value || !await current.unsubscribe()) throw Error('Subscription changed');
+    return '';
+  }
+  if (action !== 'subscribe' || current) throw Error('Subscription changed');
+  const bytes = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
+  const subscription = await manager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: Uint8Array.from(bytes, ch => ch.charCodeAt(0)),
+  });
+  return JSON.stringify(subscription.toJSON());
+};

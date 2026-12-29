@@ -34,3 +34,11 @@ self.addEventListener('notificationclick', event => {
     else await self.clients.openWindow('/');
   })());
 });
+
+// Empty Web Push events intentionally contain no account or session information.
+self.addEventListener('push', event => {
+  event.waitUntil(self.registration.showNotification('FunFleet', {
+    body: '有新的任务动态，请打开控制台查看。',
+    tag: 'funfleet-activity:push',
+  }));
+});

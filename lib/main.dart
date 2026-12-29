@@ -153,6 +153,87 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     retryBody = null;
   }
 
+  bool managingPush = false;
+
+  Future<void> managePush() async {
+    final session = readPrefix;
+    final root = endpoint('fleet');
+    if (managingPush || root.origin != Uri.base.origin) return;
+    setState(() => managingPush = true);
+    bool current() => mounted && connected && readPrefix == session;
+    String message = '无法更新推送，请检查浏览器通知权限和 Hub 推送配置。';
+    try {
+      final existing = await webPush('status');
+      final enable = existing.isEmpty;
+      String key = '';
+      if (enable) {
+        if (!current()) return;
+        final response = await client
+            .get(root.resolve('/api/push/vapid-public-key'), headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) throw const FormatException();
+        key = jsonDecode(response.body)['publicKey'] as String;
+      }
+      if (!mounted || !current()) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(enable ? '开启浏览器推送？' : '关闭浏览器推送？'),
+          content: Text(
+            enable
+                ? '当前空间有任务完成、审批或问题时，会通过浏览器推送服务发送通用提醒。关闭网页或退出登录后仍有效。请只在私人设备开启。'
+                : '本浏览器已订阅这个站点。关闭后，即使订阅来自其他空间，也会停止此浏览器的推送。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(enable ? '开启' : '关闭'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !current()) return;
+      final route = root.resolve('/api/push/subscribe');
+      final auth = headers;
+      if (enable) {
+        final body = await webPush('subscribe', key);
+        try {
+          if (!current()) throw const FormatException();
+          final response = await client
+              .post(route, headers: auth, body: body)
+              .timeout(const Duration(seconds: 8));
+          if (response.statusCode != 200) throw const FormatException();
+        } catch (_) {
+          await webPush('unsubscribe', jsonDecode(body)['endpoint'] as String);
+          rethrow;
+        }
+        message = '已开启浏览器推送，退出登录后仍有效。';
+      } else {
+        await webPush('unsubscribe', existing);
+        message = '浏览器已停止推送，Hub 清理尚未确认。';
+        final response = await client
+            .delete(
+              route,
+              headers: auth,
+              body: jsonEncode({'endpoint': existing}),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) message = '已关闭浏览器推送。';
+      }
+    } catch (_) {
+      // Keep the last confirmed state. Never display the subscription endpoint.
+    } finally {
+      if (mounted) setState(() => managingPush = false);
+    }
+    if (mounted && current())
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void disconnect() {
     cancelSpeech();
     if (notify) clearNotifications();
@@ -5366,6 +5447,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 ),
               ),
           ],
+          if (canPush && endpoint('fleet').origin == Uri.base.origin)
+            ListTile(
+              title: const Text('管理浏览器推送'),
+              subtitle: const Text('网页关闭后仍可提醒，需 Hub 开启 Web Push。'),
+              onTap: managingPush ? null : managePush,
+            ),
           if (canNotify)
             SwitchListTile(
               title: const Text('网页后台通知'),

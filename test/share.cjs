@@ -142,6 +142,34 @@ const {chromium} = require('playwright-core');
     });
     assert.deepEqual(await visibleNotices(),[]);
     const cdp = await page.context().newCDPSession(page);
+    await page.evaluate(async () => {
+      const call=window.funfleetWebPush;
+      let current=null;
+      PushManager.prototype.getSubscription=async()=>current;
+      PushManager.prototype.subscribe=async({userVisibleOnly,applicationServerKey})=>{
+        if(!userVisibleOnly || applicationServerKey.length!==65)throw Error('Missing Web Push options');
+        current={endpoint:'https://example.invalid/sub',unsubscribe:async()=>{current=null;return true;},
+          toJSON(){return {endpoint:this.endpoint,keys:{auth:'fixture',p256dh:'fixture'}};}};
+        return current;
+      };
+      if(await call('status'))throw Error('unexpected initial subscription');
+      const data=JSON.parse(await call('subscribe',btoa('x'.repeat(65)).replace(/=+$/,'')));
+      if(data.endpoint!==await call('status') || !data.keys.auth)throw Error('missing subscription');
+      await call('unsubscribe','wrong').then(()=>{throw Error('stale unsubscribe');},()=>{});
+      if(!current)throw Error('wrong subscription removed');
+      await call('unsubscribe',data.endpoint);
+      if(await call('status'))throw Error('not cleared');
+    });
+    let registrationId;
+    cdp.on('ServiceWorker.workerRegistrationUpdated',({registrations})=>{
+      registrationId=registrations.find(r=>r.scopeURL===origin+'/' && !r.isDeleted)?.registrationId || registrationId;
+    });
+    await cdp.send('ServiceWorker.enable');
+    for(let i=0;i<50 && !registrationId;i++)await page.waitForTimeout(100);
+    assert.ok(registrationId);
+    await cdp.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:'private text must be ignored'});
+    await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications()).length===1);
+    assert.deepEqual(await visibleNotices(),[['funfleet-activity:push','有新的任务动态，请打开控制台查看。']]);
     const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
     assert.deepEqual(installabilityErrors, []);
     const msg = '智舰 + test # a&b';

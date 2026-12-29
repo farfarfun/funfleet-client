@@ -38,3 +38,10 @@ bool get androidShares => false;
 external JSPromise<JSString> _popup(JSString authorization, JSString name);
 Future<String> popupCredential(String authorization, String name) async =>
     (await _popup(authorization.toJS, name.toJS).toDart).toDart;
+
+@JS('funfleetCanPush')
+external bool get canPush;
+@JS('funfleetWebPush')
+external JSPromise<JSString> _webPush(JSString action, JSString value);
+Future<String> webPush(String action, [String value = '']) async =>
+    (await _webPush(action.toJS, value.toJS).toDart).toDart;
