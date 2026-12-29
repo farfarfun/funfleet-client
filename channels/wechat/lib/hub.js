@@ -334,7 +334,7 @@ class Hub {
       const accepted = await grant(this.ui.template)
       if (accepted) await this.request('POST', '/channels/confirm', { id: this.ui.notice.id })
       await this.request('POST', '/channels/consent', {
-        connection_id: this.session.connection_id, template: this.ui.template, accepted,
+        connection_id: this.session.connection_id, room_id: this.ui.room.id, template: this.ui.template, accepted,
       })
       this.patch({ notice: null, note: accepted ? '已申请一次提醒，送达以微信为准。' : '订阅未授权，仍可正常聊天。' })
     })
