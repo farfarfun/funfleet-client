@@ -1,8 +1,64 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/terminal_input.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('direct keys buffer only text and discard it on loss of focus', (
+    tester,
+  ) async {
+    final sent = <Map<String, Object>>[];
+    Future<void> show(String challenge) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TerminalInput(
+            challenge: challenge,
+            send: (code, nonce, input) async {
+              expect(nonce, challenge);
+              expect(code, 'fixture');
+              sent.add(input);
+              return challenge != 'failed';
+            },
+          ),
+        ),
+      ),
+    );
+    await show('first');
+    await tester.enterText(find.byType(TextField).first, 'fixture');
+    final enable = find.text('开启实体键盘输入（回车执行）');
+    await tester.tap(enable);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB, character: 'b');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sent, [
+      {'text': 'a'},
+    ]);
+    await show('second');
+    await tester.pumpAndSettle();
+    expect(sent, [
+      {'text': 'a'},
+      {'text': 'b'},
+    ]);
+    await show('third');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sent.last, {'key': 'Enter'});
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC, character: 'c');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await show('failed');
+    await tester.pumpAndSettle();
+    expect(sent, hasLength(3));
+    await tester.tap(enable);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(sent.last, {'key': 'Up'});
+    expect(enable, findsOneWidget);
+    expect(find.textContaining('送达未确认'), findsOneWidget);
+  });
   testWidgets('typing and enter require separate challenges', (tester) async {
     final sent = <Map<String, Object>>[];
     Future<void> show(String challenge) => tester.pumpWidget(
