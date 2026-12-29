@@ -30,6 +30,7 @@ import 'pairing.dart';
 import 'pairing_scan.dart';
 import 'pairing_code.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
+import 'writes.dart';
 
 void main() => runApp(const Fleet());
 
@@ -122,6 +123,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     telegram = telegramId = null;
     viaTelegram = viaPasskey = false;
     owner = false;
+    writesEnabled = false;
     readPrefix = null;
     draftUploads = false;
     maxUploadBytes = maxInlineBytes = 1048576;
@@ -1829,6 +1831,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
 
   bool desktopView = false;
   bool terminalControlled = false;
+  bool writesEnabled = false, showWrites = false;
+  bool get canViewWrites =>
+      owner &&
+      writesEnabled &&
+      selected != null &&
+      agent == 'codex' &&
+      !scratch &&
+      !archived &&
+      !desktopView &&
+      worktree == null &&
+      !terminalControlled &&
+      currentMachine?['writeIsolation'] == 1;
   bool get canSend =>
       speech == null &&
       !sending &&
@@ -1857,6 +1871,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (files.isNotEmpty) fileDrafts[selected] = [...files];
     }
     scratch = false;
+    showWrites = false;
     notes = [];
     noteKey = noteBody = null;
 
@@ -3793,6 +3808,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final scope = data['readScope'];
       readPrefix = scope is String ? 'read:${uri.origin}:$scope:' : null;
       owner = data['owner'] == true;
+      writesEnabled = data['writesEnabled'] == true;
       transcriptionProviders =
           data['transcriptionProviders'] as List? ?? const [];
       titleSuggestionAvailable = data['titleSuggestionAvailable'] == true;
@@ -3825,6 +3841,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         WidgetsBinding.instance.addPostFrameCallback(acknowledgeVisible);
       machines = data['machines'];
       sessions = data['sessions'];
+      if (!canViewWrites) showWrites = false;
       if (!connected) {
         connected = true;
         machine = null;
@@ -6165,14 +6182,29 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   : () => setState(() => scheduled = null),
             ),
           ),
-        Text(
-          '${parent != null
-              ? "新建子会话"
-              : selected == null
-              ? "新会话"
-              : "继续会话"}  /  ${machine ?? "未选择机器"}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${!scratch && agent == "codex" ? "普通消息只读 · " : ""}${parent != null
+                    ? "新建子会话"
+                    : selected == null
+                    ? "新会话"
+                    : "继续会话"}  /  ${machine ?? "未选择机器"}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (canViewWrites)
+              TextButton.icon(
+                icon: const Icon(Icons.difference_outlined),
+                label: Text(agents.contains('codex') ? '单次写入' : '写入记录'),
+                onPressed:
+                    sending || recording || requestingMic || speech != null
+                    ? null
+                    : () => setState(() => showWrites = true),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
         CallbackShortcuts(
@@ -6519,6 +6551,20 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
 
   Widget layout(bool wide) {
     if (!connected) return Scaffold(body: login());
+    if (showWrites && canViewWrites) {
+      return WriteReview(
+        key: ValueKey((readPrefix, selected)),
+        client: client,
+        endpoint: endpoint('fleet').resolve('/api/v2/writes'),
+        headers: headers,
+        thread: selected!,
+        machine: currentMachine!,
+        workspace: workspaceName,
+        model: model,
+        connected: error == null,
+        onClose: () => setState(() => showWrites = false),
+      );
+    }
     return CallbackShortcuts(
       bindings: chatBindings(composer: false),
       child: Focus(
