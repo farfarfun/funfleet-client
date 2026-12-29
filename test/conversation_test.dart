@@ -307,6 +307,7 @@ void main() {
                 ],
               },
               {'machineName': 'older', 'supported': false, 'accounts': []},
+              {'machineName': 'empty', 'supported': true, 'accounts': []},
             ],
           }),
           200,
@@ -1020,6 +1021,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('older · 未启用配额查询'), findsOneWidget);
+      expect(find.text('empty · 暂无可用配额信息'), findsOneWidget);
+      expect(find.textContaining('剩余 0%'), findsNothing);
       expect(storageReads, 3);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();

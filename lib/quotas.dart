@@ -15,6 +15,8 @@ class QuotaWindows extends StatelessWidget {
             Text("${machine['machineName']} · 未启用配额查询")
           else if (machine['error'] != null)
             Text("${machine['machineName']} · 配额查询失败")
+          else if (machine['accounts'] is! List || machine['accounts'].isEmpty)
+            Text("${machine['machineName']} · 暂无可用配额信息")
           else
             for (final account in machine['accounts']) ...[
               if (account['planLabel'] is String)
