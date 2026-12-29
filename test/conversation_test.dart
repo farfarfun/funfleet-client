@@ -1361,6 +1361,7 @@ void main() {
     var dismissed = false;
     var tier = "fast";
     var reopened = false;
+    var restarts = 0;
     String? savedModel = "gpt-5.4", savedEffort;
     bool global = false;
     bool manualLock = false;
@@ -1371,6 +1372,11 @@ void main() {
       if (request.url.path == '/api/auth')
         return http.Response('{"token":"signed"}', 200);
       if (request.url.path.endsWith('/events')) return http.Response('', 503);
+      if (request.url.path == '/api/machines/alpha/restart-runner') {
+        expect(request.method, 'POST');
+        restarts++;
+        return http.Response('{}', 200);
+      }
       if (request.url.path == '/api/sessions/root/reopen') {
         expect(request.method, 'POST');
         reopened = true;
@@ -1502,6 +1508,7 @@ void main() {
             {
               'name': 'alpha',
               'displayName': displayName,
+              'supervisedRestart': true,
               'project': 1,
               'online': 1,
               'agents': ['opencode', 'codex'],
@@ -1566,6 +1573,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('查看 Git 项目'));
       await tester.pumpAndSettle();
+      for (final action in ['取消', '请求重启']) {
+        await tester.tap(find.text('重启 Runner'));
+        await tester.pumpAndSettle();
+        expect(restarts, 0);
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('查看 Git 项目'));
+        await tester.pumpAndSettle();
+      }
+      expect(restarts, 1);
       await tester.tap(find.text('修改机器显示名'));
       await tester.pumpAndSettle();
       await tester.enterText(

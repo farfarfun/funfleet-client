@@ -3228,6 +3228,52 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     if (current()) await refresh();
   }
 
+  Future<void> restartRunner(String name) async {
+    final auth = headers;
+    final scope = readPrefix;
+    final uri = endpoint('fleet')
+        .resolve('/api/machines/${Uri.encodeComponent(name)}/restart-runner');
+    bool current() =>
+        mounted &&
+        connected &&
+        scope == readPrefix &&
+        headers['Authorization'] == auth['Authorization'];
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('重启 $name 的 Runner？'),
+        content: const Text('空闲进程将退出，需由外部进程管理器重新启动。未配置自动拉起时，执行机会离线。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('请求重启'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !current()) return;
+    var message = '无法确认重启请求，请先检查执行机状态。';
+    try {
+      final response = await client
+          .post(uri, headers: auth, body: '{}')
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        message = '已请求重启，请确认执行机重新上线。';
+      } else if (response.statusCode == 409) {
+        message = '执行机有进行中的任务，暂不能重启。';
+      }
+    } catch (_) {
+      // A lost reply does not imply the restart was rejected.
+    }
+    if (current())
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> renameMachine(Map item) => patchLabel(
     '/api/machines/${Uri.encodeComponent(item['name'])}',
     'displayName',
@@ -4912,12 +4958,19 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       ),
                       onSelected: (action) => action == 'rename'
                           ? renameMachine(m)
+                          : action == 'restart'
+                          ? restartRunner(m['name'])
                           : project(m['name'], action),
                       itemBuilder: (_) => [
                         const PopupMenuItem(
                           value: 'rename',
                           child: Text('修改机器显示名'),
                         ),
+                        if (m['supervisedRestart'] == true)
+                          const PopupMenuItem(
+                            value: 'restart',
+                            child: Text('重启 Runner'),
+                          ),
                         if (m['project'] == 1) ...const [
                           PopupMenuItem(value: 'status', child: Text('Git 状态')),
                           PopupMenuItem(
