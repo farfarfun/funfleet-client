@@ -31,7 +31,8 @@ Page({
         this.setData({ text: '', topic: '', agent: '不提及' })
       }
       const agents = [{ id: '', name: '不提及' }, ...hud.agents]
-      this.setData({ hud, agents, agent: (agents.find(a => a.id === hud.mention) || agents[0]).name })
+      this.setData({ hud: Object.assign({}, hud), agents,
+        agent: (agents.find(a => a.id === hud.mention) || agents[0]).name })
     }, query.invite)
     this.hub.patch({})
   },
@@ -43,7 +44,7 @@ Page({
   finish(event) { this.hub.finish(event.currentTarget.dataset.action === 'confirm') },
   logout() { this.hub.logout() },
   open(event) { this.hub.open(event.currentTarget.dataset.id) },
-  back() { if (!this.hub.running) this.hub.clearRoom() },
+  back() { this.hub.back() },
   older() { this.hub.older() },
   input(event) { this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },
   reply(event) { this.hub.reply(event.currentTarget.dataset.id) },

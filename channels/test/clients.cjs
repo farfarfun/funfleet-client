@@ -62,7 +62,7 @@ async function mini(browser, telegram) {
   return page
 }
 
-function wechat() {
+function wechat(invite) {
   let page
   const app = { globalData: { origin: 'https://fleet.example.com', app: 'wx' } }
   global.getApp = () => app
@@ -83,7 +83,7 @@ function wechat() {
         method: options.method, redirect: 'error', headers: options.header,
         body: options.data && JSON.stringify(options.data),
       })
-      const data = await response.json()
+      const data = response.ok ? await response.json() : {}
       if (!lost && response.ok && options.method === 'POST' && url.pathname.endsWith('/messages')) {
         lost = true
         return options.fail()
@@ -92,7 +92,7 @@ function wechat() {
     },
   }
   require('../wechat/pages/index/index.js')
-  page.onLoad({})
+  page.onLoad({ invite })
   return page
 }
 
@@ -108,17 +108,32 @@ async function verify(browser) {
   const tg = await mini(browser, true)
   const ding = await mini(browser, false)
   stage = 'pair WeChat'
-  const wx = wechat()
+  const inviteRoom = await web(TEST_ALICE, 'POST', '/conversations', { kind: 'group', name: '邀请验收' })
+  const ticket = await web(TEST_ALICE, 'POST', '/conversations/' + inviteRoom.id + '/invites',
+    { version: inviteRoom.version, ttl: 600 })
+  const wx = wechat(ticket.token)
   try {
     wx.onShow()
     wx.pair()
     await wait(wx, hud => hud.code)
-    await approve(TEST_BOB, wx.data.hud.code, 'wx')
-    wx.refresh()
+    const code = wx.data.hud.code
+    wx.onHide()
+    assert.ok(!wx.data.hud.code)
+    await approve(TEST_BOB, code, 'wx')
+    wx.onShow()
     await wait(wx, hud => hud.approval)
     assert.equal(wx.data.hud.approval.name, 'bob')
     wx.finish({ currentTarget: { dataset: { action: 'confirm' } } })
-    await wait(wx, hud => hud.rooms.some(room => room.id === ROOM_ID))
+    stage = 'resume pending WeChat invitation'
+    await wait(wx, hud => hud.invitation && hud.invitation.id === inviteRoom.id)
+    wx.onHide()
+    assert.equal(wx.data.hud.invitation, null)
+    wx.onShow()
+    await wait(wx, hud => hud.invitation && hud.invitation.id === inviteRoom.id)
+    wx.accept()
+    await wait(wx, hud => hud.room && hud.room.id === inviteRoom.id)
+    wx.back()
+    assert.ok(wx.data.hud.rooms.some(room => room.id === ROOM_ID))
     stage = 'decline WeChat subscription'
     wx.open({ currentTarget: { dataset: { id: ROOM_ID } } })
     await wait(wx, hud => hud.messages.length === 2)
@@ -128,8 +143,12 @@ async function verify(browser) {
     await wait(wx, hud => !hud.notice && hud.note.includes('未授权'))
     stage = 'WeChat lost receipt'
     wx.input({ currentTarget: { dataset: { field: 'text' } }, detail: { value: transcript[2] } })
+    wx.refresh() // A background poll must not swallow the user's immediate tap.
     wx.send()
     await wait(wx, hud => hud.hasRetry)
+    wx.onHide()
+    wx.onShow()
+    await wait(wx, hud => hud.room && hud.hasRetry)
     wx.send()
     await wait(wx, hud => !hud.hasRetry && hud.messages.length === 3)
     assert.deepEqual(wx.data.hud.messages.map(m => m.text), transcript)

@@ -21,6 +21,7 @@ class Hub {
     this.epoch = 0
     this.session = null
     this.proof = ''
+    this.challenge = null
     this.retry = null
     this.after = 0
     this.counter = 0
@@ -44,9 +45,12 @@ class Hub {
   }
 
   async run(work, quiet = false) {
-    if (!this.visible || this.running) return
+    if (!this.visible || (this.running && (quiet || !this.polling))) return
+    // A tap takes precedence over a background read. Ignore the stale reply.
+    if (this.running) this.epoch++
     const epoch = this.epoch
     this.running = true
+    this.polling = quiet
     if (!quiet) this.patch({ busy: true, error: '', note: '' })
     try {
       await work()
@@ -67,7 +71,8 @@ class Hub {
       }[code] || '连接中断，请检查网络后重试。'
       if (code === 410 && !this.session) {
         this.proof = ''
-        this.patch({ approval: null, code: '' })
+        this.challenge = null
+        this.patch({ approval: null, code: '', account: '' })
       }
       this.patch({ error, hasRetry: !!this.retry })
     } finally {
@@ -82,19 +87,28 @@ class Hub {
     this.session = null
     this.resume = null
     this.proof = ''
+    this.challenge = null
     this.retry = null
     this.after = 0
     this.ui = empty()
-    this.patch({})
+    this.patch({ busy: !!this.running && !this.polling })
   }
 
   clearRoom() {
+    this.resume = null
     this.retry = null
     this.after = 0
     this.patch({
       room: null, messages: [], agents: [], more: false, share: '', notice: null,
       selected: null, mention: '', reply: null, canInvite: false, hasRetry: false,
     })
+  }
+
+  back() {
+    if (this.running && !this.polling) return
+    if (this.running) this.epoch++
+    this.running = false
+    this.clearRoom()
   }
 
   show() {
@@ -111,8 +125,7 @@ class Hub {
     this.running = false
     if (this.ui.room) this.resume = { id: this.ui.room.id, generation: this.ui.room.generation }
     // Show nothing from the previous screen until membership is checked again.
-    this.patch({ room: null, rooms: [], messages: [], pending: [], invitation: null,
-      selected: null, share: '', busy: false, approval: null, reply: null, agents: [], notice: null })
+    this.patch(Object.assign(empty(), { signed: !!this.session }))
   }
 
   tick() {
@@ -127,13 +140,15 @@ class Hub {
       if (epoch !== this.epoch) return
       const result = await this.request('POST', '/channels/pair/start', { app: this.app, code })
       this.proof = result.proof
-      this.patch({ code: result.code, account: result.account, approval: null })
+      this.challenge = { code: result.code, account: result.account, approval: null }
+      this.patch(this.challenge)
     })
   }
 
   async check() {
     const result = await this.request('POST', '/channels/pair/check', { proof: this.proof })
     if (result.state === 'ready') this.patch({ approval: result, code: '', error: '' })
+    else if (this.challenge && !this.ui.code) this.patch(this.challenge)
   }
 
   finish(confirm) {
@@ -142,10 +157,9 @@ class Hub {
       const name = this.ui.approval.name
       this.reset()
       if (!confirm) return
-      this.session = result
+      this.session = Object.assign({ name }, result)
       this.patch({ signed: true, name, template: result.template || '' })
       await this.sync()
-      if (this.invitation) await this.invitePreview()
     })
   }
 
@@ -171,16 +185,17 @@ class Hub {
       this.clearRoom()
       this.patch({ note: '群成员资格已变化，已清除历史。' })
     }
-    this.patch({ rooms })
+    this.patch({ rooms, name: this.session.name, template: this.session.template || '' })
     if (room) {
       if (!this.ui.room || room.version !== this.ui.room.version) await this.load(room)
       else if (this.after !== room.seq) await this.delta(room)
     }
     const data = await this.request('GET', '/channels/pending')
     this.patch({
-      pending: data.pending, error: this.ui.hasRetry ? this.ui.error : '',
+      pending: data.pending, hasRetry: !!this.retry, error: this.retry ? this.ui.error : '',
       selected: this.ui.selected && data.pending.some(d => d.id === this.ui.selected.draft) ? this.ui.selected : null,
     })
+    if (this.invitation && !this.ui.invitation) await this.invitePreview()
   }
 
   open(id) {
@@ -269,10 +284,11 @@ class Hub {
         request.client_msg_id = [this.session.connection_id, Date.now(), ++this.counter].join('-')
         this.retry = { key, request }
       }
+      const pending = this.retry
       try {
-        await this.request('POST', path(room.id) + '/messages', this.retry.request)
+        await this.request('POST', path(room.id) + '/messages', pending.request)
       } catch (err) {
-        if (err && err.status >= 400 && err.status < 500 && err.status !== 429) this.retry = null
+        if (pending === this.retry && err && err.status >= 400 && err.status < 500 && err.status !== 429) this.retry = null
         throw err
       }
       this.retry = null
@@ -298,8 +314,14 @@ class Hub {
   }
 
   async invitePreview() {
-    const info = await this.request('POST', '/conversations/invites/preview', { token: this.invitation })
-    this.patch({ invitation: describe(info) })
+    const token = this.invitation
+    try {
+      const info = await this.request('POST', '/conversations/invites/preview', { token })
+      if (this.invitation === token) this.patch({ invitation: describe(info) })
+    } catch (err) {
+      if (this.invitation === token && [400, 403, 404, 409, 410].includes(err && err.status)) this.invitation = ''
+      throw err
+    }
   }
 
   accept() {
@@ -331,7 +353,9 @@ class Hub {
 
   permit(grant) {
     return this.run(async () => {
+      const epoch = this.epoch
       const accepted = await grant(this.ui.template)
+      if (epoch !== this.epoch || !this.ui.notice || !this.ui.room) return
       if (accepted) await this.request('POST', '/channels/confirm', { id: this.ui.notice.id })
       await this.request('POST', '/channels/consent', {
         connection_id: this.session.connection_id, room_id: this.ui.room.id, template: this.ui.template, accepted,

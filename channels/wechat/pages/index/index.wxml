@@ -16,6 +16,7 @@
       <button bindtap="finish" data-action="reject">账号不符，取消配对</button>
     </view>
     <view wx:elif="{{hud.code}}">
+      <view>微信账号 {{hud.account}}</view>
       <view>在浏览器登录 {{origin}}，进入渠道设置，输入下方配对码。只在本人的已登录网页输入。</view>
       <view class="code" selectable="true">{{hud.code}}</view>
       <button bindtap="copy">复制配对码</button>

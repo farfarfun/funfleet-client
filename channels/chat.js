@@ -85,7 +85,8 @@ function identity(ui) {
       action('确认是我', () => chat.finish(true), 'primary'),
       action('账号不符，取消', () => chat.finish(false)))
   } else if (ui.code) {
-    box.append(node('p', '在 ' + location.origin + ' 的渠道设置里输入此码。五分钟内有效，请勿转发。'),
+    box.append(node('p', '账号 ' + ui.account),
+      node('p', '在 ' + location.origin + ' 的渠道设置里输入此码。五分钟内有效，请勿转发。'),
       node('code', ui.code), action('我已在网页确认', () => chat.tick()))
   }
 }
@@ -191,7 +192,7 @@ byId('start').onclick = () => chat.pair(grant)
 byId('refresh').onclick = () => chat.tick()
 byId('logout').onclick = () => chat.logout()
 byId('older').onclick = () => chat.older()
-byId('back').onclick = () => { if (!chat.running) chat.clearRoom() }
+byId('back').onclick = () => chat.back()
 byId('reply').onclick = () => chat.reply(null)
 byId('agents').onchange = event => chat.patch({ mention: event.target.value })
 byId('composer').onsubmit = event => {
