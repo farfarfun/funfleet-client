@@ -34,10 +34,30 @@ import 'writes.dart';
 
 void main() => runApp(const Fleet());
 
-class Fleet extends StatelessWidget {
+class Fleet extends StatefulWidget {
   const Fleet({super.key});
   @override
+  State<Fleet> createState() => _FleetState();
+}
+
+class _FleetState extends State<Fleet> {
+  late Console console = Console(onLogout: reset);
+
+  void reset(String server, String? error, Future<bool>? revocation) {
+    setState(
+      () => console = Console(
+        onLogout: reset,
+        server: server,
+        error: error,
+        revocation: revocation,
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) => MaterialApp(
+    // Dispose every route, messenger and request owner together on logout.
+    key: ObjectKey(console),
     debugShowCheckedModeBanner: false,
     title: 'FunFleet',
     theme: ThemeData(
@@ -49,12 +69,21 @@ class Fleet extends StatelessWidget {
         fillColor: Colors.white,
       ),
     ),
-    home: const Console(),
+    home: console,
   );
 }
 
 class Console extends StatefulWidget {
-  const Console({super.key});
+  const Console({
+    super.key,
+    required this.onLogout,
+    this.server,
+    this.error,
+    this.revocation,
+  });
+  final void Function(String, String?, Future<bool>?) onLogout;
+  final String? server, error;
+  final Future<bool>? revocation;
   @override
   State<Console> createState() => _ConsoleState();
 }
@@ -94,7 +123,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
 
   bool notify = false;
 
-  Future<void> revokePasskey(String session) async {
+  Future<bool> revokePasskey(String session) async {
     final request =
         http.Request(
             'POST',
@@ -104,56 +133,30 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           ..headers['Content-Type'] = 'application/json'
           ..body = jsonEncode({'passkeySession': session});
     try {
-      final response = await client
-          .send(request)
+      // The old console's client closes as soon as the login page replaces it.
+      final response = await request
+          .send()
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) return;
-    } catch (_) {}
-    if (mounted && !connected)
-      setState(() => error = '已退出本机，未能确认服务器撤销。可删除通行密钥以撤销其刷新会话。');
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
-  void logout() {
+  void logout([String? reason]) {
+    if (!mounted) return;
     final session = passkeySession;
-    passkeySession = null;
-    if (session != null) unawaited(revokePasskey(session));
+    connected = reload = false;
     disconnect();
-    cloudflare = false;
-    telegram = telegramId = null;
-    viaTelegram = viaPasskey = false;
-    owner = false;
-    writesEnabled = false;
-    readPrefix = null;
-    draftUploads = false;
-    maxUploadBytes = maxInlineBytes = 1048576;
-    bearer = null;
-    pairedOrigin = null;
-    renewAt = null;
+    bearer = passkeySession = readPrefix = null;
     token.clear();
     prompt.clear();
-    noteBody = noteKey = null;
-    connected = false;
-    incoming = null;
-    incomingFile = null;
-    referenceTitles.clear();
-    drafts.clear();
-    files.clear();
-    fileDrafts.clear();
-    reload = false;
-    select();
-    archived = false;
-    offset = 0;
-    filter = preferences?.getString('sessionFilter') ?? 'all';
-    search = '';
-    sessions = [];
-    approvals = [];
-    machines = [];
-    machine = agent = null;
-    modelLevels.clear();
-    branchKey = branchBody = null;
-    error = retryKey = null;
-    retryBody = null;
+    widget.onLogout(
+      server.text,
+      reason,
+      session == null ? null : revokePasskey(session),
+    );
   }
 
   bool managingPush = false;
@@ -383,6 +386,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    server.text = widget.server ?? preset;
+    error = widget.error;
+    widget.revocation?.then((revoked) {
+      if (mounted && !connected && !revoked)
+        setState(() => error = '已退出本机，未能确认服务器撤销。可删除通行密钥以撤销其刷新会话。');
+    });
     WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb &&
         preset.isEmpty &&
@@ -444,7 +453,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     if (kIsWeb && preset.isEmpty && Uri.base.scheme == 'https') {
       telegram = takeTelegram();
     }
-    final shared = sharedText();
+    final shared = takeSharedText();
     if (shared != null && utf8.encode(shared).length <= 16384)
       incoming = shared;
     loadDisplay();
@@ -3613,7 +3622,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   static const preset = String.fromEnvironment('HUB_URL');
-  final server = TextEditingController(text: preset);
+  final server = TextEditingController();
   String get base => kIsWeb ? preset : server.text.trim();
   bool get validServer {
     if (kIsWeb) return true;
@@ -3771,16 +3780,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           !cloudflare;
       final expired = renewAt == null || !DateTime.now().isBefore(renewAt!);
       if (paired && expired) {
-        logout();
-        error = '配对会话已过期，请重新配对';
+        logout('配对会话已过期，请重新配对');
         return;
       }
       final renew = !paired && (!connected || expired);
       if (renew && !await exchange()) {
-        if (mounted) {
-          logout();
-          error = '访问令牌无效';
-        }
+        logout('访问令牌无效');
         return;
       }
       Future<http.Response> load() =>
@@ -3792,8 +3797,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       }
       if (!mounted) return;
       if (response.statusCode == 401) {
-        logout();
-        error = '访问令牌无效';
+        logout('访问令牌无效');
         return;
       }
       if (response.statusCode != 200) throw const FormatException();
@@ -3870,8 +3874,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       }
       error = null;
     } on LoginException catch (e) {
-      if (connected) logout();
-      error = e.message;
+      if (connected) {
+        logout(e.message);
+      } else {
+        error = e.message;
+      }
     } catch (_) {
       error = '无法连接 Hub，请检查网络与服务状态';
     } finally {
@@ -6602,7 +6609,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: '退出',
-            onPressed: refreshing || sending ? null : () => setState(logout),
+            onPressed: refreshing || sending ? null : logout,
             icon: const Icon(Icons.logout),
           ),
         ],

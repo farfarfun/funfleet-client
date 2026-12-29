@@ -1,9 +1,9 @@
 import 'dart:js_interop';
 
-@JS('funfleetShare')
-external JSString? get _shared;
+@JS('funfleetTakeShare')
+external JSString? _shared();
 
-String? sharedText() => _shared?.toDart;
+String? takeSharedText() => _shared()?.toDart;
 
 @JS('funfleetTakePairingToken')
 external JSString? _take();

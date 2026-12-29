@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -10,6 +11,200 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/main.dart';
 
 void main() {
+  testWidgets(
+    '401 removes storage, nested pairing and late replies across logins',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var expired = false, settingsReads = 0;
+      final delayed = Completer<http.Response>();
+      final settings = jsonEncode({
+        'canEdit': true,
+        'peerSpawnDefaults': {
+          'agent': 'codex',
+          'models': {'codex': 'private-model'},
+        },
+      });
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/auth':
+            return http.Response('{"token":"fixture"}', 200);
+          case '/api/v1/events':
+            return http.Response('', 503);
+          case '/api/v1/fleet':
+            if (expired) return http.Response('', 401);
+            return http.Response(
+              '{"owner":true,"readScope":"same","sessions":[],"messages":[],"machines":[]}',
+              200,
+            );
+          case '/api/storage/sqlite':
+            return http.Response(
+              '{"totalBytes":456,"path":"private.sqlite","databaseBytes":228,"walBytes":128,"shmBytes":100}',
+              200,
+            );
+          case '/api/usage/summary':
+            return http.Response(
+              '{"totals":{"totalTokens":20},"byAgent":[],"byModel":[],"daily":[]}',
+              200,
+            );
+          case '/api/hub-settings':
+            if (++settingsReads == 1) return http.Response(settings, 200);
+            return delayed.future;
+          case '/api/pairing':
+            return http.Response(
+              '{"code":"ffpair1.00000000-0000-4000-8000-000000000000.${'a' * 43}"}',
+              200,
+            );
+          default:
+            fail(request.url.path);
+        }
+      });
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const Fleet());
+        final host = find.widgetWithText(TextField, 'Hub 地址');
+        final token = find.widgetWithText(TextField, 'Hub 访问令牌');
+        await tester.enterText(host, 'https://fixture.example');
+        Future<void> login() async {
+          expired = false;
+          expect(
+            tester.widget<TextField>(host).controller!.text,
+            'https://fixture.example',
+          );
+          expect(tester.widget<TextField>(token).controller!.text, isEmpty);
+          await tester.enterText(token, 'owner');
+          await tester.tap(find.text('连接 Hub'));
+          await tester.pumpAndSettle();
+          expect(find.text('会话控制台'), findsOneWidget);
+        }
+
+        Future<void> expire() async {
+          expired = true;
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pumpAndSettle();
+          expect(find.text('访问令牌无效'), findsOneWidget);
+          expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
+          expect(find.byType(PairingCode, skipOffstage: false), findsNothing);
+          expect(find.textContaining('456 字节'), findsNothing);
+        }
+
+        await login();
+        await tester.tap(find.byTooltip('用量与存储'));
+        await tester.pumpAndSettle();
+        expect(find.text('SQLite 共 456 字节'), findsOneWidget);
+        await expire();
+        await login();
+        await tester.tap(find.byTooltip('Hub 设置'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('配对移动设备'));
+        await tester.tap(find.text('配对移动设备'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('显示二维码'));
+        await tester.pumpAndSettle();
+        expect(find.text('重新生成'), findsOneWidget);
+        await expire();
+        await login();
+        await tester.tap(find.byTooltip('Hub 设置'));
+        await tester.pump();
+        expect(settingsReads, 2);
+        await expire();
+        await login();
+        delayed.complete(http.Response(settings, 200));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('private-model'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }, () => client);
+    },
+  );
+
+  testWidgets(
+    'remote control follows Hub acceptance and logout removes private notices',
+    (tester) async {
+      var controlled = true, switches = 0;
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/auth':
+            return http.Response('{"token":"fixture"}', 200);
+          case '/api/v1/events':
+            return http.Response('', 503);
+          case '/api/v1/fleet':
+            return http.Response(
+              jsonEncode({
+                'terminalControlled': controlled,
+                'machines': [
+                  {
+                    'name': 'alpha',
+                    'online': 1,
+                    'agents': ['codex'],
+                  },
+                ],
+                'sessions': [
+                  {
+                    'thread': 'root',
+                    'machine': 'alpha',
+                    'agent': 'codex',
+                    'title': 'Private session',
+                    'state': 'done',
+                  },
+                ],
+                'messages': [],
+              }),
+              200,
+            );
+          case '/api/sessions/root/switch':
+            expectSync(request.method, 'POST');
+            expectSync(request.headers['Authorization'], 'Bearer fixture');
+            if (++switches == 1) return http.Response('', 409);
+            controlled = false;
+            return http.Response('{}', 200);
+          default:
+            fail(request.url.path);
+        }
+      });
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const Fleet());
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Hub 地址'),
+          'https://fixture.example',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Hub 访问令牌'),
+          'owner',
+        );
+        await tester.tap(find.text('连接 Hub'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Private session'));
+        await tester.tap(find.text('Private session'));
+        await tester.pumpAndSettle();
+        final takeOver = find.text('本地终端控制中 · 切换到远程');
+        await tester.tap(takeOver);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('操作失败'), findsOneWidget);
+        expect(takeOver, findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(takeOver);
+        await tester.pumpAndSettle();
+        expect(switches, 2);
+        expect(takeOver, findsNothing);
+        await tester.enterText(
+          find.widgetWithText(TextField, '输入消息…'),
+          '/model private-model',
+        );
+        await tester.tap(find.text('发送'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Codex · private-model'), findsOneWidget);
+        await tester.tap(find.byTooltip('退出'));
+        await tester.pumpAndSettle();
+        expect(find.text('连接 Hub'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.text('Private session'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }, () => client);
+    },
+  );
+
   testWidgets(
     'mobile link cannot log in or replace typed credentials without confirmation',
     (tester) async {

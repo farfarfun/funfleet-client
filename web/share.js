@@ -1,15 +1,19 @@
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/share-worker.js').catch(() => {});
 }
-if (location.hash.startsWith('#share=')) {
-  const value = location.hash.slice(7);
-  history.replaceState(null, '', location.pathname);
-  try {
-    window.funfleetShare = decodeURIComponent(value);
-  } catch {
-    window.funfleetShare = null;
+window.funfleetTakeShare = (() => {
+  let text = null;
+  if (location.hash.startsWith('#share=')) {
+    const value = location.hash.slice(7);
+    history.replaceState(null, '', location.pathname);
+    try { text = decodeURIComponent(value); } catch { /* Ignore malformed shares. */ }
   }
-}
+  return () => {
+    const result = text;
+    text = null;
+    return result;
+  };
+})();
 
 window.funfleetTakePairingToken = (() => {
   const fragment = new URLSearchParams(location.hash.slice(1));
