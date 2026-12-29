@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'common.dart';
+import 'files.dart';
 
 String _excerpt(Json message) {
   final text = (message['text'] as String).replaceAll(RegExp(r'\s+'), ' ');
@@ -117,11 +117,11 @@ Future<void> exportMessages(
           throw const FormatException('返回的内容与所选消息不一致，请刷新后重新选择。');
         }
         final filename = 'funfleet-messages-${result['exportedAt']}.json';
-        await XFile.fromData(
+        await savePrivateDownload(
           utf8.encode(jsonEncode(result)),
           name: filename,
           mimeType: 'application/json',
-        ).saveTo(filename);
+        );
         return {};
       } on TeamError catch (e) {
         if (e.status == 403) {

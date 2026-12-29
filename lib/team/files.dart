@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'common.dart';
+import 'download.dart' if (dart.library.js_interop) 'download_web.dart';
 
 const mimeTypes = {
   'png': 'image/png',
@@ -16,6 +17,19 @@ const mimeTypes = {
   'md': 'text/markdown',
   'pdf': 'application/pdf',
 };
+
+Future<void> savePrivateDownload(
+  Uint8List bytes, {
+  required String name,
+  required String mimeType,
+}) async {
+  final file = XFile.fromData(bytes, name: name, mimeType: mimeType);
+  try {
+    await file.saveTo(name);
+  } finally {
+    releaseDownload(file);
+  }
+}
 
 Future<Json?> uploadPrivate(TeamApi api, String room) async {
   final file = await openFile(
@@ -72,11 +86,11 @@ class PrivateFile extends StatelessWidget {
                 try {
                   final current = await api.get(path);
                   if (!context.mounted) return;
-                  await XFile.fromData(
+                  await savePrivateDownload(
                     base64Decode(current['data']),
                     name: current['name'],
                     mimeType: mime,
-                  ).saveTo(current['name']);
+                  );
                 } catch (e) {
                   if (context.mounted) notice(context, explain(e));
                 }
