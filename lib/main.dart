@@ -478,15 +478,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'pi' => 'Pi',
       'opencode' => 'OpenCode',
       'kimi' => 'Kimi',
+      'grok' => 'Grok',
       _ => 'Claude',
     };
+    final aliasCatalog = const ['kimi', 'opencode', 'grok'].contains(kind);
     final catalogMachine =
         (kind == 'pi' ||
                 kind == 'claude' ||
-                (kind == 'kimi' && currentMachine?['kimiModels'] == 1) ||
-                (kind == 'opencode' &&
-                    currentMachine?['opencodeModels'] == 1 &&
-                    worktree == null)) &&
+                (aliasCatalog &&
+                    currentMachine?['${kind}Models'] == 1 &&
+                    (kind == 'kimi' || worktree == null))) &&
             currentMachine?['project'] == 1 &&
             currentMachine?['online'] == 1
         ? machine
@@ -535,9 +536,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                         .resolve('/api/$path/$kind-models')
                                         .replace(
                                           queryParameters:
-                                              (kind == 'opencode' ||
-                                                      kind == 'kimi') &&
-                                                  selected == null
+                                              aliasCatalog && selected == null
                                               ? {'cwd': workspaceName}
                                               : null,
                                         ),
@@ -551,7 +550,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 for (final item in data['availableModels']) {
                                   final id = kind == 'claude'
                                       ? item['value'] as String
-                                      : kind == 'opencode' || kind == 'kimi'
+                                      : aliasCatalog
                                       ? item['modelId'] as String
                                       : "${item['provider']}/${item['modelId']}";
                                   final supported =

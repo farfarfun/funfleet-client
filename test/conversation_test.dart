@@ -76,7 +76,7 @@ void main() {
     final sent = <Map>[];
     final cursors = <String?>[];
     var exchanges = 0;
-    var claudeAvailable = false;
+    var extraAgentsAvailable = false;
     var storageReads = 0;
     var snapshots = 0;
     var reads = 0;
@@ -102,17 +102,20 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
-      if (request.url.path == '/api/machines/alpha/kimi-models') {
+      final alias = const {
+        '/api/machines/alpha/kimi-models': 'local-alias',
+        '/api/machines/alpha/grok-models': 'local-grok',
+        '/api/machines/alpha/opencode-models': 'provider/demo',
+      }[request.url.path];
+      if (alias != null) {
         expectSync(request.url.queryParameters['cwd'], isNotEmpty);
         return http.Response(
-          '{"success":true,"availableModels":[{"modelId":"local-alias"}]}',
-          200,
-        );
-      }
-      if (request.url.path == '/api/machines/alpha/opencode-models') {
-        expectSync(request.url.queryParameters['cwd'], isNotEmpty);
-        return http.Response(
-          '{"success":true,"availableModels":[{"modelId":"provider/demo"}]}',
+          jsonEncode({
+            'success': true,
+            'availableModels': [
+              {'modelId': alias},
+            ],
+          }),
           200,
         );
       }
@@ -486,6 +489,7 @@ void main() {
               'project': 1,
               'opencodeModels': 1,
               'kimiModels': 1,
+              'grokModels': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
               'codexCatalog': [
@@ -501,9 +505,8 @@ void main() {
               'agents': [
                 'codex',
                 'opencode',
-                'kimi',
                 'pi',
-                if (claudeAvailable) 'claude',
+                if (extraAgentsAvailable) ...['claude', 'kimi', 'grok'],
               ],
               'toolApprovalAgents': ['opencode'],
             },
@@ -1187,7 +1190,7 @@ void main() {
       });
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
-      claudeAvailable = true;
+      extraAgentsAvailable = true;
       await tester.tap(find.text('新建子会话'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), 'child');
@@ -1244,38 +1247,30 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('模型设置 opus max'), findsOneWidget);
-      await tester.tap(
-        find.widgetWithText(DropdownButton<String>, 'claude').last,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('kimi').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.tune));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('查询 Kimi 可用模型'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('从执行机选择模型'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('local-alias').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('保存'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(DropdownButton<String>, 'kimi').last,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('opencode').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.tune));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('查询 OpenCode 可用模型'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('从执行机选择模型'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('provider/demo').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('保存'));
-      await tester.pumpAndSettle();
+      var previousAgent = 'claude';
+      for (final (agent, label, model) in const [
+        ('kimi', 'Kimi', 'local-alias'),
+        ('grok', 'Grok', 'local-grok'),
+        ('opencode', 'OpenCode', 'provider/demo'),
+      ]) {
+        await tester.tap(
+          find.widgetWithText(DropdownButton<String>, previousAgent).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(agent).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.tune));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('查询 $label 可用模型'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('从执行机选择模型'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(model).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+        previousAgent = agent;
+      }
       await tester.enterText(input, 'deny test');
       await chord(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
