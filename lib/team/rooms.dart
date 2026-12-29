@@ -378,6 +378,98 @@ class _InboxState extends State<Inbox> {
   });
 }
 
+Map<String, String> roomAgents(Json room) =>
+    options(rows(room['members']).where((m) => m['kind'] == 'agent'));
+
+bool _moreExternal(Json current, String next) {
+  const rank = {'off': 0, 'notice': 1, 'full': 2};
+  return (rank[next] ?? 0) > (rank[current['external']] ?? 0);
+}
+
+List<Field> roomPolicyFields(Json current) {
+  final agents = roomAgents(current);
+  return [
+    Field('name', '会话名称', initial: current['name'], required: true),
+    Field(
+      'allow_model',
+      '允许使用 AI 讨论',
+      initial: current['allow_model'] == true,
+      hint: '模型只接收经 Hub 授权的讨论内容，不授予执行权限。',
+    ),
+    if (current['allow_model'] != true)
+      Field(
+        'confirm_model',
+        '确认允许模型接收新的讨论内容',
+        initial: false,
+        when: (v) => v['allow_model'] == true,
+      ),
+    Field(
+      'mode',
+      '发言方式',
+      initial: agents.isEmpty ? 'mention' : current['mode'],
+      choices: agents.isEmpty ? {'mention': modes['mention']!} : modes,
+      required: true,
+      hint: agents.isEmpty
+          ? '尚无可见 AI，保存时仅允许明确提及。请先添加 AI，再设置主持或主动参与。'
+          : '主动参与仍受 AI 角色自身设置、项目权限和讨论预算限制。',
+    ),
+    if (agents.isNotEmpty)
+      Field(
+        'host_id',
+        '主持人',
+        initial: current['host_id'] ?? '',
+        required: true,
+        choices: agents,
+        when: (v) => v['mode'] == 'host',
+      ),
+    Field(
+      'external',
+      '外部平台可接收的内容',
+      initial: current['external'],
+      choices: externalPolicies,
+      required: true,
+    ),
+    for (final level in ['notice', 'full'])
+      if (_moreExternal(current, level))
+        Field(
+          'confirm_external:$level',
+          level == 'notice' ? '确认可向外部平台发送提醒' : '确认可向外部平台发送消息正文',
+          initial: false,
+          when: (v) => v['external'] == level,
+          hint: '成员仍需单独授权订阅，已送达外部平台的内容可能无法收回。',
+        ),
+  ];
+}
+
+Json roomPolicyInput(Json current, Json values) {
+  final agents = roomAgents(current);
+  final mode = values['mode'];
+  final external = values['external'];
+  if (!modes.containsKey(mode) ||
+      (agents.isEmpty && mode != 'mention') ||
+      (mode == 'host' && !agents.containsKey(values['host_id']))) {
+    throw const FormatException('请重新核对发言方式和 AI 主持人。');
+  }
+  if (current['allow_model'] != true &&
+      values['allow_model'] == true &&
+      values['confirm_model'] != true) {
+    throw const FormatException('请确认允许模型接收新的讨论内容。');
+  }
+  if (!externalPolicies.containsKey(external) ||
+      (_moreExternal(current, external) &&
+          values['confirm_external:$external'] != true)) {
+    throw const FormatException('请核对并确认放宽后的外部发送权限。');
+  }
+  return {
+    'version': current['version'],
+    'name': values['name'],
+    'allow_model': values['allow_model'],
+    'mode': mode,
+    if (mode == 'host') 'host_id': values['host_id'],
+    'external': external,
+  };
+}
+
 class RoomSettings extends StatelessWidget {
   const RoomSettings(this.api, this.room, {super.key});
   final TeamApi api;
@@ -519,44 +611,15 @@ class RoomSettings extends StatelessWidget {
     },
   );
 
-  Future<void> policy(BuildContext context, Json current) {
-    final agents = rows(current['members']).where((m) => m['kind'] == 'agent');
-    return editTeam(
+  Future<void> policy(BuildContext context, Json current) async {
+    await editTeam(
       context,
       api,
       '修改会话设置',
-      [
-        Field('name', '会话名称', initial: current['name'], required: true),
-        Field(
-          'allow_model',
-          '允许使用 AI 讨论',
-          initial: current['allow_model'] == true,
-          hint: '模型只接收经 Hub 授权的讨论内容，不授予执行权限。',
-        ),
-        Field('mode', '发言方式', initial: current['mode'], choices: modes),
-        Field(
-          'host_id',
-          '主持人',
-          initial: current['host_id'] ?? '',
-          required: true,
-          choices: options(agents),
-          when: (v) => v['mode'] == 'host',
-          hint: agents.isEmpty ? '请先添加一位 AI 成员。' : null,
-        ),
-        Field(
-          'external',
-          '外部平台可接收的内容',
-          initial: current['external'],
-          choices: externalPolicies,
-        ),
-      ],
-      (v) => api.send(
-        path,
-        method: 'PATCH',
-        body: {...v, 'version': current['version']},
-      ),
-      note: '修改后，正在进行的讨论会中止。降低外发权限会关闭不符合条件的订阅。',
-    ).then((_) {});
+      roomPolicyFields(current),
+      (v) => api.send(path, method: 'PATCH', body: roomPolicyInput(current, v)),
+      note: '保存后正在进行的讨论将停止。放宽模型或外发权限后，旧消息不再自动进入模型。降低外发权限会关闭渠道订阅。',
+    );
   }
 
   Future<void> leave(BuildContext context, Json current, {Json? member}) async {
@@ -609,7 +672,11 @@ class RoomSettings extends StatelessWidget {
             ),
             ListTile(
               title: Text('AI · ${modes[current['mode']]}'),
-              subtitle: Text(modelPolicy(current)),
+              subtitle: Text([
+                modelPolicy(current),
+                if (current['mode'] == 'host')
+                  '主持人 · ${roomAgents(current)[current['host_id']] ?? '当前不可见'}',
+              ].join('\n')),
             ),
             ListTile(
               title: Text('外部渠道 · ${externalPolicy(current)}'),

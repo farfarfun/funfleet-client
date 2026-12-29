@@ -176,6 +176,117 @@ void main() {
     });
   }
 
+  test('room policy validates the host and exact audience being confirmed', () {
+    final current = {...group, 'allow_model': false, 'external': 'off'};
+    final fields = roomPolicyFields(current);
+    final state = <String, dynamic>{for (final f in fields) f.key: f.initial};
+    expect(fields.singleWhere((f) => f.key == 'mode').choices!.keys, [
+      'mention',
+    ]);
+    expect(fields.any((f) => f.key == 'host_id'), isFalse);
+    for (final mode in ['active', 'host']) {
+      expect(
+        () => roomPolicyInput(current, {...state, 'mode': mode}),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => roomPolicyInput(current, {
+        ...state,
+        'external': 'full',
+        'confirm_external:notice': true,
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => roomPolicyInput(current, {...state, 'allow_model': true}),
+      throwsFormatException,
+    );
+    final withAI = {
+      ...current,
+      'members': [
+        owner,
+        {'kind': 'agent', 'id': 'agent', 'name': 'Reviewer'},
+      ],
+    };
+    final host = {...state, 'mode': 'host', 'host_id': 'agent'};
+    expect(
+      () => roomPolicyInput(withAI, {...host, 'host_id': 'alice'}),
+      throwsFormatException,
+    );
+    expect(roomPolicyInput(withAI, host)['host_id'], 'agent');
+    expect(
+      roomPolicyInput(withAI, {...host, 'mode': 'active'}).containsKey('host_id'),
+      isFalse,
+    );
+  });
+
+  testWidgets('host display and wider sharing require owner confirmation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1100);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final writes = <Json>[];
+    final current = <String, dynamic>{
+      ...group,
+      'allow_model': false,
+      'mode': 'host',
+      'host_id': 'review',
+      'members': [
+        owner,
+        {'kind': 'agent', 'id': 'review', 'name': 'Reviewer'},
+      ],
+    };
+    final api = TeamApi(
+      Uri.parse('https://hub.example'),
+      MockClient((r) async {
+        if (r.url.path.endsWith('/invites')) return response({});
+        if (r.method == 'PATCH') {
+          writes.add(jsonDecode(utf8.decode(r.bodyBytes)) as Json);
+        }
+        return response(current);
+      }),
+      onExpired: () => fail('unexpected sign-out'),
+    )..me = {'id': 'alice', 'role': 'member'};
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: RoomSettings(api, current))),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String text) async {
+      final target = find.text(text).last;
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('主持人 · Reviewer · review'), findsOneWidget);
+    await tap('修改设置');
+    await tap('允许使用 AI 讨论');
+    await tap('仅提醒');
+    await tap('允许正文');
+    await tap('保存');
+    expect(writes, isEmpty);
+    expect(find.textContaining('请确认允许模型'), findsOneWidget);
+    await tap('确认允许模型接收新的讨论内容');
+    await tap('保存');
+    expect(writes, isEmpty);
+    expect(find.textContaining('请核对并确认放宽'), findsOneWidget);
+    await tap('确认可向外部平台发送消息正文');
+    await tap('保存');
+    expect(writes.single, {
+      'name': 'Review',
+      'version': 4,
+      'mode': 'host',
+      'host_id': 'review',
+      'allow_model': true,
+      'external': 'full',
+    });
+    await tester.pumpWidget(const SizedBox());
+    api.dispose();
+  });
+
   testWidgets('a group owner can invite, revoke and transfer before leaving', (
     tester,
   ) async {
