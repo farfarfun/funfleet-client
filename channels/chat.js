@@ -216,7 +216,7 @@ function render(ui) {
   }
   if (changed('room', ui.room && ui.room.id)) byId('composer').reset()
   byId('title').textContent = ui.room ? ui.room.name : ''
-  byId('policy').textContent = ui.room ? '外发' + ui.room.policy + ' · AI 讨论' + (ui.room.allow_model ? '已允许' : '关闭') : ''
+  byId('policy').textContent = ui.room ? '外发' + ui.room.policy + ' · AI 讨论' + ui.room.discussion : ''
   if (ui.room) byId('policy').append(node('small', '会话 ID · ' + ui.room.id, 'room-id'))
   byId('older').hidden = !ui.more
   if (changed('agents', ui.agents)) {

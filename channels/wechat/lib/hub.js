@@ -2,7 +2,21 @@
 // The injected transport supplies only same-origin HTTP and the platform login grant.
 const path = id => '/conversations/' + encodeURIComponent(id)
 const policy = mode => ({ off: '关闭', notice: '仅提醒', full: '允许正文' })[mode] || '关闭'
-const describe = room => Object.assign({}, room, { policy: policy(room.external) })
+function hasGuests(room) {
+  if (typeof room.has_guests === 'boolean') return room.has_guests
+  return (room.members || []).some(m => m.kind === 'user' && m.guest === true)
+}
+function describe(room) {
+  const discussion = !room.allow_model ? '关闭'
+    : room.can_discuss === false ? '当前账号无法发起'
+    : hasGuests(room) ? '含访客，仅限对访客开放的助手' : '已允许'
+  return Object.assign({}, room, { policy: policy(room.external), discussion })
+}
+function mentionable(room) {
+  if (!room.allow_model || room.can_discuss !== true) return []
+  const mixed = hasGuests(room)
+  return room.members.filter(m => m.kind === 'agent' && (!mixed || m.guest_ready === true))
+}
 const offer = (item, directed) => Object.assign(describe(item), {
   directed, deadline: new Date(item.expires * 1000).toLocaleString(),
 })
@@ -216,8 +230,22 @@ class Hub {
     }
     this.patch({ rooms, invitations, name: this.session.name, template: this.session.template || '' })
     if (room && !narrower) {
-      if (!this.ui.room || room.version !== this.ui.room.version || room.internal !== this.ui.room.internal) await this.load(room)
-      else if (this.after !== room.seq) await this.delta(room)
+      // Agent permissions can change without a message or room version change.
+      // Never convert an unacknowledged mention into a new plain-text post.
+      const agents = mentionable(room)
+      const unavailable = id => id && !agents.some(agent => agent.id === id)
+      if (this.retry && this.retry.request.mentions.some(unavailable)) {
+        this.clearRoom()
+        this.patch({ note: '助手权限已变化，已清除待重试的消息。请重新进群核对发送记录。' })
+      } else {
+        if (unavailable(this.ui.mention)) this.patch({ mention: '', note: '所选助手已不可用，已取消提及。' })
+        if (!this.ui.room || room.version !== this.ui.room.version || room.internal !== this.ui.room.internal) {
+          await this.load(room)
+        } else {
+          this.patch({ room, agents })
+          if (this.after !== room.seq) await this.delta(room)
+        }
+      }
     }
     const data = await this.request('GET', '/channels/pending')
     this.patch({
@@ -240,7 +268,7 @@ class Hub {
     if (page.generation !== room.generation) { this.clearRoom(); return }
     this.after = page.seq
     this.patch({
-      room, messages: page.messages, more: page.more, agents: room.members.filter(m => m.kind === 'agent'),
+      room, messages: page.messages, more: page.more, agents: mentionable(room),
       canInvite: room.kind === 'group' && room.owner_id === this.session.user_id,
       reply: null, mention: '', share: '', notice: null,
     })

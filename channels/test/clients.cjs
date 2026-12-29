@@ -396,6 +396,74 @@ async function verifyPublication(browser, wx, tg, ding) {
   }
 }
 
+async function verifyGuestMentions(wx, tg, ding) {
+  stage = 'internal rooms still offer an Agent without a guest profile'
+  const project = await web(TEST_ALICE, 'POST', '/projects', { name: '访客讨论隔离' })
+  let agent = await web(TEST_ALICE, 'POST', '/agents', {
+    name: '接待助手', scope: 'space', persona: '内部接待说明',
+  })
+  const room = await web(TEST_ALICE, 'POST', '/conversations', {
+    name: '访客讨论', kind: 'group', project_id: project.id, allow_model: true,
+    members: [{ kind: 'agent', id: agent.id }],
+  })
+  const path = '/conversations/' + room.id
+  const open = async page => {
+    await page.locator('#refresh').click()
+    await page.locator('#rooms button').filter({ hasText: room.id }).click()
+    await page.locator('#policy').filter({ hasText: room.id }).waitFor()
+  }
+  await tg.locator('#back').click()
+  await open(tg)
+  await tg.locator('#agents').selectOption({ value: agent.id })
+  stage = 'adding a guest removes a private selection from the owner’s Telegram session'
+  const invitation = await web(TEST_ALICE, 'POST', path + '/invites', { version: room.version })
+  const joined = await web(TEST_BOB, 'POST', '/conversations/invites/accept', { token: invitation.token })
+  assert.equal(joined.internal, false)
+  await tg.locator('#policy').filter({ hasText: '含访客' }).waitFor()
+  assert.ok(await tg.locator('#agents').isHidden())
+  assert.equal(await tg.locator('#agents').inputValue(), '')
+  await open(ding)
+  assert.ok(await ding.locator('#agents').isHidden())
+  wx.open({ currentTarget: { dataset: { id: room.id } } })
+  await wait(wx, hud => hud.room && hud.room.id === room.id)
+  assert.equal(wx.data.hud.agents.length, 0)
+  stage = 'all three channel clients refresh guest eligibility without a new message'
+  const setProfile = async guest_persona => {
+    agent = await web(TEST_ALICE, 'PATCH', '/agents/' + agent.id, { version: agent.version, guest_persona })
+  }
+  await setProfile('公开接待说明')
+  await Promise.all([tg, ding].map(page => page.locator('#agents').selectOption({ value: agent.id })))
+  wx.refresh()
+  await wait(wx, hud => hud.agents.length === 1)
+  assert.equal(wx.data.hud.agents[0].id, agent.id)
+  wx.mention({ detail: { value: 1 } })
+  wx.input({ currentTarget: { dataset: { field: 'text' } }, detail: { value: privateDraft } })
+  wx.send()
+  await wait(wx, hud => hud.hasRetry)
+  stage = 'revoking a guest profile clears stale selections and the unacknowledged WeChat mention'
+  await setProfile('')
+  wx.refresh()
+  await wait(wx, hud => !hud.room && hud.note.includes('待重试'))
+  assert.equal(wx.hub.retry, null)
+  assert.equal(wx.data.text, '')
+  await Promise.all([tg, ding].map(page => page.locator('#agents').waitFor({ state: 'hidden' })))
+  assert.deepEqual((await web(TEST_ALICE, 'GET', path + '/messages')).messages, [])
+  stage = 'a project can still restrict discussion to internal users'
+  await setProfile('公开接待说明')
+  const policy = '/projects/' + project.id + '/model-policy'
+  const current = await web(TEST_ALICE, 'GET', policy)
+  await web(TEST_ALICE, 'POST', policy, {
+    version: current.version, models: current.models, discussion_origin: current.gateway,
+    runner_origins: [], allow_guests: false,
+  })
+  await tg.locator('#agents').waitFor()
+  await ding.locator('#policy').filter({ hasText: '当前账号无法发起' }).waitFor()
+  assert.ok(await ding.locator('#agents').isHidden())
+  wx.open({ currentTarget: { dataset: { id: room.id } } })
+  await wait(wx, hud => hud.room && hud.room.can_discuss === false)
+  assert.equal(wx.data.hud.agents.length, 0)
+}
+
 async function verify(browser) {
   const tg = await mini(browser, true)
   const ding = await mini(browser, false)
@@ -533,6 +601,7 @@ async function verify(browser) {
     await wait(wx, hud => hud.note.includes('成员资格已变化'))
     assert.equal(wx.data.hud.messages.length, 0)
     await ding.locator('#chat').waitFor({ state: 'hidden' })
+    await verifyGuestMentions(wx, tg, ding)
     stage = 'logout'
     for (const page of [tg, ding]) {
       await page.locator('#logout').click()

@@ -69,7 +69,7 @@
     <view wx:else>
       <view class="row"><text bindtap="back">‹ 所有群聊</text><view class="title">{{hud.room.name}}</view></view>
       <view class="room-id">会话 ID · {{hud.room.id}}</view>
-      <view class="hint">外发{{hud.room.policy}} · AI 讨论{{hud.room.allow_model ? '已允许' : '关闭'}}</view>
+      <view class="hint">外发{{hud.room.policy}} · AI 讨论{{hud.room.discussion}}</view>
       <view class="row">
         <button wx:if="{{hud.canInvite && !hud.share}}" size="mini" bindtap="create">生成十分钟邀请</button>
         <button wx:if="{{hud.share}}" size="mini" open-type="share">分享邀请卡片</button>
