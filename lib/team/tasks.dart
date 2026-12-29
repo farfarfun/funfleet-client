@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -62,6 +65,18 @@ String _title(Json item) => restrictedTask(item)
           : '来源不可见的任务'
     : item['instruction'] ?? '';
 
+bool taskMatches(Json task, String query, Map<String, String> projectNames) {
+  final term = query.trim().toLowerCase();
+  final project = task['project'] as String;
+  return term.isEmpty ||
+      [
+        idOf(task),
+        project,
+        _title(task),
+        if (!restrictedTask(task)) projectNames[project] ?? '',
+      ].any((s) => s.toLowerCase().contains(term));
+}
+
 class Tasks extends StatefulWidget {
   const Tasks(this.api, {super.key});
   final TeamApi api;
@@ -70,16 +85,49 @@ class Tasks extends StatefulWidget {
 }
 
 class _TasksState extends State<Tasks> {
-  String filter = '';
+  String filter = '', query = '';
+
+  Future<Json> load() async {
+    final api = widget.api;
+    final tasks = rows((await api.get('/tasks'))['tasks']);
+    final visible = {
+      for (final t in tasks)
+        if (!restrictedTask(t)) t['project'],
+    };
+    final projects = visible.isEmpty
+        ? <Json>[]
+        : rows((await api.get('/projects'))['projects']);
+    return {
+      'tasks': tasks,
+      'names': <String, String>{
+        for (final p in projects)
+          if (visible.contains(idOf(p))) idOf(p): labelOf(p),
+      },
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = widget.api;
-    return TeamQuery(api, () => api.get('/tasks'), (data) {
-      final tasks = rows(
-        data['tasks'],
-      ).where((item) => filter == '' || item['state'] == filter);
+    return TeamQuery(api, load, (data) {
+      final names = data['names'] as Map<String, String>;
+      final tasks = rows(data['tasks']).where(
+        (item) =>
+            (filter == '' || item['state'] == filter) &&
+            taskMatches(item, query, names),
+      );
       return TeamList([
         Section('项目任务', [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                labelText: '搜索任务说明、项目名称或 ID',
+              ),
+              onChanged: (v) => setState(() => query = v),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(12),
             child: Wrap(
@@ -115,6 +163,8 @@ class _TasksState extends State<Tasks> {
                 [
                   taskStates[task['state']],
                   if (!restrictedTask(task)) taskActions[task['action']],
+                  if (!restrictedTask(task) && names.containsKey(task['project']))
+                    names[task['project']],
                   '项目 ${shortId(task['project'])}',
                   shortId(idOf(task)),
                 ].join(' · '),
@@ -148,6 +198,61 @@ Json approvalPayload(Json task, bool allow) {
   };
 }
 
+// Store only the reviewed revisions, never a second copy of the source
+// messages, task result or outgoing summary.
+class TaskReview {
+  TaskReview(Json task) : _task = _revision(task);
+
+  final String _task;
+  String? room, _target;
+
+  static String _revision(Json task) {
+    final approval = task['approval'] as Json?;
+    return jsonEncode([
+      task['id'],
+      task['user'],
+      task['project'],
+      task['generation'],
+      task['state'],
+      restrictedTask(task),
+      canResolve(task),
+      approval?['id'],
+      approval?['digest'],
+      approval?['expires'],
+      for (final source in rows(task['sources']))
+        [source['id'], source['version']],
+    ]);
+  }
+
+  static String _audience(Json data) => jsonEncode([
+    data['version'],
+    data['name'],
+    data['external'],
+    for (final member in rows(data['members']))
+      [
+        member['kind'],
+        member['id'],
+        member['name'],
+        member['generation'],
+        member['visible_from'],
+        member['guest'],
+      ],
+  ]);
+
+  void target(Json preview) {
+    room = preview['room'] as String;
+    _target = _audience(preview);
+  }
+
+  bool matches(Json task) => _task == _revision(task);
+
+  bool matchesRoom(Json? current) =>
+      current != null &&
+      current['kind'] == 'group' &&
+      current['id'] == room &&
+      _target == _audience(current);
+}
+
 class TaskDetails extends StatefulWidget {
   const TaskDetails(this.api, this.id, {super.key});
   final TeamApi api;
@@ -160,8 +265,58 @@ class _TaskDetailsState extends State<TaskDetails> {
   TeamApi get api => widget.api;
   String get path => '/tasks/${segment(widget.id)}';
   bool hasDetails = false;
+  final dialog = DialogScope();
+  TaskReview? reviewing;
+  Timer? expires;
+
+  @override
+  void dispose() {
+    expires?.cancel();
+    reviewing = null;
+    super.dispose();
+  }
+
+  Future<void> review(
+    Json task,
+    Future<void> Function(TaskReview review) show,
+  ) async {
+    if (reviewing != null) return;
+    final active = TaskReview(task);
+    reviewing = active;
+    try {
+      await show(active);
+    } finally {
+      if (reviewing == active) {
+        expires?.cancel();
+        reviewing = null;
+      }
+    }
+  }
+
+  void invalidate(TaskReview active, [String? message]) {
+    if (!mounted || reviewing != active) return;
+    expires?.cancel();
+    reviewing = null;
+    dialog.close();
+    if (api.closed) return;
+    notice(context, message ?? '任务、审批或接收群已变化，请重新核对。');
+    api.refresh();
+  }
+
+  void watchExpiry(TaskReview active, Json grant) {
+    final end = grant['expires'], now = api.me['server_time'];
+    if (end is! int || now is! int) return;
+    expires?.cancel();
+    expires = Timer(
+      Duration(seconds: end - now),
+      () => invalidate(active, '审批或预览已过期，请重新核对。'),
+    );
+  }
+
   Future<Json> load() async {
     final item = await api.get(path);
+    final active = reviewing;
+    if (active != null && !active.matches(item)) invalidate(active);
     if (restrictedTask(item) && hasDetails) {
       // Remove any open review dialog containing the previous source text.
       throw const TeamError(403);
@@ -169,12 +324,48 @@ class _TaskDetailsState extends State<TaskDetails> {
     hasDetails = !restrictedTask(item);
     if (!hasDetails) return {'task': item};
     final rooms = rows((await api.get('/conversations'))['conversations']);
+    if (active != null && active.room != null) {
+      final target = rooms.where((r) => idOf(r) == active.room).firstOrNull;
+      if (!active.matchesRoom(target)) invalidate(active);
+    }
     final project = await api.get('/projects/${segment(item['project'])}');
     return {'task': item, 'rooms': rooms, 'project': project};
   }
 
-  Future<void> approve(Json task, bool allow) async {
+  Future<Json> submit(TaskReview active, String action, Json fields) async {
+    if (!mounted || reviewing != active) throw const TeamError(409);
+    try {
+      final latest = await api.get(path);
+      if (!active.matches(latest)) throw const TeamError(409);
+      final target = active.room;
+      if (target != null) {
+        final room = await api.get('/conversations/${segment(target)}');
+        if (!active.matchesRoom(room)) throw const TeamError(409);
+      }
+      if (!mounted || reviewing != active) throw const TeamError(409);
+      final result = await api.post('$path/$action', fields);
+      if (action == 'preview' &&
+          (result['room'] != fields['room'] ||
+              result['summary'] != (fields['summary'] as String).trim() ||
+              result['members'] is! List ||
+              result['version'] is! int)) {
+        throw const TeamError(409);
+      }
+      return result;
+    } on TeamError catch (e) {
+      if (e.denied || e.status == 409 || e.status == 410) {
+        invalidate(
+          active,
+          e.status == 409 ? '任务、审批或接收群已变化，请重新核对。' : explain(e),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> approve(Json task, bool allow) => review(task, (active) async {
     final approval = task['approval'] as Json;
+    watchExpiry(active, approval);
     await confirmTeam(
       context,
       api,
@@ -187,23 +378,25 @@ class _TaskDetailsState extends State<TaskDetails> {
         '审批摘要 · ${approval['digest']}',
         '有效期至 ${dateOf(approval['expires'])}',
       ].join('\n\n'),
-      () => api.post('$path/approve', approvalPayload(task, allow)),
+      () => submit(active, 'approve', approvalPayload(task, allow)),
       action: allow ? '批准一次' : '拒绝',
+      scope: dialog,
     );
-  }
+  });
 
-  Future<void> cancel(Json task) async {
+  Future<void> cancel(Json task) => review(task, (active) async {
     await confirmTeam(
       context,
       api,
       '取消任务？',
       '执行中的任务需要等待停止回执。已发生的外部操作可能无法撤销。',
-      () => api.post('$path/cancel', {'generation': task['generation']}),
+      () => submit(active, 'cancel', {'generation': task['generation']}),
       action: '请求取消',
+      scope: dialog,
     );
-  }
+  });
 
-  Future<void> resolve(Json task) async {
+  Future<void> resolve(Json task) => review(task, (active) async {
     if (!canResolve(task)) return;
     final result = await editTeam(
       context,
@@ -220,7 +413,7 @@ class _TaskDetailsState extends State<TaskDetails> {
       ],
       (v) {
         if (v['checked'] != true) throw const FormatException('请先人工核对执行记录。');
-        return api.post('$path/resolve', {
+        return submit(active, 'resolve', {
           'generation': task['generation'],
           'outcome': v['outcome'],
         });
@@ -229,10 +422,11 @@ class _TaskDetailsState extends State<TaskDetails> {
           '任务 ${idOf(task)} · 第 ${task['generation']} 代\n连接中断后可能已有外部操作。未核实前请保持未知状态。提交结论会结束任务，不会重新执行。',
       action: '记录结论',
       danger: true,
+      scope: dialog,
     );
     if (result != null && mounted && task['reconcile_only'] == true)
       Navigator.of(context).pop();
-  }
+  });
 
   Widget reconciliation(Json task) => Section(
     '等待人工核对',
@@ -247,12 +441,17 @@ class _TaskDetailsState extends State<TaskDetails> {
     ],
   );
 
-  Future<void> publish(Json task, List<Json> rooms) async {
+  Future<void> publish(Json task, List<Json> rooms) =>
+      review(task, (active) async {
     final groups = rooms.where(
       (r) =>
           r['kind'] == 'group' &&
           (!isProjectRoom(r) || r['project_id'] == task['project']),
     );
+    if (groups.isEmpty) {
+      notice(context, '没有可接收摘要的群聊。请先加入本项目群或独立群。');
+      return;
+    }
     final preview = await editTeam(
       context,
       api,
@@ -267,12 +466,15 @@ class _TaskDetailsState extends State<TaskDetails> {
           hint: '请手工撰写对外可见的内容。移除文件路径、工具输出、个人资料和密钥。',
         ),
       ],
-      (v) => api.post('$path/preview', v),
+      (v) => submit(active, 'preview', v),
       note: '只发布审核后的摘要。不会自动附加执行结果、任务卡片或原始消息。',
       action: '预览发布',
       refresh: false,
+      scope: dialog,
     );
-    if (preview == null || !mounted) return;
+    if (preview == null || !mounted || reviewing != active) return;
+    active.target(preview);
+    watchExpiry(active, preview);
     final audience = rows(preview['members']);
     final result = await confirmTeam(
       context,
@@ -289,14 +491,15 @@ class _TaskDetailsState extends State<TaskDetails> {
         '将发布以下内容\n${preview['summary']}',
         '预览有效期至 ${dateOf(preview['expires'])}。目标或受众变化后需重新预览。',
       ].join('\n\n'),
-      () => api.post('$path/publish', {
+      () => submit(active, 'publish', {
         'id': idOf(preview),
         'version': preview['version'],
       }),
       action: '确认发布',
+      scope: dialog,
     );
     if (result != null && mounted) notice(context, '摘要已发布。');
-  }
+  });
 
   @override
   Widget build(BuildContext context) => TeamQuery(api, load, (data) {
@@ -439,5 +642,10 @@ class _TaskDetailsState extends State<TaskDetails> {
             ),
         ]),
     ]);
-  }, onDenied: () => Navigator.of(context).popUntil((r) => r.isFirst));
+  }, onDenied: () {
+    expires?.cancel();
+    reviewing = null;
+    dialog.close();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+  });
 }
