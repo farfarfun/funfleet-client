@@ -3059,7 +3059,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final token = headers['Authorization'];
       final defaults = item['sessionDefaults'];
       final codex = item['agent'] == 'codex';
-      final reasoningField = codex || item['agent'] == 'opencode';
+      final reasoningField =
+          codex || item['agent'] == 'opencode' || item['agent'] == 'dsh';
       final piLevels = item['agent'] == 'pi'
           ? modelLevels[(
                   item['machine'] as String,
