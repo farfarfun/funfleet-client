@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'asset_editor.dart';
 import 'common.dart';
+import 'model_policy.dart';
 
 const projectAgentActions = {
   'mention': '回应提及',
@@ -220,6 +221,20 @@ class _ProjectAgentsState extends State<ProjectAgents> {
             '项目技能只用于关闭外发且所有参与者均有内部权限的群聊。',
             if (!manager) '如需调整权限，请联系项目所有者或管理员。',
           ].join('\n'),
+          actions: [
+            if (widget.project['model_policy'] == true)
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => openPage(
+                        context,
+                        '模型策略',
+                        ProjectModelPolicy(api, widget.project),
+                      ),
+                icon: const Icon(Icons.policy_outlined),
+                label: const Text('模型策略'),
+              ),
+          ],
         ),
         for (final agent in agents)
           agentSection(agent, skills, names, manager),
