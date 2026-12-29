@@ -44,6 +44,7 @@ Page({
     wx.hideShareMenu()
     this.anchors = []
     this.roomPage = 0
+    this.offerPage = 0
     const { app, origin } = getApp().globalData
     this.setData({ origin })
     this.hub = new Hub(app, transport, hud => {
@@ -59,10 +60,15 @@ Page({
       const start = this.roomPage * 60
       const rooms = hud.room ? [] : hud.rooms.slice(start, start + 60)
         .map(({ id, name, unread }) => ({ id, name, unread }))
+      const offers = this.hub.offers()
+      this.offerPage = Math.min(this.offerPage, Math.max(0, Math.ceil(offers.length / 5) - 1))
+      const first = this.offerPage * 5
       const view = Object.assign({}, hud, {
         rooms, room: hud.room && Object.assign({}, hud.room, { members: [] }),
         messages: messages.items, more: messages.older || hud.more, newer: this.anchors.length,
         previousRooms: start > 0, nextRooms: start + 60 < hud.rooms.length,
+        invitations: offers.slice(first, first + 5), invitationCount: offers.length,
+        previousOffers: first > 0, nextOffers: first + 5 < offers.length,
         pending: [], share: !!hud.share, agents: agents.slice(1),
       })
       this.setData({ hud: view, agents,
@@ -81,6 +87,10 @@ Page({
   back() { this.hub.back() },
   rooms(event) {
     this.roomPage = Math.max(0, this.roomPage + Number(event.currentTarget.dataset.step))
+    this.hub.patch({})
+  },
+  offers(event) {
+    this.offerPage = Math.max(0, this.offerPage + Number(event.currentTarget.dataset.step))
     this.hub.patch({})
   },
   async older() {
@@ -111,7 +121,11 @@ Page({
     })
   },
   accept() { this.hub.accept() },
-  dismiss() { this.hub.invitation = ''; this.hub.patch({ invitation: null }) },
+  dismiss() { this.hub.dismiss() },
+  respond(event) {
+    const { id, action } = event.currentTarget.dataset
+    this.hub.respond(id, action === 'accept')
+  },
   create() { this.hub.createInvitation() },
   onShareAppMessage() {
     const token = this.hub.ui.share

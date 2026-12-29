@@ -3,9 +3,12 @@
 const path = id => '/conversations/' + encodeURIComponent(id)
 const policy = mode => ({ off: '关闭', notice: '仅提醒', full: '允许正文' })[mode] || '关闭'
 const describe = room => Object.assign({}, room, { policy: policy(room.external) })
+const offer = (item, directed) => Object.assign(describe(item), {
+  directed, deadline: new Date(item.expires * 1000).toLocaleString(),
+})
 const empty = () => ({
   rooms: [], room: null, messages: [], more: false, pending: [], selected: null,
-  reply: null, mention: '', agents: [], invitation: null, share: '', notice: null,
+  reply: null, mention: '', agents: [], invitations: [], invitation: null, share: '', notice: null,
   code: '', account: '', approval: null, signed: false, name: '', template: '',
   error: '', note: '', busy: false, canInvite: false, hasRetry: false,
 })
@@ -58,7 +61,10 @@ class Hub {
       if (epoch !== this.epoch) return
       const code = err && err.status
       if (code === 401) this.reset()
-      if (code === 403 || code === 404) this.clearRoom()
+      if (code === 403 || code === 404) {
+        this.clearRoom()
+        this.patch({ rooms: [], pending: [], invitation: null, invitations: [] })
+      }
       if (code === 503 && this.session) this.conceal()
       const error = {
         400: '请检查输入后重试。',
@@ -128,7 +134,10 @@ class Hub {
   }
 
   conceal() {
-    if (this.ui.room) this.resume = { id: this.ui.room.id, generation: this.ui.room.generation }
+    if (this.ui.room) {
+      const { id, generation, internal, visible_from } = this.ui.room
+      this.resume = { id, generation, internal, visible_from }
+    }
     // Show nothing from the previous screen until membership is checked again.
     this.patch(Object.assign(empty(), { signed: !!this.session }))
   }
@@ -170,12 +179,14 @@ class Hub {
 
   logout() {
     return this.run(async () => {
+      const session = this.session
       try {
         await this.request('POST', '/auth/logout', {})
       } finally {
-        this.resume = null
-        this.invitation = ''
-        this.reset()
+        if (this.session === session) {
+          this.invitation = ''
+          this.reset()
+        }
       }
     })
   }
@@ -183,6 +194,7 @@ class Hub {
   async sync() {
     const result = await this.request('GET', '/conversations')
     const rooms = result.conversations.map(describe)
+    const invitations = (result.invitations || []).map(item => offer(item, true))
     const selected = this.ui.room || this.resume
     this.resume = null
     const room = selected && rooms.find(r => r.id === selected.id && r.generation === selected.generation)
@@ -191,7 +203,7 @@ class Hub {
       this.clearRoom()
       this.patch({ note: narrower ? '群消息可见范围已变化，请重新进入。' : '群成员资格已变化，已清除历史。' })
     }
-    this.patch({ rooms, name: this.session.name, template: this.session.template || '' })
+    this.patch({ rooms, invitations, name: this.session.name, template: this.session.template || '' })
     if (room && !narrower) {
       if (!this.ui.room || room.version !== this.ui.room.version || room.internal !== this.ui.room.internal) await this.load(room)
       else if (this.after !== room.seq) await this.delta(room)
@@ -323,18 +335,43 @@ class Hub {
     const token = this.invitation
     try {
       const info = await this.request('POST', '/conversations/invites/preview', { token })
-      if (this.invitation === token) this.patch({ invitation: describe(info) })
+      if (this.invitation === token) this.patch({ invitation: offer(info, false) })
     } catch (err) {
       if (this.invitation === token && [400, 403, 404, 409, 410].includes(err && err.status)) this.invitation = ''
       throw err
     }
   }
 
+  offers() {
+    const { room, invitation, invitations } = this.ui
+    if (room) return []
+    if (!invitation || invitations.some(i => i.invitation_id === invitation.invitation_id)) return invitations
+    return [invitation, ...invitations]
+  }
+
+  dismiss() {
+    this.invitation = ''
+    this.patch({ invitation: null })
+  }
+
+  respond(invitation_id, accept) {
+    const item = this.ui.invitations.find(i => i.invitation_id === invitation_id)
+    if (!item) return
+    return this.run(async () => {
+      const result = await this.request('POST', '/conversations/invites/respond', { invitation_id, accept })
+      const link = this.ui.invitation
+      if (link && (link.invitation_id === invitation_id || (accept && link.id === item.id))) this.dismiss()
+      this.patch({ invitations: this.ui.invitations.filter(i => i.invitation_id !== invitation_id) })
+      if (accept) await this.load(describe(result))
+      else this.patch({ note: '已拒绝「' + item.name + '」的邀请。' })
+      await this.sync()
+    })
+  }
+
   accept() {
     return this.run(async () => {
       const room = await this.request('POST', '/conversations/invites/accept', { token: this.invitation })
-      this.invitation = ''
-      this.patch({ invitation: null })
+      this.dismiss()
       await this.load(describe(room))
       await this.sync()
     })

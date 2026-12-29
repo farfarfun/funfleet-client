@@ -71,6 +71,12 @@ function roomIdentity(room) {
   return label
 }
 const chat = new window.FunFleetHub(params.get('app') || '', transport, render, params.get('invite'))
+if (params.has('invite')) {
+  params.delete('invite')
+  const url = new URL(location.href)
+  url.search = params.toString()
+  history.replaceState(history.state, '', url)
+}
 const previous = {}
 function changed(name, value) {
   const next = JSON.stringify(value)
@@ -93,6 +99,27 @@ function identity(ui) {
     box.append(node('p', '账号 ' + ui.account),
       node('p', '在 ' + location.origin + ' 的渠道设置里输入此码。五分钟内有效，请勿转发。'),
       node('code', ui.code), action('我已在网页确认', () => chat.tick()))
+  }
+}
+
+function invitations(offers) {
+  const section = byId('invitation')
+  section.replaceChildren()
+  if (!offers.length) return
+  section.append(node('h2', '待处理邀请 · ' + offers.length))
+  for (const item of offers) {
+    const panel = card()
+    panel.append(node('h2', '邀请加入「' + item.name + '」'),
+      node('small', '会话 ID · ' + item.id, 'room-id'),
+      node('p', '邀请人 · ' + item.inviter.name),
+      node('small', '用户 ID · ' + item.inviter.id, 'room-id'))
+    if (item.project_bound) panel.append(node('p', '加入此群不会授予新的项目权限。'))
+    panel.append(node('p', '加入后可见新消息，当前起点 #' + item.visible_from +
+      ' · AI 讨论' + (item.allow_model ? '已允许' : '关闭') + ' · 外发' + item.policy),
+    node('small', '有效期至 ' + item.deadline), node('br'),
+    action('确认加入', () => item.directed ? chat.respond(item.invitation_id, true) : chat.accept(), 'primary'),
+    item.directed ? action('拒绝邀请', () => chat.respond(item.invitation_id, false)) : action('暂不加入', () => chat.dismiss()))
+    section.append(panel)
   }
 }
 
@@ -159,23 +186,14 @@ function render(ui) {
   byId('chat').hidden = !ui.room
   byId('inbox').hidden = !!ui.room
   if (changed('pair', [ui.approval, ui.code])) identity(ui)
-  if (changed('invite', ui.invitation)) {
-    const section = byId('invitation')
-    section.replaceChildren()
-    if (ui.invitation) {
-      const i = ui.invitation
-      section.append(node('h2', '邀请加入「' + i.name + '」'), node('small', '会话 ID · ' + i.id, 'room-id'),
-        node('p', '可见起点 #' + i.visible_from +
-        ' · AI 讨论' + (i.allow_model ? '已允许' : '关闭') + ' · 外发' + i.policy),
-      action('确认加入', () => chat.accept(), 'primary'))
-    }
-  }
+  const offers = chat.offers()
+  if (changed('invite', offers)) invitations(offers)
   if (changed('pending', [ui.pending, ui.selected])) choices(ui)
   byId('welcome').textContent = ui.name + ' 的群聊'
   if (changed('rooms', ui.rooms)) {
     const rooms = byId('rooms')
     rooms.replaceChildren()
-    if (!ui.rooms.length) rooms.append(node('p', '暂无可见会话，请联系群主获取邀请。'))
+    if (!ui.rooms.length) rooms.append(node('p', '暂无已加入的群聊。'))
     for (const room of ui.rooms) {
       const button = action(null, () => chat.open(room.id), 'card')
       button.append(roomIdentity(room))

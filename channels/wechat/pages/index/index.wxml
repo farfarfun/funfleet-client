@@ -27,16 +27,31 @@
     <button wx:if="{{!hud.approval}}" type="primary" bindtap="pair" disabled="{{hud.busy}}">{{hud.code ? '重新获取' : '获取配对码'}}</button>
   </view>
   <block wx:else>
-    <view wx:if="{{hud.invitation}}" class="panel">
-      <view class="title">加入 {{hud.invitation.name}}？</view>
-      <view class="room-id">会话 ID · {{hud.invitation.id}}</view>
-      <view>可见消息从序号 {{hud.invitation.visible_from}} 起。AI 讨论{{hud.invitation.allow_model ? '已允许' : '关闭'}}，外发{{hud.invitation.policy}}。</view>
-      <button type="primary" bindtap="accept">确认加入</button>
-      <button bindtap="dismiss">暂不加入</button>
-    </view>
     <view wx:if="{{!hud.room}}">
+      <view wx:if="{{hud.invitationCount}}" class="title">待处理邀请 · {{hud.invitationCount}}</view>
+      <view wx:for="{{hud.invitations}}" wx:key="invitation_id" class="panel">
+        <view class="title">加入 {{item.name}}？</view>
+        <view class="room-id">会话 ID · {{item.id}}</view>
+        <view>邀请人 · {{item.inviter.name}}</view>
+        <view class="room-id">用户 ID · {{item.inviter.id}}</view>
+        <view wx:if="{{item.project_bound}}">加入此群不会授予新的项目权限。</view>
+        <view>加入后可见新消息，当前起点 #{{item.visible_from}}。AI 讨论{{item.allow_model ? '已允许' : '关闭'}}，外发{{item.policy}}。</view>
+        <view class="hint">有效期至 {{item.deadline}}</view>
+        <view wx:if="{{item.directed}}">
+          <button type="primary" bindtap="respond" data-id="{{item.invitation_id}}" data-action="accept" disabled="{{hud.busy}}">确认加入</button>
+          <button bindtap="respond" data-id="{{item.invitation_id}}" data-action="decline" disabled="{{hud.busy}}">拒绝邀请</button>
+        </view>
+        <view wx:else>
+          <button type="primary" bindtap="accept" disabled="{{hud.busy}}">确认加入</button>
+          <button bindtap="dismiss" disabled="{{hud.busy}}">暂不加入</button>
+        </view>
+      </view>
+      <view class="row">
+        <button wx:if="{{hud.previousOffers}}" bindtap="offers" data-step="-1">上一页邀请</button>
+        <button wx:if="{{hud.nextOffers}}" bindtap="offers" data-step="1">下一页邀请</button>
+      </view>
       <view class="row"><view class="title">{{hud.name}} 的群聊</view><text bindtap="refresh">刷新</text></view>
-      <view wx:if="{{!hud.rooms.length}}" class="panel">暂无可见会话。请从邀请卡片进入，或联系群主。</view>
+      <view wx:if="{{!hud.rooms.length}}" class="panel">暂无已加入的群聊。</view>
       <button wx:for="{{hud.rooms}}" wx:key="id" class="row panel" bindtap="open" data-id="{{item.id}}">
         <view>{{item.name}}<view class="room-id">会话 ID · {{item.id}}</view></view>
         <text class="badge">{{item.unread ? item.unread + ' 条未读' : '已读'}}</text>

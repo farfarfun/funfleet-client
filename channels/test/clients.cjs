@@ -11,6 +11,7 @@ assert.equal(new URL(origin).hostname, '127.0.0.1')
 assert.ok(TEST_ALICE && TEST_BOB && TEST_TG_GRANT && ROOM_ID && TWIN_ID && ROOM_ID !== TWIN_ID)
 const transcript = ['积分 <b>按原样显示</b>', '钉钉引用回复', '微信确认，回执丢失后重试']
 const summary = '核准退款规则，积分和现金分别原路退回。'
+const privateDraft = '待确认的内部草稿'
 const roomPath = '/conversations/' + ROOM_ID
 const twinPath = '/conversations/' + TWIN_ID
 const input = createInterface({ input: process.stdin })
@@ -41,9 +42,23 @@ async function approve(cookie, code, app) {
   await web(cookie, 'POST', '/channels/pair/approve', { id: preview.id })
 }
 
+async function invitations(owner, recipient, count) {
+  const target = await web(recipient, 'GET', '/me')
+  const rooms = []
+  for (let i = 0; i < count; i++) {
+    rooms.push(await web(owner, 'POST', '/conversations', {
+      kind: 'group', name: '邀请 <b>同名群</b>', external: 'notice', invitees: [target.id],
+    }))
+  }
+  return rooms
+}
+
 async function mini(browser, telegram) {
   const provider = telegram ? 'telegram' : 'dingtalk'
   const app = telegram ? 'tg' : 'ding'
+  const owner = telegram ? TEST_BOB : TEST_ALICE
+  const recipient = telegram ? TEST_ALICE : TEST_BOB
+  const [join, reject] = await invitations(owner, recipient, 2)
   stage = 'open ' + provider
   const page = await browser.newPage({ viewport: { width: 375, height: 812 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(14000)
@@ -63,9 +78,24 @@ async function mini(browser, telegram) {
   await page.goto(origin + '/channels/' + provider + '/?app=' + app + (telegram ? '' : '&corp_id=corp-a'))
   await page.locator('#start').click()
   const code = await page.locator('#challenge code').textContent()
-  await approve(telegram ? TEST_ALICE : TEST_BOB, code, app)
+  await approve(recipient, code, app)
   stage = 'confirm ' + provider
   await page.getByRole('button', { name: '确认是我' }).click()
+  stage = provider + ' handles directed invitations by ID'
+  const offers = page.locator('#invitation section')
+  const discarded = offers.filter({ hasText: reject.id })
+  await discarded.getByRole('button', { name: '拒绝邀请' }).click()
+  await discarded.waitFor({ state: 'detached' })
+  const accept = offers.filter({ hasText: join.id })
+  assert.equal(await accept.locator('b').count(), 0)
+  const preview = await accept.textContent()
+  assert.ok(preview.includes('邀请人') && preview.includes('仅提醒') && preview.includes('当前起点'))
+  await accept.getByRole('button', { name: '确认加入' }).click()
+  await page.locator('#policy').filter({ hasText: join.id }).waitFor()
+  await page.locator('#back').click()
+  await page.locator('#rooms button').filter({ hasText: join.id }).waitFor()
+  assert.equal(await page.locator('#rooms button').filter({ hasText: reject.id }).count(), 0)
+  assert.equal(await offers.count(), 0)
   const rooms = page.locator('#rooms button').filter({ hasText: '四端联调' })
   await rooms.filter({ hasText: TWIN_ID }).waitFor()
   await rooms.filter({ hasText: ROOM_ID }).click()
@@ -125,6 +155,7 @@ function wechat(invite) {
       const url = new URL(options.url)
       assert.equal(url.origin, app.globalData.origin)
       assert.ok(url.pathname.startsWith('/api/v2/'))
+      if (options.data && options.data.text === privateDraft) return options.fail()
       const response = await fetch(origin + url.pathname + url.search, {
         method: options.method, redirect: 'error', headers: options.header,
         body: options.data && JSON.stringify(options.data),
@@ -148,6 +179,32 @@ async function wait(page, ready) {
     if (Date.now() > deadline) throw new Error('timeout')
     await delay(30)
   }
+}
+
+async function verifyWeChatOffers(wx) {
+  stage = 'WeChat paginates pending directed invitations'
+  const rooms = await invitations(TEST_ALICE, TEST_BOB, 6)
+  wx.refresh()
+  await wait(wx, hud => hud.invitationCount === rooms.length)
+  assert.equal(wx.data.hud.invitations.length, 5)
+  assert.ok(wx.data.hud.nextOffers)
+  wx.offers({ currentTarget: { dataset: { step: 1 } } })
+  assert.ok(wx.data.hud.previousOffers)
+  const last = wx.data.hud.invitations[0]
+  assert.equal(last.id, rooms[0].id)
+  assert.equal(last.inviter.name, 'alice')
+  assert.equal(last.policy, '仅提醒')
+  wx.respond({ currentTarget: { dataset: { action: 'decline', id: last.invitation_id } } })
+  await wait(wx, hud => hud.invitationCount === 5 && !hud.previousOffers)
+  const join = wx.data.hud.invitations[0]
+  assert.equal(join.id, rooms.at(-1).id)
+  wx.respond({ currentTarget: { dataset: { action: 'accept', id: join.invitation_id } } })
+  await wait(wx, hud => hud.room && hud.room.id === join.id)
+  assert.equal(wx.data.hud.invitations.length, 0)
+  wx.back()
+  assert.equal(wx.data.hud.invitationCount, 4)
+  assert.ok(wx.data.hud.rooms.some(room => room.id === join.id))
+  assert.ok(!wx.data.hud.rooms.some(room => room.id === last.id))
 }
 
 async function verifyNotice(wx, tg, ding) {
@@ -339,6 +396,7 @@ async function verify(browser) {
     await wait(wx, hud => !hud.newer && hud.messages.at(-1).text.startsWith('65-'))
     wx.back()
     assert.ok(wx.data.hud.rooms.some(room => room.id === ROOM_ID))
+    await verifyWeChatOffers(wx)
     stage = 'decline WeChat subscription'
     wx.open({ currentTarget: { dataset: { id: ROOM_ID } } })
     await wait(wx, hud => hud.messages.length === 2)
@@ -382,14 +440,21 @@ async function verify(browser) {
     await web(TEST_ALICE, 'POST', '/channels/admin', { app: 'ding', paused: false })
     await ding.locator('#messages .body').filter({ hasText: summary }).waitFor()
     assert.deepEqual(await ding.locator('#messages .body').allTextContents(), transcript)
-    stage = 'discard privileged history on project role change'
+    stage = 'discard privileged history and pending retry on background role change'
     const room = await web(TEST_ALICE, 'GET', '/conversations/' + ROOM_ID)
     const bob = await web(TEST_BOB, 'GET', '/me')
     assert.equal(wx.data.hud.room.internal, true)
+    wx.input({ currentTarget: { dataset: { field: 'text' } }, detail: { value: privateDraft } })
+    wx.send()
+    await wait(wx, hud => hud.hasRetry)
+    wx.onHide()
     await web(TEST_ALICE, 'POST', '/projects/' + room.project_id + '/members', { user: bob.id, role: 'viewer' })
-    wx.refresh()
+    wx.onShow()
     await wait(wx, hud => hud.note.includes('可见范围已变化'))
     assert.equal(wx.data.hud.messages.length, 0)
+    assert.equal(wx.data.hud.hasRetry, false)
+    assert.equal(wx.hub.retry, null)
+    assert.equal(wx.data.text, '')
     await ding.locator('#chat').waitFor({ state: 'hidden' })
     assert.equal(await ding.locator('#messages .body').count(), 0)
     const visible = (await web(TEST_BOB, 'GET', roomPath + '/messages')).messages

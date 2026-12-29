@@ -62,4 +62,4 @@ button:focus-visible, input:focus, textarea:focus, select:focus { outline: 3px s
 #composer textarea { display: block; resize: vertical; width: 100%; margin: 10px 0; }
 #composer .primary { width: 100%; }
 #reply { margin-bottom: 10px; }
-#pending button, #challenge button { margin: 6px 8px 6px 0; }
+#pending button, #challenge button, #invitation button { margin: 6px 8px 6px 0; }
