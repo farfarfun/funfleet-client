@@ -314,6 +314,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       var seq = 6;
       final events = <int>[];
+      final requests = <String>[];
+      var invalidations = 0;
       final room = <String, dynamic>{
         'id': 'room',
         'name': 'Group',
@@ -332,6 +334,7 @@ void main() {
       final api = TeamApi(
         Uri.parse('https://hub.example'),
         MockClient((r) async {
+          requests.add('${r.method} ${r.url.pathSegments.last}@$seq');
           expect(r.method, 'GET');
           if (r.url.path.endsWith('/events')) {
             events.add(int.parse(r.url.queryParameters['after']!));
@@ -384,6 +387,7 @@ void main() {
         }),
         onExpired: () => fail('unexpected sign-out'),
       )..me = {'id': 'bob', 'role': 'member'};
+      api.addListener(() => invalidations++);
       await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: Chat(api, room))),
       );
@@ -398,15 +402,30 @@ void main() {
 
       Future<void> withdraw() async {
         seq++;
+        final before = invalidations;
         api.refresh();
-        await tester.pump(const Duration(milliseconds: 120));
+        // The coalesced refresh and subsequent HTTP streams can finish when
+        // there is no animation requesting a new frame behind the dialog.
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          if (events.lastOrNull == seq - 1 &&
+              find
+                  .byType(AlertDialog, skipOffstage: false)
+                  .evaluate()
+                  .isEmpty) {
+            break;
+          }
+        }
         await tester.pumpAndSettle();
+        final trace =
+            'refreshes=$invalidations, cursor=$events, requests=$requests';
+        expect(invalidations, greaterThan(before), reason: trace);
+        expect(events.lastOrNull, seq - 1, reason: trace);
         expect(
-          events.lastOrNull,
-          seq - 1,
-          reason: 'incremental event was fetched',
+          find.text('消息已撤回', skipOffstage: false),
+          findsWidgets,
+          reason: trace,
         );
-        expect(find.text('消息已撤回', skipOffstage: false), findsWidgets);
         expect(
           find.text('会话或来源消息已变化，请重新核对。', skipOffstage: false),
           findsWidgets,
