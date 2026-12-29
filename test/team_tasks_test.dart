@@ -29,6 +29,28 @@ void main() {
     expect(input['messages'], ['one', 'two']);
     expect(input['budget'], 300);
     expect(input.containsKey('context'), isFalse);
+    expect(input.containsKey('skills'), isFalse);
+    expect(
+      proposalInput(room, {
+        ...values,
+        'skills': ['manual'],
+      })['skills'],
+      ['manual'],
+    );
+    expect(
+      () => proposalInput(room, {
+        ...values,
+        'skills': ['m', 'm'],
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => proposalInput(room, {
+        ...values,
+        'skills': List.generate(17, (i) => 's$i'),
+      }),
+      throwsFormatException,
+    );
     for (final path in [
       '../readme.md',
       '/etc/file.txt',
@@ -50,6 +72,65 @@ void main() {
     );
     expect(taskSource({'task_id': 'task'}), isFalse);
     expect(taskSource({'withdrawn': true}), isFalse);
+  });
+
+  test('task skill choices and confirmation reflect only the room binding', () {
+    const agent = <String, dynamic>{
+      'id': 'agent',
+      'name': '审阅员',
+      'version': 9,
+      'model': 'codex-test',
+      'skills': [
+        {
+          'id': 'a',
+          'name': '规范',
+          'policy': 'always',
+          'source': 'local',
+          'version': 3,
+          'loaded': true,
+        },
+        {
+          'id': 'b',
+          'name': '发布',
+          'policy': 'manual',
+          'source': 'git',
+          'version': 2,
+          'loaded': false,
+        },
+        {
+          'id': 'c',
+          'name': '收据',
+          'policy': 'demand',
+          'source': 'manual',
+          'version': 1,
+          'loaded': true,
+        },
+      ],
+    };
+    expect(selectableTaskSkills(agent), {
+      'b': '发布 · v2 · Git 固定提交 · 手动',
+      'c': '收据 · v1 · 手动编写 · 按需',
+    });
+    expect(taskAgentOverview(agent), [
+      '执行角色 · 审阅员 · agent · v9',
+      '模型 · codex-test',
+      '技能 · 规范 · v3 · 本地文件 · 常驻 · 已加载',
+      '技能 · 发布 · v2 · Git 固定提交 · 手动 · 未选用',
+      '技能 · 收据 · v1 · 手动编写 · 按需 · 已加载',
+    ]);
+    final resources = <Json>[
+      {
+        'id': 'review',
+        'actions': ['read'],
+      },
+      {
+        'id': 'copy',
+        'actions': ['write'],
+      },
+    ];
+    expect(resourceActions(resources, 'review'), {'read': '只读评审'});
+    expect(resourceActions(resources, 'copy'), {'write': '生成隔离修改副本'});
+    expect(resourceActions(resources, 'other'), isEmpty);
   });
 
   test(
@@ -107,6 +188,7 @@ void main() {
               'resource_id': 'resource-only',
               'can_resolve': allowed,
               'instruction': 'must not display',
+              'agent_snapshot': {'name': 'must not display'},
               'result': 'must not display',
               'path': 'must not display',
             }),

@@ -1,5 +1,29 @@
 import 'api.dart';
 
+/// A dialog may still hold copied text while its chat updates in the background.
+/// Keep only the identifiers and revisions of the messages it currently shows.
+class MessageReview {
+  MessageReview(Iterable<Json> messages) {
+    watch(messages);
+  }
+
+  final _versions = <String, int>{};
+
+  void watch(Iterable<Json> messages) {
+    _versions.clear();
+    for (final message in messages) {
+      _versions[idOf(message)] = message['version'];
+    }
+  }
+
+  bool current(RoomHistory history) => _versions.entries.every((entry) {
+    final item = history.byId[entry.key];
+    return item != null &&
+        item['withdrawn'] != true &&
+        item['version'] == entry.value;
+  });
+}
+
 /// The Hub's cursor counts filtered events as well as visible messages.
 class RoomHistory {
   RoomHistory(this.generation);

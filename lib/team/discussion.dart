@@ -53,9 +53,6 @@ String discussionReason(String reason) =>
     }[reason] ??
     reason;
 
-String _skillDescription(Json skill) =>
-    '${skill['name']} · v${skill['version']} · ${skillSources[skill['source']] ?? skill['source']} · ${skillPolicies[skill['policy']]} · ${skill['loaded'] == true ? '已加载' : '未选用'}';
-
 String _turnDescription(Json turn) {
   final skills = rows(turn['skills']);
   const roles = {'speak': '发言', 'invite': '主持人提议', 'summary': '总结'};
@@ -63,7 +60,7 @@ String _turnDescription(Json turn) {
     '${roles[turn['role']] ?? turn['role']} · ${discussionStatus(turn)} · ${turn['model']}',
     '预留 ${turn['reserved']} Token${turn['used'] == null ? '' : ' · 实际使用 ${turn['used']} Token'}',
     if (skills.isEmpty) '未加载技能。',
-    for (final skill in skills) _skillDescription(skill),
+    for (final skill in skills) skillDescription(skill),
   ].join('\n');
 }
 
@@ -333,7 +330,7 @@ Future<Json?> previewContext(
       details.addAll([
         '${labelOf(agents[i])} · v${entry['version']} · 从第 ${entry['visible_from']} 条可见',
         if (skills.isEmpty) '没有可加载的技能。',
-        for (final skill in skills) _skillDescription(skill),
+        for (final skill in skills) skillDescription(skill),
         '命中 ${(entry['memory_ids'] as List?)?.length ?? 0} 条可见记忆。\n',
       ]);
     }

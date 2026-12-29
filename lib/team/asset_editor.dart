@@ -11,6 +11,16 @@ const assetScopes = {'personal': '个人', 'space': '空间', 'project': '项目
 const skillSources = {'local': '本地文件', 'manual': '手动编写', 'git': 'Git 固定提交'};
 const skillPolicies = {'manual': '手动', 'demand': '按需', 'always': '常驻'};
 
+String skillDescription(Json skill, {bool showLoad = true}) => [
+  labelOf(skill),
+  'v${skill['version']}',
+  if (skill['source'] != null) skillSources[skill['source']] ?? skill['source'],
+  if (skill['policy'] != null)
+    skillPolicies[skill['policy']] ?? skill['policy'],
+  if (showLoad && skill['loaded'] != null)
+    skill['loaded'] == true ? '已加载' : '未选用',
+].join(' · ');
+
 bool availableAsset(Json item) =>
     item['published_version'] != null &&
     item['enabled'] == true &&

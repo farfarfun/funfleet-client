@@ -1,9 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'asset_editor.dart';
 import 'common.dart';
 
 const taskActions = {'read': '只读评审', 'write': '生成隔离修改副本'};
+
+List<String> taskAgentOverview(Json snapshot) => [
+  '执行角色 · ${person(snapshot)} · v${snapshot['version']}',
+  '模型 · ${snapshot['model']}',
+  if (rows(snapshot['skills']).isEmpty) '未绑定技能。',
+  for (final skill in rows(snapshot['skills']))
+    '技能 · ${skillDescription(skill)}',
+];
 
 const taskStates = {
   'queued': '排队中',
@@ -172,6 +181,8 @@ class _TaskDetailsState extends State<TaskDetails> {
       allow ? '批准一次模型调用？' : '拒绝调用？',
       [
         if (allow) '所选消息正文、角色配置、操作说明和下列文件全文将提交给模型。写入仅生成隔离副本。',
+        if (task['agent_snapshot'] is Json)
+          ...taskAgentOverview(task['agent_snapshot']),
         operationText(approval['operation']),
         '审批摘要 · ${approval['digest']}',
         '有效期至 ${dateOf(approval['expires'])}',
@@ -333,6 +344,7 @@ class _TaskDetailsState extends State<TaskDetails> {
     final mine = task['user'] == api.user;
     final approval = task['approval'] as Json?;
     final resource = task['resource'] as Json?;
+    final snapshot = task['agent_snapshot'] as Json?;
     return TeamList([
       Section(
         '${taskStates[state]} · 第 ${task['generation']} 代',
@@ -344,7 +356,8 @@ class _TaskDetailsState extends State<TaskDetails> {
                 '任务 · ${idOf(task)}',
                 '项目 · ${person(project)}',
                 '委托人 · ${members[task['user']] ?? task['user']}',
-                '执行角色 · ${agents[task['agent']] ?? task['agent']}',
+                if (snapshot == null)
+                  '执行角色 · ${agents[task['agent']] ?? task['agent']}',
                 '来源 · ${names[task['room']] ?? task['room']}',
                 '接收群 · ${names[task['recipient']] ?? task['recipient']}',
                 '范围 · ${taskActions[task['action']]} · ${task['budget']} 秒',
@@ -366,6 +379,13 @@ class _TaskDetailsState extends State<TaskDetails> {
             ),
         ],
       ),
+      if (snapshot != null)
+        Section('委托时的角色与技能', [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: ReadableText(taskAgentOverview(snapshot).join('\n')),
+          ),
+        ]),
       if (state == 'unknown') reconciliation(task),
       if (mine && state == 'waiting' && approval != null)
         Section(

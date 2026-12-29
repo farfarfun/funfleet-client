@@ -26,6 +26,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   TeamApi get api => widget.api;
   late Json room = widget.initial;
   late final history = RoomHistory(room['generation']);
+  MessageReview? review;
   String get path => roomPath(room);
   final composer = TextEditingController(), scroll = ScrollController();
   bool loading = false,
@@ -83,6 +84,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     if (!valid) return;
     setState(() => revoked = true);
     history.clear();
+    review = null;
     composer.clear();
     files.clear();
     mentions.clear();
@@ -139,6 +141,11 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         }
       }
       if (!valid) return;
+      if (review != null && (changed || !review!.current(history))) {
+        review = null;
+        returnToChat();
+        notice(context, '会话或来源消息已变化，请重新核对。');
+      }
       setState(() {
         room = next;
         if (changed && pending == null) {
@@ -415,6 +422,29 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   );
 
   Future<void> messageAction(Json message, String action) async {
+    final messages = action == 'propose'
+        ? history.latest.where(taskSource).toList()
+        : [message];
+    final guard = MessageReview(messages);
+    if (!guard.current(history) ||
+        !messages.any((m) => idOf(m) == idOf(message))) {
+      notice(context, '来源消息已变化，请重新核对。');
+      return;
+    }
+    review = guard;
+    try {
+      await actOnMessage(message, action, messages, guard);
+    } finally {
+      if (review == guard) review = null;
+    }
+  }
+
+  Future<void> actOnMessage(
+    Json message,
+    String action,
+    List<Json> messages,
+    MessageReview guard,
+  ) async {
     final id = idOf(message), url = '$path/messages/${segment(id)}';
     switch (action) {
       case 'reply':
@@ -450,7 +480,19 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           action: '撤回',
         );
       case 'propose':
-        await proposeTask(context, api, room, message, history.latest);
+        final task = await proposeTask(
+          context,
+          api,
+          room,
+          message,
+          messages,
+          current: () => valid && review == guard,
+          onPreview: guard.watch,
+        );
+        if (task != null && valid && review == guard) {
+          review = null;
+          await openTask(context, api, task);
+        }
       case 'memory':
         await recordMemory(context, api, room: room, source: message);
       case 'discussion':

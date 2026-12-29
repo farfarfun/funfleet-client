@@ -306,6 +306,127 @@ void main() {
   );
 
   testWidgets(
+    'a withdrawal closes a narrow source picker or memory draft and clears old text',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var seq = 6;
+      final room = <String, dynamic>{
+        'id': 'room',
+        'name': 'Group',
+        'project_id': 'project',
+        'kind': 'group',
+        'generation': 7,
+        'version': 2,
+        'owner_id': 'alice',
+        'mode': 'mention',
+        'allow_model': true,
+        'internal': true,
+        'members': [
+          {'id': 'agent', 'kind': 'agent', 'name': 'Reviewer'},
+        ],
+      };
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((r) async {
+          expect(r.method, 'GET');
+          final data = switch (r.url.path.split('/').last) {
+            'room' => {...room, 'seq': seq, 'last_read_seq': seq},
+            'messages' => {
+              'generation': 7,
+              'seq': 6,
+              'messages': [
+                {
+                  ...item('1', 1),
+                  'text': 'Older message outside initial excerpt. refund',
+                },
+                for (var i = 2; i <= 6; i++) item('$i', i),
+              ],
+            },
+            'events' => {
+              'generation': 7,
+              'next': seq,
+              'events': [
+                {
+                  'kind': 'withdraw',
+                  'message': seq == 7
+                      ? item('1', 1, version: 2, withdrawn: true)
+                      : item('6', 6, version: 2, withdrawn: true),
+                },
+              ],
+            },
+            'discussions' => {'discussions': []},
+            'project' => {
+              'id': 'project',
+              'resources': [
+                {
+                  'id': 'resource',
+                  'enabled': true,
+                  'machine': 'test',
+                  'root': 'workspace',
+                  'actions': ['read'],
+                },
+              ],
+            },
+            'conversations' => {
+              'conversations': [room],
+            },
+            'preview' => {'version': 1, 'skills': []},
+            _ => fail('unexpected request'),
+          };
+          return http.Response(jsonEncode(data), 200);
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'bob', 'role': 'member'};
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: Chat(api, room))),
+      );
+      await tester.pumpAndSettle();
+      Future<void> open(String name) async {
+        await tester.tap(find.byTooltip('消息操作 6'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+      }
+
+      Future<void> withdraw() async {
+        seq++;
+        api.refresh();
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
+        expect(find.byType(Chat), findsOneWidget);
+      }
+
+      await open('生成任务建议');
+      final search = find.widgetWithText(TextField, '搜索已加载的消息');
+      await tester.enterText(search, 'ReFuNd');
+      await tester.pumpAndSettle();
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      expect(find.text('选择来源消息 · 已选 2 条'), findsOneWidget);
+      await withdraw();
+      expect(
+        find.textContaining('Older message', skipOffstage: false),
+        findsNothing,
+      );
+      await open('记录为记忆');
+      await withdraw();
+      expect(
+        find.textContaining('message 6', skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.text('消息已撤回'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  testWidgets(
     'search keeps the topic and reloads a previous page after a withdrawal',
     (tester) async {
       final requests = <Uri>[];

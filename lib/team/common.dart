@@ -266,6 +266,7 @@ class Field {
     this.initial = '',
     this.choices,
     this.choicesFor,
+    this.searchText,
     this.required = false,
     this.secret = false,
     this.lines = 1,
@@ -277,6 +278,7 @@ class Field {
   final dynamic initial;
   final Map<String, String>? choices;
   final Map<String, String> Function(Json)? choicesFor;
+  final Map<String, String>? searchText;
   Map<String, String>? optionsFor(Json values) =>
       choicesFor?.call(values) ?? choices;
   final bool required, secret, multiple;
@@ -343,6 +345,7 @@ class _Editor extends StatefulWidget {
 }
 
 class _EditorState extends State<_Editor> {
+  final filters = <String, String>{};
   late final Json values = {
     for (final f in widget.fields)
       f.key: f.multiple
@@ -361,6 +364,8 @@ class _EditorState extends State<_Editor> {
       final allowed = f.optionsFor(values);
       final raw = f.multiple && allowed != null
           ? List<String>.from(current).where(allowed.containsKey).toList()
+          : allowed != null && !allowed.containsKey(current)
+          ? ''
           : current;
       final value = raw is String && f.lines == 1 ? raw.trim() : raw;
       if (f.required &&
@@ -378,7 +383,9 @@ class _EditorState extends State<_Editor> {
     });
     try {
       final result = await widget.submit(selected);
-      if (mounted) Navigator.pop(context, result);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, result);
+      }
     } catch (e) {
       if (mounted)
         setState(() {
@@ -403,6 +410,68 @@ class _EditorState extends State<_Editor> {
     }
     if (choices != null && field.multiple) {
       final selected = value as List<String>;
+      void toggle(String id, bool add) => update(
+        add ? [...selected, id] : selected.where((v) => v != id).toList(),
+      );
+      final search = field.searchText;
+      if (search != null) {
+        final filter = filters[key] ?? '';
+        final matches = choices.entries
+            .where(
+              (choice) =>
+                  filter.isEmpty ||
+                  choice.value.toLowerCase().contains(filter) ||
+                  (search[choice.key]?.toLowerCase().contains(filter) ?? false),
+            )
+            .toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${field.label} · 已选 ${selected.length} 条',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            if (field.hint != null) Text(field.hint!),
+            if (choices.length > 5)
+              TextField(
+                enabled: !busy,
+                decoration: const InputDecoration(
+                  labelText: '搜索已加载的消息',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (value) =>
+                    setState(() => filters[key] = value.trim().toLowerCase()),
+              ),
+            if (matches.isEmpty)
+              const Text('未找到匹配的消息。')
+            else
+              SizedBox(
+                height: (matches.length * 76.0).clamp(76.0, 228.0),
+                child: ListView.builder(
+                  key: ValueKey(filter),
+                  primary: false,
+                  itemCount: matches.length,
+                  itemBuilder: (context, index) {
+                    final entry = matches[index];
+                    return CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        entry.value,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      value: selected.contains(entry.key),
+                      onChanged: busy
+                          ? null
+                          : (v) => toggle(entry.key, v == true),
+                    );
+                  },
+                ),
+              ),
+          ],
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -413,15 +482,13 @@ class _EditorState extends State<_Editor> {
             children: [
               for (final choice in choices.entries)
                 FilterChip(
-                  label: Text(choice.value),
+                  label: Text(
+                    choice.value,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   selected: selected.contains(choice.key),
-                  onSelected: busy
-                      ? null
-                      : (add) => update(
-                          add
-                              ? [...selected, choice.key]
-                              : selected.where((v) => v != choice.key).toList(),
-                        ),
+                  onSelected: busy ? null : (add) => toggle(choice.key, add),
                 ),
             ],
           ),
@@ -429,13 +496,15 @@ class _EditorState extends State<_Editor> {
       );
     }
     if (choices != null) {
+      final selected = choices.containsKey(value) ? value as String : null;
       return DropdownButtonFormField<String>(
+        key: field.choicesFor == null ? null : ValueKey(selected),
         decoration: InputDecoration(
           labelText: field.label,
           helperText: field.hint,
           helperMaxLines: 4,
         ),
-        initialValue: choices.containsKey(value) ? value as String : null,
+        initialValue: selected,
         isExpanded: true,
         items: [
           for (final e in choices.entries)
