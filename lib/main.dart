@@ -31,8 +31,10 @@ import 'pairing_scan.dart';
 import 'pairing_code.dart';
 import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 import 'writes.dart';
+import 'team/team.dart';
 
-void main() => runApp(const Fleet());
+void main() =>
+    runApp(kIsWeb ? const TeamEntry(personal: Fleet()) : const Fleet());
 
 class Fleet extends StatefulWidget {
   const Fleet({super.key});

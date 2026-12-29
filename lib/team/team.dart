@@ -1,0 +1,523 @@
+import 'dart:async';
+
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'api.dart';
+import 'common.dart';
+import 'projects.dart';
+
+/// The native clients and old Hubs keep their existing personal console.
+class TeamEntry extends StatefulWidget {
+  const TeamEntry({
+    super.key,
+    required this.personal,
+    this.origin,
+    this.redirect,
+  });
+  final Widget personal;
+  final Uri? origin;
+  final Future<bool> Function(Uri)? redirect;
+
+  @override
+  State<TeamEntry> createState() => _TeamEntryState();
+}
+
+class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
+  late final origin = widget.origin ?? Uri.parse(Uri.base.origin);
+  late TeamApi api;
+  bool personal = false, loading = true, checking = false, again = false;
+  bool offline = false;
+  String? failure, loginNote;
+  Timer? poll, reconnect, invalidate;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (Uri.base.queryParameters.containsKey('error')) {
+      loginNote = '登录未完成，请检查邀请与账号后再试。';
+    }
+    api = create(null);
+    boot();
+  }
+
+  TeamApi create(String? space) =>
+      TeamApi(origin, http.Client(), space: space, onExpired: expired);
+
+  void clear() {
+    poll?.cancel();
+    reconnect?.cancel();
+    invalidate?.cancel();
+    checking = again = offline = false;
+    api.dispose();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    clear();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && api.me.isNotEmpty) check();
+  }
+
+  void expired() => reset('登录已失效，请重新登录。');
+
+  void reset([String? reason]) {
+    if (!mounted) return;
+    clear();
+    setState(() {
+      api = create(null);
+      loginNote = reason;
+      failure = null;
+      loading = false;
+    });
+  }
+
+  Future<void> boot([String? space]) async {
+    if (!loading) {
+      clear();
+      setState(() {
+        api = create(space);
+        loading = true;
+        failure = null;
+      });
+    }
+    final current = api;
+    try {
+      try {
+        current.features = await current.get('/capabilities');
+      } on TeamError catch (e) {
+        if (e.status != 404) rethrow;
+      }
+      if (current.closed) return;
+      if (current.features['team'] != true) {
+        if (Uri.base.queryParameters['team'] == '1' || space != null) {
+          throw const TeamError(503);
+        }
+        setState(() => personal = true);
+        return;
+      }
+      if (Uri.parse(current.features['origin'] as String).origin !=
+          origin.origin) {
+        throw const TeamError(403);
+      }
+      final me = await current.get('/me');
+      if (current.closed) return;
+      if (me['id'] is! String ||
+          me['session'] is! String ||
+          (space != null && me['space'] != space)) {
+        throw const TeamError(403);
+      }
+      current.me = me;
+      poll = Timer.periodic(const Duration(seconds: 15), (_) => check());
+      listen(current);
+    } catch (e) {
+      if (current.closed) return;
+      if (e is! TeamError ||
+          e.status != 401 ||
+          current.features['team'] != true) {
+        failure = explain(e);
+      }
+    } finally {
+      if (!current.closed) setState(() => loading = false);
+    }
+  }
+
+  Future<void> listen(TeamApi current) async {
+    try {
+      await current.events(() {
+        if (invalidate?.isActive == true || current.closed) return;
+        invalidate = Timer(const Duration(milliseconds: 180), check);
+      });
+    } catch (_) {
+      // Periodic snapshots keep revocation checks running while SSE recovers.
+    }
+    if (!current.closed) {
+      reconnect = Timer(const Duration(seconds: 4), () => listen(current));
+    }
+  }
+
+  Future<void> check() async {
+    if (checking) {
+      again = true;
+      return;
+    }
+    final current = api;
+    checking = true;
+    try {
+      final me = await current.get('/me');
+      if (current.closed) return;
+      if ([
+        'id',
+        'session',
+        'space',
+        'role',
+      ].any((k) => me[k] != current.me[k])) {
+        await boot();
+        return;
+      }
+      current.me = me;
+      if (offline) setState(() => offline = false);
+      current.refresh();
+    } catch (e) {
+      if (current.closed) return;
+      if (e is TeamError && e.denied) {
+        expired();
+      } else if (!offline) {
+        setState(() => offline = true);
+      }
+    } finally {
+      if (!current.closed) {
+        checking = false;
+        if (again) {
+          again = false;
+          check();
+        }
+      }
+    }
+  }
+
+  ThemeData theme(Brightness brightness) {
+    final colors = ColorScheme.fromSeed(
+      seedColor: const Color(0xff2358db),
+      brightness: brightness,
+    );
+    return ThemeData(
+      colorScheme: colors,
+      scaffoldBackgroundColor: colors.surfaceContainerLow,
+      appBarTheme: AppBarTheme(
+        backgroundColor: colors.surface,
+        scrolledUnderElevation: 0,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surface,
+        border: const OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (personal) return widget.personal;
+    return MaterialApp(
+      key: ObjectKey(api),
+      title: 'FunFleet · 团队',
+      debugShowCheckedModeBanner: false,
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      home: loading
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : failure != null
+          ? Scaffold(body: Blank(failure!, retry: () => boot()))
+          : api.me.isEmpty
+          ? _Login(api, loginNote, widget.redirect)
+          : _Home(api, reset, boot, offline, check),
+    );
+  }
+}
+
+Future<bool> signIn(
+  TeamApi api,
+  Json body, [
+  Future<bool> Function(Uri)? redirect,
+]) async {
+  final result = await api.post('/auth/oidc/start', body);
+  final url = Uri.parse(result['url'] as String);
+  final loopback = const ['127.0.0.1', 'localhost', '::1'];
+  if (url.userInfo.isNotEmpty ||
+      !url.hasAuthority ||
+      url.host.isEmpty ||
+      (url.scheme != 'https' &&
+          !(url.scheme == 'http' &&
+              loopback.contains(api.origin.host) &&
+              loopback.contains(url.host)))) {
+    throw const TeamError(403);
+  }
+  return redirect == null
+      ? launchUrl(url, webOnlyWindowName: '_self')
+      : redirect(url);
+}
+
+class _Login extends StatefulWidget {
+  const _Login(this.api, this.note, this.redirect);
+  final TeamApi api;
+  final String? note;
+  final Future<bool> Function(Uri)? redirect;
+  @override
+  State<_Login> createState() => _LoginState();
+}
+
+class _LoginState extends State<_Login> {
+  final credential = TextEditingController(), device = TextEditingController();
+  bool first = false, busy = false;
+  String? error;
+
+  @override
+  void dispose() {
+    credential.dispose();
+    device.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (busy) return;
+    if (first && credential.text.trim().isEmpty) {
+      setState(() => error = '请输入管理员认领码。');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (!await signIn(widget.api, {
+        if (credential.text.trim().isNotEmpty)
+          (first ? 'bootstrap' : 'invite'): credential.text.trim(),
+        if (device.text.trim().isNotEmpty) 'device': device.text.trim(),
+      }, widget.redirect))
+        throw const TeamError(503);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          busy = false;
+          error = explain(e);
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Section('FunFleet · 团队协作', [
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Mark(Icons.hub_rounded),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        first ? '认领首位管理员' : '登录团队空间',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        first
+                            ? '仅供首次部署。完成统一认证后，Hub 将核验认领资格。'
+                            : '首次登录请填写邀请。已有账号可直接使用 Casdoor 登录。',
+                      ),
+                      const SizedBox(height: 24),
+                      TextField(
+                        controller: credential,
+                        obscureText: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        enabled: !busy,
+                        decoration: InputDecoration(
+                          labelText: first ? '管理员认领码' : '邀请码',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: device,
+                        enabled: !busy,
+                        decoration: const InputDecoration(
+                          labelText: '设备名称（可选）',
+                        ),
+                        onSubmitted: (_) => submit(),
+                      ),
+                      if (error != null || widget.note != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              error ?? widget.note!,
+                              style: TextStyle(color: theme.colorScheme.error),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.login),
+                        onPressed: busy ? null : submit,
+                        label: Text(busy ? '正在前往认证…' : '使用 Casdoor 登录'),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                first = !first;
+                                credential.clear();
+                                error = null;
+                              }),
+                        child: Text(first ? '返回邀请登录' : '首次部署，认领管理员'),
+                      ),
+                    ],
+                  ),
+                ),
+              ], note: widget.api.origin.host),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Home extends StatefulWidget {
+  const _Home(this.api, this.reset, this.switchSpace, this.offline, this.check);
+  final TeamApi api;
+  final void Function([String?]) reset;
+  final void Function([String?]) switchSpace;
+  final bool offline;
+  final VoidCallback check;
+  @override
+  State<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<_Home> {
+  int index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = widget.api;
+    final pages = <({String title, IconData icon, Widget page})>[
+      (title: '项目', icon: Icons.folder_outlined, page: Projects(api)),
+      (
+        title: '账号',
+        icon: Icons.account_circle_outlined,
+        page: Account(api, widget.reset),
+      ),
+    ];
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final spaces = rows(api.me['spaces']);
+    final space = spaces
+        .where((item) => item['id'] == api.me['space'])
+        .firstOrNull;
+    final colors = Theme.of(context).colorScheme;
+    final menu = ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      children: [
+        if (!wide)
+          const ListTile(
+            leading: Mark(Icons.hub_rounded),
+            title: Text('FunFleet'),
+          ),
+        for (final (i, item) in pages.indexed)
+          ListTile(
+            selected: i == index,
+            selectedTileColor: colors.primaryContainer,
+            selectedColor: colors.onPrimaryContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            leading: Icon(item.icon),
+            title: Text(item.title),
+            onTap: () {
+              if (!wide) Navigator.of(context).pop();
+              setState(() => index = i);
+            },
+          ),
+      ],
+    );
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          wide ? 'FunFleet  /  ${pages[index].title}' : pages[index].title,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          if (spaces.length > 1)
+            PopupMenuButton<String>(
+              tooltip: '切换空间',
+              icon: const Icon(Icons.domain_outlined),
+              initialValue: api.me['space'],
+              onSelected: widget.switchSpace,
+              itemBuilder: (_) => [
+                for (final s in spaces)
+                  PopupMenuItem(value: idOf(s), child: Text(labelOf(s))),
+              ],
+            ),
+          if (wide && space != null)
+            LimitedBox(
+              maxWidth: 180,
+              child: Text(labelOf(space), overflow: TextOverflow.ellipsis),
+            ),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: '刷新团队资料',
+            onPressed: widget.check,
+          ),
+          IconButton(
+            icon: const Icon(Icons.account_circle_outlined),
+            tooltip: '我的账号',
+            onPressed: () => setState(() => index = pages.length - 1),
+          ),
+          if (wide)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: LimitedBox(
+                maxWidth: 156,
+                child: Text(labelOf(api.me), overflow: TextOverflow.ellipsis),
+              ),
+            ),
+        ],
+      ),
+      drawer: wide ? null : Drawer(child: SafeArea(child: menu)),
+      body: SafeArea(
+        child: Row(
+          children: [
+            if (wide) ...[
+              Material(
+                color: colors.surface,
+                child: SizedBox(width: 184, child: menu),
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: Column(
+                children: [
+                  if (widget.offline)
+                    Material(
+                      color: colors.errorContainer,
+                      child: ListTile(
+                        leading: const Icon(Icons.cloud_off_outlined),
+                        title: const Text('暂时离线，正在重新连接'),
+                        trailing: TextButton(
+                          onPressed: widget.check,
+                          child: const Text('重试'),
+                        ),
+                      ),
+                    ),
+                  Expanded(child: pages[index].page),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
