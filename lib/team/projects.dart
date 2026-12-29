@@ -15,8 +15,16 @@ Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
         '授予角色',
         initial: project == null ? 'member' : 'viewer',
         choices: project == null
-            ? const {'member': '成员', 'guest': '访客', 'admin': '管理员'}
-            : const {'viewer': '只读成员', 'developer': '开发成员', 'admin': '项目管理员'},
+            ? {
+                'member': '成员',
+                'guest': '访客',
+                if (api.me['role'] == 'owner') 'admin': '管理员',
+              }
+            : {
+                'viewer': '只读成员',
+                'developer': '开发成员',
+                if (project['role'] == 'owner') 'admin': '项目管理员',
+              },
       ),
       const Field(
         'ttl',
@@ -86,7 +94,7 @@ class Account extends StatelessWidget {
       () async => {
         ...await api.get('/devices'),
         if (api.manager) ...await api.get('/members'),
-        if (api.manager) ...await api.get('/invitations'),
+        ...await api.get('/invitations'),
       },
       (data) {
         final members = rows(data['members']);
@@ -120,6 +128,41 @@ class Account extends StatelessWidget {
                       action: '加入',
                     ),
                   ),
+                  if (me['space'] == 'default' && me['role'] == 'owner')
+                    TextButton(
+                      onPressed: () => editTeam(
+                        context,
+                        api,
+                        '创建空间',
+                        const [Field('name', '空间名称', required: true)],
+                        (v) => api.post('/spaces', v),
+                        action: '创建',
+                      ),
+                      child: const Text('创建空间'),
+                    ),
+                  if (api.manager)
+                    TextButton(
+                      onPressed: () => openPage(
+                        context,
+                        '审计记录',
+                        TeamQuery(api, () => api.get('/audit'), (data) {
+                          final events = rows(data['events']);
+                          if (events.isEmpty) return const Blank('此空间暂无审计记录。');
+                          return TeamList([
+                            for (final event in events)
+                              ListTile(
+                                title: Text(
+                                  '${event['action']} · ${dateOf(event['created'])}',
+                                ),
+                                subtitle: SelectableText(
+                                  '操作者 ${event['user']}\n对象 ${event['target']}',
+                                ),
+                              ),
+                          ]);
+                        }),
+                      ),
+                      child: const Text('审计记录'),
+                    ),
                   TextButton(
                     onPressed: () async {
                       try {
@@ -199,6 +242,8 @@ class Account extends StatelessWidget {
                 ),
               ],
             ),
+          ],
+          if (api.manager || invitations.isNotEmpty)
             Section('邀请记录', [
               for (final item in invitations)
                 ListTile(
@@ -226,7 +271,6 @@ class Account extends StatelessWidget {
                         ),
                 ),
             ], note: invitations.isEmpty ? '尚未创建邀请。' : null),
-          ],
         ]);
       },
     );
@@ -291,7 +335,11 @@ class ProjectDetails extends StatelessWidget {
     Json project, [
     Json? member,
   ]) async {
-    const roles = {'developer': '开发成员', 'viewer': '只读成员', 'admin': '项目管理员'};
+    final roles = {
+      'developer': '开发成员',
+      'viewer': '只读成员',
+      if (project['role'] == 'owner') 'admin': '项目管理员',
+    };
     final existing = rows(project['members']);
     Map<String, String>? users;
     if (member == null && api.manager) {
@@ -301,6 +349,7 @@ class ProjectDetails extends StatelessWidget {
           list.where(
             (m) =>
                 m['enabled'] == true &&
+                m['role'] != 'guest' &&
                 !existing.any((e) => idOf(e) == idOf(m)),
           ),
         );
@@ -416,7 +465,10 @@ class ProjectDetails extends StatelessWidget {
               title: Text(labelOf(m)),
               subtitle: SelectableText('${roleName(m)} · ${idOf(m)}'),
               leading: const Icon(Icons.person_outline),
-              trailing: manager && m['role'] != 'owner'
+              trailing:
+                  manager &&
+                      m['role'] != 'owner' &&
+                      (m['role'] != 'admin' || project['role'] == 'owner')
                   ? IconButton(
                       icon: const Icon(Icons.edit_outlined),
                       tooltip: '调整成员权限',

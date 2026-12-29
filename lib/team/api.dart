@@ -87,7 +87,10 @@ class TeamApi extends ChangeNotifier {
       ..followRedirects = false
       ..headers['Accept'] = 'application/json'
       ..headers['Cache-Control'] = 'no-store';
-    if (space != null) request.headers['X-FunFleet-Space'] = space!;
+    final selected = space ?? me['space'];
+    if (selected != null) request.headers['X-FunFleet-Space'] = selected;
+    if (me['session'] != null)
+      request.headers['X-FunFleet-Session'] = me['session'];
     if (method != 'GET') {
       // Browser sets Origin and the HttpOnly cookie, never a v1 bearer.
       request.headers['Content-Type'] = 'application/json';

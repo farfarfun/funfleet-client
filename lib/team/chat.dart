@@ -1,0 +1,714 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import 'api.dart';
+import 'common.dart';
+import 'discussion.dart';
+import 'files.dart';
+import 'history.dart';
+import 'rooms.dart';
+
+class Chat extends StatefulWidget {
+  const Chat(this.api, this.initial, {super.key});
+  final TeamApi api;
+  final Json initial;
+  @override
+  State<Chat> createState() => _ChatState();
+}
+
+class _ChatState extends State<Chat> with WidgetsBindingObserver {
+  TeamApi get api => widget.api;
+  late Json room = widget.initial;
+  late final history = RoomHistory(room['generation']);
+  String get path => roomPath(room);
+  final composer = TextEditingController(), scroll = ScrollController();
+  bool loading = false,
+      again = false,
+      busy = false,
+      marking = false,
+      active = true;
+  String? error, sendError, reply;
+  String topic = '';
+  final mentions = <String>{};
+  final files = <Json>[];
+  final skills = <String>{};
+  List<Json> discussions = [];
+  Json? pending;
+  int readTo = 0;
+  bool get valid => mounted && !api.closed;
+  List<Json> get members => rows(room['members']);
+  bool get canDiscuss =>
+      room['allow_model'] == true && api.features['discussion'] == true;
+  bool get locked => busy || pending != null;
+  String nameFor(String id) {
+    final member = members.where((m) => idOf(m) == id).firstOrNull;
+    return member == null ? '已离开的成员' : labelOf(member);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    api.addListener(refresh);
+    WidgetsBinding.instance.addObserver(this);
+    scroll.addListener(mark);
+    refresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    active = state == AppLifecycleState.resumed;
+    if (active) refresh();
+  }
+
+  @override
+  void dispose() {
+    api.removeListener(refresh);
+    WidgetsBinding.instance.removeObserver(this);
+    composer.dispose();
+    scroll.dispose();
+    history.clear();
+    super.dispose();
+  }
+
+  void revoke() {
+    if (!valid) return;
+    history.clear();
+    composer.clear();
+    files.clear();
+    mentions.clear();
+    skills.clear();
+    discussions = [];
+    pending = null;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    api.refresh();
+  }
+
+  Future<void> refresh({bool older = false}) async {
+    if (!valid) return;
+    if (loading) {
+      again = true;
+      return;
+    }
+    loading = true;
+    try {
+      final next = await api.get(path);
+      if (!valid) return;
+      history.verify(next);
+      final changed = next['version'] != room['version'];
+      if (history.cursor == null || changed) {
+        history.snapshot(await api.get('$path/messages?limit=50'));
+      } else if (older && history.more) {
+        final before = history.latest.last['seq'];
+        history.snapshot(
+          await api.get('$path/messages?before=$before&limit=50'),
+          older: true,
+        );
+      } else if (history.cursor != next['seq']) {
+        try {
+          while (valid) {
+            final page = await api.get(
+              '$path/events?after=${history.cursor}&generation=${history.generation}&limit=50',
+            );
+            if (!valid) return;
+            if (!history.advance(page)) {
+              history.snapshot(await api.get('$path/messages?limit=50'));
+              break;
+            }
+            if (page['more'] != true) break;
+          }
+        } on TeamError catch (e) {
+          if (e.status != 410) rethrow;
+          history.snapshot(await api.get('$path/messages?limit=50'));
+        }
+      }
+      if (!valid) return;
+      setState(() {
+        room = next;
+        if (changed) {
+          mentions.clear();
+          skills.clear();
+          reply = null;
+          pending = null;
+          sendError = null;
+          discussions = [];
+        }
+        if (history.byId[reply]?['withdrawn'] == true) reply = null;
+        error = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (valid) mark();
+      });
+      if (room['allow_model'] == true || discussions.isNotEmpty) {
+        final response = await api.get('$path/discussions');
+        if (valid) setState(() => discussions = rows(response['discussions']));
+      }
+    } catch (e) {
+      if (!valid) return;
+      if (e is TeamError && e.denied) {
+        revoke();
+        return;
+      }
+      setState(() => error = explain(e));
+    } finally {
+      loading = false;
+      if (again && valid) {
+        again = false;
+        refresh();
+      }
+    }
+  }
+
+  Future<void> mark() async {
+    if (!valid ||
+        marking ||
+        !active ||
+        !scroll.hasClients ||
+        scroll.position.pixels > 12 ||
+        ModalRoute.of(context)?.isCurrent != true)
+      return;
+    final target = history.cursor;
+    if (target == null ||
+        target <= readTo ||
+        target <= (room['last_read_seq'] as int))
+      return;
+    marking = true;
+    try {
+      final response = await api.send(
+        '$path/receipt',
+        method: 'PUT',
+        body: {'generation': history.generation, 'seq': target},
+      );
+      if (!valid) return;
+      readTo = response['last_read_seq'];
+      api.refresh();
+    } catch (e) {
+      if (valid && e is TeamError && e.denied) revoke();
+    } finally {
+      marking = false;
+    }
+  }
+
+  Future<void> send() async {
+    if (busy ||
+        (pending == null && composer.text.trim().isEmpty && files.isEmpty))
+      return;
+    final body = pending ??= {
+      'client_msg_id': const Uuid().v4(),
+      'generation': history.generation,
+      'text': composer.text,
+      'mentions': mentions.toList(),
+      'topic': topic,
+      if (reply != null) 'reply_to': reply,
+      'attachments': files.map(idOf).toList(),
+      'skills': skills.toList(),
+    };
+    setState(() {
+      busy = true;
+      sendError = null;
+    });
+    try {
+      final message = await api.post('$path/messages', body);
+      if (!valid) return;
+      setState(() {
+        history.merge(message);
+        composer.clear();
+        files.clear();
+        mentions.clear();
+        skills.clear();
+        pending = null;
+        reply = null;
+      });
+      if (scroll.hasClients) scroll.jumpTo(0);
+      api.refresh();
+    } catch (e) {
+      if (!valid) return;
+      setState(() {
+        if (e is TeamError && !e.uncertain) pending = null;
+        sendError = explain(e);
+      });
+      refresh();
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  Future<void> attach() async {
+    if (locked) return;
+    setState(() => busy = true);
+    try {
+      final file = await uploadPrivate(api, path);
+      if (valid && file != null) setState(() => files.add(file));
+    } catch (e) {
+      if (valid) notice(context, explain(e));
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  Future<void> mention() async {
+    final choices = {
+      for (final m in members)
+        if (idOf(m) != api.user && (m['kind'] == 'user' || canDiscuss))
+          idOf(m): '${m['kind'] == 'agent' ? 'AI · ' : ''}${person(m)}',
+    };
+    final value = await editTeam(
+      context,
+      api,
+      '提及成员',
+      [
+        Field(
+          'mentions',
+          '按成员身份选择',
+          initial: mentions.toList(),
+          choices: choices,
+          multiple: true,
+        ),
+      ],
+      (v) async => v,
+      note: canDiscuss ? '明确提及 AI 会发起一次讨论，最多三位。' : '此群暂未开放模型讨论。',
+      action: '使用',
+      refresh: false,
+    );
+    if (!valid || value == null) return;
+    setState(() {
+      mentions
+        ..clear()
+        ..addAll(List<String>.from(value['mentions']));
+      skills.clear();
+    });
+  }
+
+  Future<void> setTopic() async {
+    final value = await editTeam(
+      context,
+      api,
+      '设置发言话题',
+      [Field('topic', '话题名称', initial: topic, hint: '留空返回主讨论。')],
+      (v) async => v,
+      refresh: false,
+    );
+    if (valid && value != null) setState(() => topic = value['topic']);
+  }
+
+  Future<void> find() async {
+    final filters = await editTeam(
+      context,
+      api,
+      '搜索本会话',
+      const [Field('q', '关键词'), Field('topic', '话题')],
+      (v) async => v,
+      action: '查找',
+      refresh: false,
+    );
+    if (!valid || filters == null) return;
+    final query = Uri(
+      queryParameters: {
+        for (final entry in filters.entries)
+          if (entry.value != '') entry.key: entry.value as String,
+      },
+    ).query;
+    await openPage(
+      context,
+      '搜索结果',
+      TeamQuery(api, () => api.get('$path/messages?limit=50&$query'), (data) {
+        final items = rows(data['messages']);
+        if (items.isEmpty) return const Blank('没有可见结果。');
+        return TeamList([
+          if (data['more'] == true) const Text('仅显示最近 50 条匹配记录，可缩小查询范围。'),
+          for (final m in items.reversed)
+            ListTile(
+              title: Text(m['author_name']),
+              subtitle: SelectableText(
+                m['withdrawn'] == true ? '已撤回' : m['text'],
+              ),
+            ),
+        ]);
+      }, onDenied: revoke),
+    );
+  }
+
+  Future<void> messageAction(Json message, String action) async {
+    final id = idOf(message), url = '$path/messages/${segment(id)}';
+    switch (action) {
+      case 'reply':
+        setState(() {
+          reply = id;
+          topic = message['topic'];
+        });
+      case 'edit':
+        await editTeam(
+          context,
+          api,
+          '编辑消息',
+          [
+            Field(
+              'text',
+              '消息内容',
+              required: true,
+              initial: message['text'],
+              lines: 3,
+            ),
+          ],
+          (v) => api.send(
+            url,
+            method: 'PATCH',
+            body: {...v, 'version': message['version']},
+          ),
+        );
+      case 'withdraw':
+        await confirmTeam(
+          context,
+          api,
+          '撤回消息？',
+          '会话内的正文和附件将不可用，外部平台已送达的副本可能无法撤回。',
+          () =>
+              api.send('$url?version=${message['version']}', method: 'DELETE'),
+          action: '撤回',
+        );
+      case 'discussion':
+        await startDiscussion(context, api, room, message);
+    }
+  }
+
+  Widget bubble(Json m) {
+    final colors = Theme.of(context).colorScheme;
+    final own = m['author_id'] == api.user && m['author_kind'] == 'user';
+    final hidden = m['withdrawn'] == true;
+    final parent = history.byId[m['reply_to']];
+    final mine = own ? colors.primaryContainer : colors.surface;
+    final menu = <String, String>{
+      if (!locked && m['task_id'] == null) 'reply': '回复',
+      if (own && canDiscuss && room['mode'] != 'mention')
+        'discussion': '发起${modes[room['mode']]}讨论',
+      if (own && m['task_id'] == null) 'edit': '编辑',
+      if (own || room['owner_id'] == api.user) 'withdraw': '撤回',
+    };
+    return Align(
+      alignment: own ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 660),
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+        padding: const EdgeInsets.fromLTRB(14, 4, 10, 12),
+        decoration: BoxDecoration(
+          color: mine,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                Text(
+                  '${m['author_kind'] == 'agent' ? 'AI · ' : ''}${m['author_name']}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  '${dateOf(m['created'])} · #${m['seq']}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (!hidden && menu.isNotEmpty)
+                  PopupMenuButton<String>(
+                    tooltip: '消息操作 ${m['seq']}',
+                    onSelected: (a) => messageAction(m, a),
+                    itemBuilder: (_) => [
+                      for (final e in menu.entries)
+                        PopupMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                  ),
+              ],
+            ),
+            if (hidden)
+              const Text('消息已撤回')
+            else ...[
+              if (m['topic'] != '')
+                Text(
+                  '# ${m['topic']}',
+                  style: TextStyle(color: colors.primary),
+                ),
+              if (m['reply_to'] != null)
+                Text(
+                  parent == null || parent['withdrawn'] == true
+                      ? '引用内容不可见'
+                      : '回复 ${parent['author_name']} · ${parent['text']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              if ((m['mentions'] as List).isNotEmpty)
+                Text(
+                  (m['mentions'] as List)
+                      .map((id) => '@${nameFor(id)}')
+                      .join(' · '),
+                  style: TextStyle(color: colors.primary),
+                ),
+              if (m['text'] != '')
+                SelectableText(
+                  m['text'],
+                  style: const TextStyle(fontSize: 16, height: 1.5),
+                ),
+              for (final f in rows(m['attachments']))
+                TextButton.icon(
+                  onPressed: () =>
+                      openPage(context, '私有附件', PrivateFile(api, path, f)),
+                  icon: const Icon(Icons.attach_file),
+                  label: Text('${f['name']} · ${f['size']} B'),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget tools() {
+    final agent = members
+        .where((m) => m['kind'] == 'agent' && mentions.contains(idOf(m)))
+        .firstOrNull;
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (sendError != null)
+              Text(
+                sendError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            if (pending != null && !busy)
+              TextButton(
+                onPressed: () async {
+                  final confirmed = await confirmTeam(
+                    context,
+                    api,
+                    '放弃重试？',
+                    '原消息可能已被接收。请先核对会话，避免重复发送。',
+                    () async => {},
+                    action: '清空待发消息',
+                  );
+                  if (confirmed != null && valid)
+                    setState(() {
+                      pending = null;
+                      composer.clear();
+                      mentions.clear();
+                      files.clear();
+                      reply = null;
+                      skills.clear();
+                      sendError = null;
+                    });
+                },
+                child: const Text('放弃重试'),
+              ),
+            if (mentions.isNotEmpty ||
+                files.isNotEmpty ||
+                topic != '' ||
+                reply != null)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (reply != null)
+                      InputChip(
+                        label: Text(
+                          '回复 #${history.byId[reply]?['seq'] ?? '…'}',
+                        ),
+                        onDeleted: locked
+                            ? null
+                            : () => setState(() => reply = null),
+                      ),
+                    if (topic != '')
+                      InputChip(
+                        label: Text('# $topic'),
+                        onDeleted: locked
+                            ? null
+                            : () => setState(() => topic = ''),
+                      ),
+                    for (final id in mentions)
+                      InputChip(
+                        label: Text('@${nameFor(id)}'),
+                        onDeleted: locked
+                            ? null
+                            : () => setState(() {
+                                mentions.remove(id);
+                                skills.clear();
+                              }),
+                      ),
+                    for (final f in files)
+                      InputChip(
+                        label: Text(f['name']),
+                        onDeleted: locked
+                            ? null
+                            : () => setState(() => files.remove(f)),
+                      ),
+                  ],
+                ),
+              ),
+            Wrap(
+              spacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.alternate_email),
+                  tooltip: '提及成员',
+                  onPressed: locked ? null : mention,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.tag),
+                  tooltip: '设置话题',
+                  onPressed: locked ? null : setTopic,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.attach_file),
+                  tooltip: '添加图片或文件',
+                  onPressed: locked || files.length >= 4 ? null : attach,
+                ),
+                if (agent != null)
+                  TextButton.icon(
+                    onPressed: locked
+                        ? null
+                        : () async {
+                            final value = await previewContext(
+                              context,
+                              api,
+                              room,
+                              agent,
+                              composer.text,
+                              skills,
+                            );
+                            if (value != null && valid)
+                              setState(() {
+                                skills
+                                  ..clear()
+                                  ..addAll(value);
+                              });
+                          },
+                    icon: const Icon(Icons.auto_stories_outlined),
+                    label: Text('技能 · ${skills.length}'),
+                  ),
+              ],
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: composer,
+                    enabled: !locked,
+                    minLines: 1,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: '发送消息',
+                      hintText: '输入讨论内容',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: busy ? null : send,
+                  child: Text(
+                    busy
+                        ? '处理中'
+                        : pending != null
+                        ? '重试发送'
+                        : '发送',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = history.latest;
+    final activeDiscussion = discussions
+        .where((d) => activeStatuses.contains(d['status']))
+        .firstOrNull;
+    return Column(
+      children: [
+        Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${members.length} 人 · ${modes[room['mode']]}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.search),
+                tooltip: '搜索本会话',
+                onPressed: find,
+              ),
+              IconButton(
+                icon: const Icon(Icons.forum_outlined),
+                tooltip: '讨论记录',
+                onPressed: () =>
+                    openPage(context, '讨论记录', DiscussionList(api, room)),
+              ),
+              IconButton(
+                icon: const Icon(Icons.tune),
+                tooltip: '会话设置',
+                onPressed: () =>
+                    openPage(context, '会话设置', RoomSettings(api, room)),
+              ),
+            ],
+          ),
+        ),
+        if (error != null)
+          ListTile(
+            title: Text(error!),
+            trailing: TextButton(onPressed: refresh, child: const Text('重试')),
+          ),
+        if (activeDiscussion != null)
+          ListTile(
+            title: Text('AI · ${discussionStatus(activeDiscussion)}'),
+            subtitle: Text(
+              activeDiscussion['preview'] ?? '正在讨论，仅完整回复会加入历史。',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: StopDiscussion(api, room, activeDiscussion),
+          ),
+        Expanded(
+          child: history.cursor == null && error == null
+              ? const Center(child: CircularProgressIndicator())
+              : items.isEmpty
+              ? const Blank('发送第一条消息。讨论不会自动创建执行任务。', icon: Icons.forum_outlined)
+              : ListView.builder(
+                  reverse: true,
+                  controller: scroll,
+                  itemCount: items.length + (history.more ? 1 : 0),
+                  itemBuilder: (_, index) => index == items.length
+                      ? TextButton(
+                          onPressed: () => refresh(older: true),
+                          child: const Text('加载更早消息'),
+                        )
+                      : KeyedSubtree(
+                          key: ValueKey(idOf(items[index])),
+                          child: bubble(items[index]),
+                        ),
+                ),
+        ),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.38,
+          ),
+          child: SingleChildScrollView(child: tools()),
+        ),
+      ],
+    );
+  }
+}

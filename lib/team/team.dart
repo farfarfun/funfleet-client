@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'common.dart';
 import 'projects.dart';
+import 'rooms.dart';
 
 /// The native clients and old Hubs keep their existing personal console.
 class TeamEntry extends StatefulWidget {
@@ -162,8 +163,10 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
         await boot();
         return;
       }
-      current.me = me;
-      if (offline) setState(() => offline = false);
+      setState(() {
+        current.me = me;
+        offline = false;
+      });
       current.refresh();
     } catch (e) {
       if (current.closed) return;
@@ -404,6 +407,7 @@ class _HomeState extends State<_Home> {
   Widget build(BuildContext context) {
     final api = widget.api;
     final pages = <({String title, IconData icon, Widget page})>[
+      (title: '消息', icon: Icons.forum_outlined, page: Inbox(api)),
       (title: '项目', icon: Icons.folder_outlined, page: Projects(api)),
       (
         title: '账号',
