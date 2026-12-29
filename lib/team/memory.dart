@@ -64,6 +64,7 @@ Future<void> recordMemory(
   Json? agent,
   Json? room,
   Json? source,
+  DialogScope? dialogs,
 }) async {
   try {
     final projects = <Json>[], conversations = <Json>[], tasks = <Json>[];
@@ -179,6 +180,7 @@ Future<void> recordMemory(
       note: source == null
           ? '为「${labelOf(agent!)}」手工维护。项目和群聊中的记录可能被其他授权成员读取。'
           : '来源 · ${labelOf(room!)} 第 ${source['seq']} 条，v${source['version']}。请确认摘要和可见范围。来源变化后记录将失效。',
+      scope: dialogs,
     );
     if (context.mounted && result != null)
       notice(context, result['status'] == 'pending' ? '已提交审核。' : '记忆已保存。');

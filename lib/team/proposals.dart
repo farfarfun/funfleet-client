@@ -95,8 +95,9 @@ Future<Json?> confirmProposal(
   BuildContext context,
   TeamApi api,
   Json preview,
-  String summary,
-) {
+  String summary, {
+  DialogScope? scope,
+}) {
   final key = const Uuid().v4();
   return confirmTeam(
     context,
@@ -109,6 +110,7 @@ Future<Json?> confirmProposal(
     }),
     action: '确认创建任务',
     danger: false,
+    scope: scope,
   );
 }
 
@@ -120,6 +122,7 @@ Future<String?> proposeTask(
   List<Json> messages, {
   required bool Function() current,
   required void Function(Iterable<Json>) onPreview,
+  required DialogScope scope,
 }) async {
   try {
     final project = await api.get('/projects/${segment(room['project_id'])}');
@@ -168,6 +171,7 @@ Future<String?> proposeTask(
                 note: '下一步将核对该角色在本群可用的技能。',
                 action: '继续',
                 refresh: false,
+                scope: scope,
               ))?['agent']
               as String?;
     if (agentId == null || !current()) return null;
@@ -269,6 +273,7 @@ Future<String?> proposeTask(
           '${labelOf(room)} → ${labelOf(project)}\n执行角色 · ${person(role)} · v${binding['version']}\n生成建议后会显示完整范围。确认前不会创建任务。',
       action: '生成预览',
       refresh: false,
+      scope: scope,
     );
     if (preview == null || !context.mounted || !current()) return null;
     onPreview(rows(preview['sources']));
@@ -278,6 +283,7 @@ Future<String?> proposeTask(
       api,
       preview,
       describeProposal(preview, project, room, recipient, api.me),
+      scope: scope,
     );
     return confirmed?['task_id'];
   } catch (e) {

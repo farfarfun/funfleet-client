@@ -27,6 +27,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   late Json room = widget.initial;
   late final history = RoomHistory(room['generation']);
   MessageReview? review;
+  final reviewDialogs = DialogScope();
   String get path => roomPath(room);
   final composer = TextEditingController(), scroll = ScrollController();
   bool loading = false,
@@ -85,6 +86,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     setState(() => revoked = true);
     history.clear();
     review = null;
+    reviewDialogs.close();
     composer.clear();
     files.clear();
     mentions.clear();
@@ -94,6 +96,13 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     pending = null;
     Navigator.of(context).popUntil((route) => route.isFirst);
     api.refresh();
+  }
+
+  void checkReview({bool invalid = false}) {
+    if (review == null || (!invalid && review!.current(history))) return;
+    review = null;
+    reviewDialogs.close();
+    notice(context, '会话或来源消息已变化，请重新核对。');
   }
 
   Future<void> refresh({bool older = false}) async {
@@ -133,6 +142,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
               history.snapshot(await api.get('$path/messages?limit=50'));
               break;
             }
+            checkReview();
             if (page['more'] != true) break;
           }
         } on TeamError catch (e) {
@@ -141,11 +151,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         }
       }
       if (!valid) return;
-      if (review != null && (changed || !review!.current(history))) {
-        review = null;
-        returnToChat();
-        notice(context, '会话或来源消息已变化，请重新核对。');
-      }
+      checkReview(invalid: changed);
       setState(() {
         room = next;
         if (changed && pending == null) {
@@ -172,6 +178,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         revoke();
         return;
       }
+      checkReview(invalid: true);
       setState(() {
         error = explain(e);
         discussions = [];
@@ -468,6 +475,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
             method: 'PATCH',
             body: {...v, 'version': message['version']},
           ),
+          scope: reviewDialogs,
         );
       case 'withdraw':
         await confirmTeam(
@@ -488,13 +496,20 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           messages,
           current: () => valid && review == guard,
           onPreview: guard.watch,
+          scope: reviewDialogs,
         );
         if (task != null && valid && review == guard) {
           review = null;
           await openTask(context, api, task);
         }
       case 'memory':
-        await recordMemory(context, api, room: room, source: message);
+        await recordMemory(
+          context,
+          api,
+          room: room,
+          source: message,
+          dialogs: reviewDialogs,
+        );
       case 'discussion':
         await startDiscussion(context, api, room, message);
     }

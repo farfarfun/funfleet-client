@@ -313,6 +313,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       var seq = 6;
+      final events = <int>[];
       final room = <String, dynamic>{
         'id': 'room',
         'name': 'Group',
@@ -332,6 +333,9 @@ void main() {
         Uri.parse('https://hub.example'),
         MockClient((r) async {
           expect(r.method, 'GET');
+          if (r.url.path.endsWith('/events')) {
+            events.add(int.parse(r.url.queryParameters['after']!));
+          }
           final data = switch (r.url.path.split('/').last) {
             'room' => {...room, 'seq': seq, 'last_read_seq': seq},
             'messages' => {
@@ -397,6 +401,16 @@ void main() {
         api.refresh();
         await tester.pump(const Duration(milliseconds: 120));
         await tester.pumpAndSettle();
+        expect(
+          events.lastOrNull,
+          seq - 1,
+          reason: 'incremental event was fetched',
+        );
+        expect(find.text('消息已撤回', skipOffstage: false), findsWidgets);
+        expect(
+          find.text('会话或来源消息已变化，请重新核对。', skipOffstage: false),
+          findsWidgets,
+        );
         expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
         expect(find.byType(Chat), findsOneWidget);
       }

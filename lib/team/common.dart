@@ -287,6 +287,21 @@ class Field {
   final bool Function(Json values)? when;
 }
 
+/// A source review can be invalidated even while the current form is busy.
+/// Drop its own route immediately, including any dropdown above it.
+class DialogScope {
+  ModalRoute<dynamic>? route;
+
+  void close() {
+    final dialog = route;
+    route = null;
+    if (dialog == null || !dialog.isActive) return;
+    final navigator = dialog.navigator!;
+    navigator.popUntil((r) => r == dialog || r.isFirst);
+    if (dialog.isActive) navigator.removeRoute(dialog);
+  }
+}
+
 Future<Json?> editTeam(
   BuildContext context,
   TeamApi api,
@@ -297,12 +312,21 @@ Future<Json?> editTeam(
   String action = '保存',
   bool danger = false,
   bool refresh = true,
+  DialogScope? scope,
 }) async {
+  ModalRoute<dynamic>? dialog;
   final result = await showDialog<Json>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _Editor(title, fields, submit, note, action, danger),
+    builder: (context) {
+      if (scope != null) {
+        dialog = ModalRoute.of(context);
+        scope.route = dialog;
+      }
+      return _Editor(title, fields, submit, note, action, danger);
+    },
   );
+  if (scope?.route == dialog) scope?.route = null;
   if (result != null && refresh) api.refresh();
   return result;
 }
@@ -315,6 +339,7 @@ Future<Json?> confirmTeam(
   Future<Json> Function() submit, {
   String action = '确认',
   bool danger = true,
+  DialogScope? scope,
 }) => editTeam(
   context,
   api,
@@ -324,6 +349,7 @@ Future<Json?> confirmTeam(
   note: note,
   action: action,
   danger: danger,
+  scope: scope,
 );
 
 class _Editor extends StatefulWidget {
