@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'common.dart';
-import 'rooms.dart' show externalPolicies;
+import 'rooms.dart' show externalPolicies, roomProject;
 
 const _platforms = {
   'wechat': '微信小程序',
@@ -34,10 +34,55 @@ Map<String, String> notificationModes(Json app, Json room, Json link) {
   };
 }
 
+List<Json> unsubscribedRooms(Json app, Json link, List<Json> rooms) {
+  final subscribed = {
+    for (final row in rows(link['subscriptions'])) row['room_id'],
+  };
+  return [
+    for (final room in rooms)
+      if (!subscribed.contains(idOf(room)) &&
+          notificationModes(app, room, link).length > 1)
+        room,
+  ];
+}
+
+Map<String, String> channelRoomNames(List<Json> rooms) {
+  final labels = <String>{}, clashes = <String>{};
+  for (final room in rooms) {
+    if (!labels.add(person(room))) clashes.add(person(room));
+  }
+  return {
+    for (final room in rooms)
+      idOf(room): [
+        if (clashes.contains(person(room)))
+          '${labelOf(room)} · ${idOf(room)}'
+        else
+          person(room),
+        if (room['kind'] == 'direct')
+          '单聊'
+        else if (room['kind'] == 'group')
+          roomProject(room),
+      ].join(' · '),
+  };
+}
+
+String _subscription(Json item) => [
+  externalPolicies[item['mode']] ?? '关闭',
+  if (item['thread'] != null) '话题 ${item['thread']}',
+].join(' · ');
+
 Json channelPreference(Json link, Json room, Json values) {
-  final thread = values['mode'] == 'off' ? '' : values['thread'] ?? '';
-  if (thread != '' && !RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(thread)) {
-    throw const FormatException('请填写正整数话题 ID 或留空。');
+  final String thread = values['mode'] == 'off' ? '' : values['thread'] ?? '';
+  if (thread.isNotEmpty) {
+    if (!RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(thread) ||
+        (thread.length == 19 && thread.compareTo('9223372036854775807') > 0)) {
+      throw const FormatException('请填写有效的正整数话题 ID 或留空。');
+    }
+    if (rows(link['subscriptions']).any(
+      (row) => row['room_id'] != idOf(room) && row['thread'] == thread,
+    )) {
+      throw const FormatException('此话题已绑定其他会话，请先解除原绑定或选择新话题。');
+    }
   }
   return {
     'connection_id': idOf(link),
@@ -45,6 +90,40 @@ Json channelPreference(Json link, Json room, Json values) {
     'mode': values['mode'],
     if (thread != '') 'thread': thread,
   };
+}
+
+// The Hub binds the previous route to the preview. Read the subscription
+// after that preview to guard against edits in another tab before it began.
+bool matchesSubscription(
+  Json link,
+  Json room,
+  Json? existing,
+  Json request,
+  Json preview,
+  Json state,
+) {
+  if (preview['account'] != link['account'] ||
+      preview['room_name'] != labelOf(room) ||
+      preview['mode'] != request['mode'] ||
+      preview['thread'] != request['thread']) {
+    return false;
+  }
+  final current = rows(state['connections'])
+      .where((c) => idOf(c) == idOf(link))
+      .firstOrNull;
+  if (current == null ||
+      current['app'] != link['app'] ||
+      current['account'] != link['account'] ||
+      (request['mode'] != 'off' && current['active'] != true)) {
+    return false;
+  }
+  final subscription = rows(current['subscriptions'])
+      .where((s) => s['room_id'] == idOf(room))
+      .firstOrNull;
+  if (existing == null) return subscription == null;
+  return subscription != null &&
+      subscription['mode'] == existing['mode'] &&
+      subscription['thread'] == existing['thread'];
 }
 
 Json deliveryDecision(Json item, Json values) {
@@ -102,7 +181,7 @@ Future<void> _chooseRoom(BuildContext context, TeamApi api, Json item) async {
         'room_id',
         '目标会话',
         required: true,
-        choices: options(rows(item['rooms'])),
+        choices: channelRoomNames(rows(item['rooms'])),
       ),
     ],
     (v) => api.post('/channels/pending/preview', {'id': idOf(item), ...v}),
@@ -134,18 +213,28 @@ Future<void> _preference(
 }) async {
   String? roomId = existing?['room_id'];
   if (roomId == null) {
-    final optionsList = rooms.where(
-      (r) => notificationModes(app, r, link).length > 1,
-    );
+    final optionsList = unsubscribedRooms(app, link, rooms);
     if (optionsList.isEmpty) {
-      notice(context, '暂无允许外发通知的会话。');
+      notice(
+        context,
+        rows(link['subscriptions']).isEmpty
+            ? '暂无允许外发通知的会话。'
+            : '暂无可新增通知的会话。请从已有订阅旁的「更改」调整范围。',
+      );
       return;
     }
     final choice = await editTeam(
       context,
       api,
       '选择通知会话',
-      [Field('room_id', '会话', choices: options(optionsList), required: true)],
+      [
+        Field(
+          'room_id',
+          '会话',
+          choices: channelRoomNames(optionsList),
+          required: true,
+        ),
+      ],
       (v) async => v,
       note: _account(link),
       action: '下一步',
@@ -160,6 +249,7 @@ Future<void> _preference(
     return;
   }
   final modes = notificationModes(app, room, link);
+  if (existing == null) modes.remove('off');
   final preview = await editTeam(
     context,
     api,
@@ -188,10 +278,14 @@ Future<void> _preference(
     ],
     (v) async {
       try {
-        return await api.post(
-          '/channels/preview',
-          channelPreference(link, room, v),
-        );
+        final request = channelPreference(link, room, v);
+        final result = await api.post('/channels/preview', request);
+        final state = await api.get('/channels');
+        if (!matchesSubscription(link, room, existing, request, result, state)) {
+          api.refresh();
+          throw const FormatException('会话、设备或原订阅已变化。请取消并核对最新通知设置。');
+        }
+        return result;
       } on TeamError catch (e) {
         if (app['provider'] == 'telegram' && e.status == 409)
           throw const FormatException('请先在 Bot 私聊中发送 /start，并检查话题是否已被占用。');
@@ -199,7 +293,8 @@ Future<void> _preference(
       }
     },
     note: [
-      '${person(room)} → ${_account(link)}',
+      '${labelOf(room)} · ${idOf(room)} → ${_account(link)}',
+      if (existing != null) '当前订阅 · ${_subscription(existing)}',
       '会话外发上限 · ${externalPolicies[room['external']] ?? '关闭'}',
       if (app['provider'] == 'wechat') '微信仅支持提醒。还需在小程序内授权有效模板，提醒次数受平台限制。',
       if (app['provider'] == 'telegram') '请先在 Bot 私聊中发送 /start。',
@@ -215,12 +310,20 @@ Future<void> _preference(
     [
       '来源 · ${preview['room_name']} · ${idOf(room)}',
       '目标 · ${_platform(link)} · ${link['app']} · ${preview['account']}',
-      '范围 · ${externalPolicies[preview['mode']]}',
-      if (preview['thread'] != null) '话题 · ${preview['thread']}',
+      if (existing != null) '当前订阅 · ${_subscription(existing)}',
+      '新设置 · ${_subscription(preview)}',
       '投递示例\n${preview['sample']}',
       '有效期至 ${dateOf(preview['expires_at'])}',
     ].join('\n\n'),
-    () => api.post('/channels/confirm', {'id': idOf(preview)}),
+    () async {
+      try {
+        return await api.post('/channels/confirm', {'id': idOf(preview)});
+      } on TeamError catch (e) {
+        if (e.status != 409 && e.status != 410) rethrow;
+        api.refresh();
+        throw const FormatException('通知预览已失效，请取消并重新预览。');
+      }
+    },
     action: '确认变更',
     danger: preview['mode'] == 'full',
   );
@@ -304,7 +407,7 @@ class Channels extends StatelessWidget {
       final drafts = rows(data['pending']);
       final failures = rows(data['deliveries']);
       final rooms = rows(data['conversations']);
-      final names = options(rooms);
+      final names = channelRoomNames(rooms);
       final manager = data['manage'] == true;
       final active = api.features['channels'] == true && apps.any(_ready);
       return TeamList([
@@ -449,9 +552,7 @@ class Channels extends StatelessWidget {
         for (final sub in subscriptions)
           ListTile(
             title: Text(names[sub['room_id']] ?? '不可见会话'),
-            subtitle: Text(
-              '${externalPolicies[sub['mode']]}${sub['thread'] == null ? '' : ' · 话题 ${sub['thread']}'}',
-            ),
+            subtitle: Text(_subscription(sub)),
             trailing: names.containsKey(sub['room_id'])
                 ? TextButton(
                     onPressed: () => _preference(
