@@ -221,6 +221,105 @@ void main() {
   );
 
   testWidgets(
+    'discussion and task permissions vary independently without disabling chat',
+    (tester) async {
+      final room = <String, dynamic>{
+        'id': 'room',
+        'name': 'Group',
+        'kind': 'group',
+        'project_id': 'p',
+        'generation': 3,
+        'version': 2,
+        'seq': 1,
+        'last_read_seq': 1,
+        'mode': 'active',
+        'owner_id': 'alice',
+        'allow_model': true,
+        'internal': true,
+        'members': [
+          {'kind': 'agent', 'id': 'review', 'name': 'Reviewer'},
+          {'kind': 'user', 'id': 'bob', 'name': 'Bob'},
+          {'kind': 'user', 'id': 'alice', 'name': 'Alice'},
+        ],
+      };
+      var discussion = true, execution = false;
+      final writes = <Json>[];
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((r) async {
+          if (r.method == 'POST') {
+            writes.add(jsonDecode(utf8.decode(r.bodyBytes)) as Json);
+            return http.Response(jsonEncode(item('sent', 2)), 200);
+          }
+          final data = switch (r.url.pathSegments.last) {
+            'room' => {...room, 'can_discuss': discussion, 'can_execute': execution},
+            'messages' => {
+              'messages': [item('one', 1)],
+              'seq': 1,
+              'generation': 3,
+            },
+            'discussions' => {'discussions': []},
+            'receipt' => {'last_read_seq': 2},
+            _ => fail(r.url.path),
+          };
+          return http.Response(jsonEncode(data), 200);
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )
+        ..me = {'id': 'bob', 'role': 'member'}
+        ..features = {'discussion': true};
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: Chat(api, room))),
+      );
+      await tester.pumpAndSettle();
+      Future<void> refresh() async {
+        api.refresh();
+        await tester.pump(const Duration(milliseconds: 180));
+        await tester.pumpAndSettle();
+      }
+      Future<void> menu() async {
+        await tester.tap(find.byTooltip('消息操作 1'));
+        await tester.pumpAndSettle();
+      }
+      Future<void> dismiss() async {
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+      }
+      await menu();
+      expect(find.text('生成任务建议'), findsNothing);
+      expect(find.text('发起主动参与讨论'), findsOneWidget);
+      await dismiss();
+      await tester.tap(find.byTooltip('提及成员'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('AI · Reviewer'), findsOneWidget);
+      discussion = false;
+      execution = true;
+      await refresh();
+      expect(find.byType(AlertDialog), findsNothing);
+      await menu();
+      expect(find.text('生成任务建议'), findsOneWidget);
+      expect(find.text('发起主动参与讨论'), findsNothing);
+      await dismiss();
+      execution = false;
+      await refresh();
+      await tester.tap(find.byTooltip('提及成员'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('AI · Reviewer'), findsNothing);
+      await tester.tap(find.text('Alice · alice'));
+      await tester.tap(find.text('使用'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'ordinary chat');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(writes.single['mentions'], ['alice']);
+      expect(writes.single['skills'], isEmpty);
+      expect(writes.single['text'], 'ordinary chat');
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  testWidgets(
     'downgrading a project role clears the active dialog and card even with an unchanged room version',
     (tester) async {
       tester.view.physicalSize = const Size(375, 760);

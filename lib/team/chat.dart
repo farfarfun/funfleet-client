@@ -29,6 +29,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   late final history = RoomHistory(room['generation']);
   MessageReview? review;
   final reviewDialogs = DialogScope();
+  final mentionDialogs = DialogScope();
   String get path => roomPath(room);
   final composer = TextEditingController(), scroll = ScrollController();
   bool loading = false,
@@ -50,7 +51,21 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   bool get valid => mounted && !revoked && !api.closed;
   List<Json> get members => rows(room['members']);
   bool get canDiscuss =>
-      room['allow_model'] == true && api.features['discussion'] == true;
+      room['allow_model'] == true &&
+      room['can_discuss'] != false &&
+      api.features['discussion'] == true;
+  bool get canExecute =>
+      room['allow_model'] == true &&
+      room['can_execute'] != false &&
+      room['project_id'] is String &&
+      room['internal'] == true &&
+      !api.guest;
+  bool get blockedRetry =>
+      pending != null &&
+      !canDiscuss &&
+      mentions.any(
+        (id) => !members.any((m) => m['kind'] == 'user' && idOf(m) == id),
+      );
   bool get locked => busy || pending != null;
   String nameFor(String id) {
     final member = members.where((m) => idOf(m) == id).firstOrNull;
@@ -88,6 +103,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     history.clear();
     review = null;
     reviewDialogs.close();
+    mentionDialogs.close();
     composer.clear();
     files.clear();
     mentions.clear();
@@ -123,6 +139,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       }
       final changed =
           next['version'] != room['version'] ||
+          next['can_discuss'] != room['can_discuss'] ||
+          next['can_execute'] != room['can_execute'] ||
           next['internal'] != room['internal'];
       if (history.cursor == null || changed) {
         history.snapshot(await api.get('$path/messages?limit=50'));
@@ -153,6 +171,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       }
       if (!valid) return;
       checkReview(invalid: changed);
+      if (changed) mentionDialogs.close();
       setState(() {
         room = next;
         if (changed && pending == null) {
@@ -224,7 +243,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   }
 
   Future<void> send() async {
-    if (busy ||
+    if (busy || blockedRetry ||
         (pending == null && composer.text.trim().isEmpty && files.isEmpty))
       return;
     final body = pending ??= {
@@ -283,6 +302,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   }
 
   Future<void> mention() async {
+    final revision = room['version'];
     final choices = {
       for (final m in members)
         if (idOf(m) != api.user && (m['kind'] == 'user' || canDiscuss))
@@ -317,8 +337,9 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       note: canDiscuss ? '明确提及 AI 会发起一次讨论，最多三位。' : '此群暂未开放模型讨论。',
       action: '使用',
       refresh: false,
+      scope: mentionDialogs,
     );
-    if (!valid || value == null) return;
+    if (!valid || value == null || revision != room['version']) return;
     setState(() {
       mentions
         ..clear()
@@ -503,13 +524,14 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           action: '撤回',
         );
       case 'propose':
+        if (!canExecute) return;
         final task = await proposeTask(
           context,
           api,
           room,
           message,
           messages,
-          current: () => valid && review == guard,
+          current: () => valid && canExecute && review == guard,
           onPreview: guard.watch,
           scope: reviewDialogs,
         );
@@ -526,7 +548,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           dialogs: reviewDialogs,
         );
       case 'discussion':
-        await startDiscussion(context, api, room, message);
+        if (!canDiscuss) return;
+        await startDiscussion(context, api, room, message, scope: reviewDialogs);
     }
   }
 
@@ -539,11 +562,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     final menu = <String, String>{
       if (!locked && m['task_id'] == null) 'reply': '回复',
       if (canExportRoom(api, room) && exportable(m)) 'export': '导出所选消息',
-      if (taskSource(m) &&
-          !api.guest &&
-          room['internal'] == true &&
-          room['allow_model'] == true)
-        'propose': '生成任务建议',
+      if (taskSource(m) && canExecute) 'propose': '生成任务建议',
       if (own && taskSource(m) && canDiscuss && room['mode'] != 'mention')
         'discussion': '发起${modes[room['mode']]}讨论',
       if (!api.guest &&
@@ -666,7 +685,9 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (sendError != null)
+            if (blockedRetry)
+              const Text('模型讨论权限已变化。原消息可能已送达，请核对会话后放弃重试。')
+            else if (sendError != null)
               Text(
                 sendError!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -760,11 +781,14 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                   tooltip: '添加图片或文件',
                   onPressed: locked || files.length >= 4 ? null : attach,
                 ),
-                if (agents.isNotEmpty)
+                if (agents.isNotEmpty && canDiscuss)
                   TextButton.icon(
                     onPressed: locked
                         ? null
                         : () async {
+                            final revision = room['version'];
+                            bool current() =>
+                                valid && canDiscuss && room['version'] == revision;
                             final value = await previewContext(
                               context,
                               api,
@@ -773,8 +797,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                               composer.text,
                               skills,
                               limits,
+                              scope: mentionDialogs,
+                              current: current,
                             );
-                            if (value != null && valid)
+                            if (value != null && current())
                               setState(() {
                                 skills
                                   ..clear()
@@ -806,7 +832,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
-                  onPressed: busy ? null : send,
+                  onPressed: busy || blockedRetry ? null : send,
                   child: Text(
                     busy
                         ? '处理中'

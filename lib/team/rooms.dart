@@ -674,6 +674,12 @@ class RoomSettings extends StatelessWidget {
               title: Text('AI · ${modes[current['mode']]}'),
               subtitle: Text([
                 modelPolicy(current),
+                if (current['allow_model'] == true && current['can_discuss'] == false)
+                  '当前身份或模型配置暂不允许发起 AI 讨论。',
+                if (current['internal'] == true &&
+                    current['allow_model'] == true &&
+                    current['can_execute'] == false)
+                  '当前项目未开放模型任务执行。',
                 if (current['mode'] == 'host')
                   '主持人 · ${roomAgents(current)[current['host_id']] ?? '当前不可见'}',
               ].join('\n')),

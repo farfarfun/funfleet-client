@@ -89,8 +89,9 @@ Future<void> startDiscussion(
   BuildContext context,
   TeamApi api,
   Json room,
-  Json message,
-) async {
+  Json message, {
+  DialogScope? scope,
+}) async {
   await editTeam(
     context,
     api,
@@ -105,11 +106,13 @@ Future<void> startDiscussion(
     }),
     note: '以第 ${message['seq']} 条消息发起。仅进行讨论，不执行开发任务。',
     action: '开始讨论',
+    scope: scope,
   );
 }
 
 bool canInterject(TeamApi api, Json room, Json item) =>
     item['can_interject'] == true &&
+    room['can_discuss'] != false &&
     !api.guest &&
     (!isProjectRoom(room) || room['internal'] == true) &&
     (item['status'] == 'queued' || item['status'] == 'running');
@@ -233,7 +236,9 @@ class DiscussionList extends StatelessWidget {
     );
     return TeamList([
       if (api.features['discussion'] != true)
-        const Section('模型网关未开放', [], note: '当前可以正常与真人讨论。'),
+        const Section('模型网关未开放', [], note: '当前可以正常与真人讨论。')
+      else if (room['can_discuss'] == false)
+        const Section('暂不可发起模型讨论', [], note: '请核对会话开关、项目模型策略和成员权限。仍可发送普通消息。'),
       if (items.isEmpty) const Blank('尚无讨论。开启 AI 后可按身份提及助手。'),
       for (final d in items)
         Section(
@@ -282,15 +287,17 @@ Future<Json?> previewContext(
   List<Json> agents,
   String text,
   Set<String> selected,
-  Json? limits,
-) async {
+  Json? limits, {
+  DialogScope? scope,
+  bool Function()? current,
+}) async {
   final urls = [
     for (final agent in agents)
       '${roomPath(room)}/agents/${segment(idOf(agent))}/preview',
   ];
   try {
     final options = commonSkills(await Future.wait(urls.map(api.get)));
-    if (!context.mounted) return null;
+    if (!context.mounted || current?.call() == false) return null;
     final preview = await editTeam(
       context,
       api,
@@ -326,8 +333,11 @@ Future<Json?> previewContext(
       },
       action: '预览加载内容',
       refresh: false,
+      scope: scope,
     );
-    if (!context.mounted || preview == null) return null;
+    if (!context.mounted || preview == null || current?.call() == false) {
+      return null;
+    }
     final details = <String>[];
     for (final (i, entry) in rows(preview['agents']).indexed) {
       final skills = rows(entry['skills']);
@@ -349,6 +359,7 @@ Future<Json?> previewContext(
       (_) async => preview,
       action: '应用到本轮',
       refresh: false,
+      scope: scope,
       note: details.join('\n'),
     );
   } catch (e) {
