@@ -1579,6 +1579,11 @@ void main() {
         expect(restarts, 0);
         await tester.tap(find.text(action));
         await tester.pumpAndSettle();
+        if (action == '请求重启') {
+          expect(find.text('已请求重启，请确认执行机重新上线。'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.byTooltip('查看 Git 项目'));
         await tester.pumpAndSettle();
       }
