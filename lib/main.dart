@@ -75,6 +75,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     final hidden = state != AppLifecycleState.resumed;
     if (hidden == background) return;
     background = hidden;
+    if (hidden && (recording || requestingMic)) stopRecording(true);
     if (!connected) return;
     reconnect?.cancel();
     if (hidden) return;
@@ -1456,13 +1457,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               });
           });
           if (audio == null || !current()) return;
-          picked = [
-            XFile.fromData(
-              audio,
-              name: 'recording.webm',
-              path: 'recording.webm',
-            ),
-          ];
+          final filename = kIsWeb ? 'recording.webm' : 'recording.wav';
+          picked = [XFile.fromData(audio, name: filename, path: filename)];
         } catch (_) {
           if (current())
             ScaffoldMessenger.of(
