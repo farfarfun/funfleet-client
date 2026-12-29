@@ -1,0 +1,21 @@
+page { background: #f5f8f7; color: #16302f; font-size: 30rpx; }
+.page { padding: 32rpx 30rpx calc(32rpx + env(safe-area-inset-bottom)); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; }
+.brand { color: #086251; font-size: 37rpx; font-weight: 800; }
+.title { font-size: 36rpx; font-weight: 650; margin: 20rpx 0; }
+.name { color: #086251; font-weight: 600; }
+.panel { display: block; padding: 28rpx; margin: 22rpx 0; background: white; border-radius: 20rpx; line-height: 1.65; overflow-wrap: anywhere; }
+button.panel { display: flex; font-size: 30rpx; text-align: left; }
+button { margin: 18rpx 0 0; font-size: 30rpx; }
+button::after { border-color: #d6e3df; }
+button[type="primary"] { background: #076b56; }
+button[type="primary"][disabled] { background: #647d76; }
+.hint { color: #586c6b; font-size: 26rpx; margin: 14rpx 0; }
+.error { background: #ffede6; padding: 18rpx; color: #963f19; }
+.badge, picker { color: #086251; font-weight: 600; font-size: 26rpx; }
+.code { padding: 18rpx 0; text-align: center; font: bold 36rpx monospace; letter-spacing: 3rpx; }
+.body { white-space: pre-wrap; }
+input, textarea { background: #f3f7f6; padding: 15rpx; border-radius: 14rpx; }
+input { flex: 1; width: 0; }
+textarea { margin-top: 18rpx; min-height: 64rpx; width: auto; }
+.editor { position: sticky; bottom: 0; box-shadow: 0 -12rpx 28rpx #122e2710; }

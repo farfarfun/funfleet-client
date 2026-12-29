@@ -1,0 +1,76 @@
+<view class="page">
+  <view class="row">
+    <text class="brand">FunFleet</text>
+    <button wx:if="{{hud.signed}}" size="mini" bindtap="logout">退出本机</button>
+  </view>
+  <view wx:if="{{hud.busy}}" class="hint" aria-live="polite">正在同步…</view>
+  <view wx:if="{{hud.error}}" class="error">{{hud.error}} <text bindtap="refresh">重试</text></view>
+  <view wx:if="{{hud.note}}" class="hint">{{hud.note}}</view>
+  <view wx:if="{{!hud.signed}}" class="panel">
+    <view class="title">连接我的账号</view>
+    <view wx:if="{{hud.approval}}">
+      <view>请核对微信 {{hud.approval.account}} 和以下 FunFleet 账号</view>
+      <view class="name">{{hud.approval.name}}</view>
+      <text class="hint">{{hud.approval.user_id}}</text>
+      <button type="primary" bindtap="finish" data-action="confirm" disabled="{{hud.busy}}">确认是我</button>
+      <button bindtap="finish" data-action="reject">账号不符，取消配对</button>
+    </view>
+    <view wx:elif="{{hud.code}}">
+      <view>在浏览器登录 {{origin}}，进入渠道设置，输入下方配对码。只在本人的已登录网页输入。</view>
+      <view class="code" selectable="true">{{hud.code}}</view>
+      <button bindtap="copy">复制配对码</button>
+      <button bindtap="refresh">我已在网页确认</button>
+      <view class="hint">配对码五分钟内有效。过期后可重新获取。</view>
+    </view>
+    <view wx:else>用微信验证当前身份，在本人已登录的网页核对后再进入群聊。首次进入需获邀登录 FunFleet。</view>
+    <button wx:if="{{!hud.approval}}" type="primary" bindtap="pair" disabled="{{hud.busy}}">{{hud.code ? '重新获取' : '获取配对码'}}</button>
+  </view>
+  <block wx:else>
+    <view wx:if="{{hud.invitation}}" class="panel">
+      <view class="title">加入 {{hud.invitation.name}}？</view>
+      <view>可见消息从序号 {{hud.invitation.visible_from}} 起。AI 讨论{{hud.invitation.allow_model ? '已允许' : '关闭'}}，外发{{hud.invitation.policy}}。</view>
+      <button type="primary" bindtap="accept">确认加入</button>
+      <button bindtap="dismiss">暂不加入</button>
+    </view>
+    <view wx:if="{{!hud.room}}">
+      <view class="row"><view class="title">{{hud.name}} 的群聊</view><text bindtap="refresh">刷新</text></view>
+      <view wx:if="{{!hud.rooms.length}}" class="panel">暂无可见会话。请从邀请卡片进入，或联系群主。</view>
+      <button wx:for="{{hud.rooms}}" wx:key="id" class="row panel" bindtap="open" data-id="{{item.id}}">
+        <text>{{item.name}}</text><text class="badge">{{item.unread ? item.unread + ' 条未读' : '已读'}}</text>
+      </button>
+    </view>
+    <view wx:else>
+      <view class="row"><text bindtap="back">‹ 所有群聊</text><view class="title">{{hud.room.name}}</view></view>
+      <view class="hint">外发{{hud.room.policy}} · AI 讨论{{hud.room.allow_model ? '已允许' : '关闭'}}</view>
+      <view class="row">
+        <button wx:if="{{hud.canInvite && !hud.share}}" size="mini" bindtap="create">生成十分钟邀请</button>
+        <button wx:if="{{hud.share}}" size="mini" open-type="share">分享邀请卡片</button>
+        <button wx:if="{{hud.template && hud.room.external !== 'off'}}" size="mini" bindtap="notice">申请一次提醒</button>
+      </view>
+      <view wx:if="{{hud.notice}}" class="panel">
+        <view>{{hud.notice.room_name}} · 微信 {{hud.notice.account}}</view>
+        <view>提醒仅显示“群聊有新消息”。拒绝订阅仍可正常聊天。</view>
+        <button bindtap="permit" type="primary">继续授权</button><button bindtap="dismissNotice">暂不订阅</button>
+      </view>
+      <button wx:if="{{hud.more}}" bindtap="older" size="mini">加载更早消息</button>
+      <view wx:if="{{!hud.messages.length}}" class="panel">暂无消息，发送第一条吧。</view>
+      <view wx:for="{{hud.messages}}" wx:key="id" class="panel message">
+        <view class="row"><text class="name">{{item.author_name}} {{item.author_kind === 'agent' ? '· AI' : ''}}</text><text class="hint">#{{item.seq}}</text></view>
+        <view wx:if="{{item.topic}}" class="hint">话题 · {{item.topic}}</view>
+        <text wx:if="{{item.reply_to}}" class="hint">回复已引用的消息</text>
+        <view selectable="true" class="body">{{item.withdrawn ? '消息已撤回' : item.text}}</view>
+        <view wx:if="{{item.attachments.length}}" class="hint">请在网页版查看私有附件</view>
+        <text wx:if="{{!item.withdrawn && !item.task_id}}" class="badge" data-id="{{item.id}}" bindtap="reply">引用回复</text>
+      </view>
+      <view class="panel editor">
+        <view wx:if="{{hud.reply}}" bindtap="reply" class="hint">回复 {{hud.reply.author_name}} 的 #{{hud.reply.seq}} · 取消</view>
+        <view class="row">
+          <input value="{{topic}}" data-field="topic" bindinput="input" placeholder="可选话题" maxlength="60"/>
+          <picker wx:if="{{hud.agents.length}}" range="{{agents}}" range-key="name" bindchange="mention">@ {{agent}}</picker>
+        </view>
+        <textarea auto-height value="{{text}}" data-field="text" bindinput="input" maxlength="3000" placeholder="发送到 {{hud.room.name}}"/>
+        <button type="primary" bindtap="send" disabled="{{hud.busy || (!text && !hud.hasRetry)}}">{{hud.hasRetry ? '原样重试' : '发送'}}</button>
+      </view>
+    </view>
+  </block>
+</view>

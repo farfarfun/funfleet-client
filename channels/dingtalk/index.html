@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>FunFleet 群聊 · 钉钉</title>
+  <link rel="stylesheet" href="../chat.css">
+  <script defer src="https://g.alicdn.com/dingding/dingtalk-jsapi/3.0.12/dingtalk.open.js"></script>
+  <script defer src="../wechat/lib/hub.js"></script>
+  <script defer src="../chat.js"></script>
+</head>
+<body data-provider="dingtalk">
+  <main>
+    <header>
+      <strong>FunFleet</strong><span class="tag">钉钉</span>
+      <button id="logout" class="quiet" hidden>退出本机</button>
+    </header>
+    <section id="status" aria-live="polite" role="status"></section>
+    <section id="pair" class="card">
+      <h1>进入群聊</h1>
+      <p>先在浏览器登录 FunFleet，打开渠道设置。首次登录需要管理员邀请。</p>
+      <div id="challenge"></div>
+      <button id="start" class="primary">获取配对码</button>
+    </section>
+    <section id="workspace" hidden>
+      <div id="invitation"></div>
+      <div id="pending"></div>
+      <section id="inbox">
+        <div class="row"><h1 id="welcome">我的群聊</h1><button class="quiet" id="refresh">刷新</button></div>
+        <div id="rooms"></div>
+      </section>
+      <section id="chat" hidden>
+        <button class="quiet" id="back">‹ 所有群聊</button>
+        <h1 id="title"></h1><p id="policy"></p>
+        <button id="older" hidden>更早消息</button>
+        <div id="messages" role="log"></div>
+        <form id="composer" class="card">
+          <button type="button" id="reply" hidden></button>
+          <div class="row">
+            <input id="topic" type="text" aria-label="话题" placeholder="可选话题" maxlength="60" autocomplete="off">
+            <select id="agents" aria-label="提及助手"></select>
+          </div>
+          <textarea id="text" maxlength="3000" rows="2" required autocomplete="off" placeholder="输入群消息" aria-label="消息正文"></textarea>
+          <button id="send" class="primary">发送</button>
+        </form>
+      </section>
+    </section>
+    <noscript>需要启用 JavaScript 才能使用群聊。</noscript>
+  </main>
+</body>
+</html>

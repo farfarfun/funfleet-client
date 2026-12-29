@@ -1,0 +1,7 @@
+{
+  "appid": "touristappid",
+  "projectname": "FunFleet",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "setting": { "urlCheck": true, "es6": true, "postcss": true, "minified": true }
+}

@@ -1,0 +1,11 @@
+{
+  "pages": ["pages/index/index"],
+  "window": {
+    "navigationBarTitleText": "FunFleet 群聊",
+    "navigationBarBackgroundColor": "#f5f8f7",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f5f8f7"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

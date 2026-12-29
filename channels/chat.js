@@ -1,0 +1,206 @@
+'use strict'
+const byId = id => document.getElementById(id)
+const params = new URLSearchParams(location.search)
+const telegram = document.body.dataset.provider === 'telegram'
+const mini = window.Telegram && window.Telegram.WebApp
+if (mini) {
+  mini.ready()
+  mini.expand()
+}
+
+function grant() {
+  if (telegram) {
+    if (mini && mini.initData) return Promise.resolve(mini.initData)
+    return Promise.reject({ status: 401 })
+  }
+  return new Promise((resolve, reject) => {
+    const dd = window.dd
+    const corpId = params.get('corp_id')
+    const fail = () => reject({ status: 401 })
+    if (!dd || !corpId) return fail()
+    const deadline = setTimeout(fail, 12000)
+    dd.ready(() => {
+      const ok = result => {
+        clearTimeout(deadline)
+        const code = result.authCode || result.code
+        if (code) resolve(code)
+        else fail()
+      }
+      if (typeof dd.requestAuthCode === 'function') {
+        dd.requestAuthCode({ corpId, success: ok, fail })
+      } else if (dd.runtime && dd.runtime.permission) {
+        dd.runtime.permission.requestAuthCode({ corpId, onSuccess: ok, onFail: fail })
+      } else fail()
+    })
+  })
+}
+
+async function transport(method, route, headers, body) {
+  const signal = new AbortController()
+  const timeout = setTimeout(() => signal.abort(), 15000)
+  try {
+    const request = await fetch(route, {
+      method, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+      cache: 'no-store', headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: body ? JSON.stringify(body) : undefined, signal: signal.signal,
+    })
+    if (!request.ok) throw { status: request.status }
+    return await request.json()
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+// Use text nodes for every name, message and confirmation received from the Hub.
+function node(tag, value, style) {
+  const el = document.createElement(tag)
+  if (style) el.className = style
+  if (value != null) el.textContent = value
+  return el
+}
+function action(name, fn, style) {
+  const button = node('button', name, style)
+  button.type = 'button'
+  button.onclick = fn
+  return button
+}
+function card() { return node('section', null, 'card') }
+const chat = new window.FunFleetHub(params.get('app') || '', transport, render, params.get('invite'))
+const previous = {}
+function changed(name, value) {
+  const next = JSON.stringify(value)
+  if (previous[name] === next) return false
+  previous[name] = next
+  return true
+}
+
+function identity(ui) {
+  const box = byId('challenge')
+  box.replaceChildren()
+  byId('start').hidden = !!ui.approval
+  byId('start').textContent = ui.code ? '重新获取配对码' : '获取配对码'
+  if (ui.approval) {
+    box.append(node('h2', '请确认是你的账号'), node('p', ui.approval.account + ' → ' + ui.approval.name),
+      node('small', ui.approval.user_id), node('br'),
+      action('确认是我', () => chat.finish(true), 'primary'),
+      action('账号不符，取消', () => chat.finish(false)))
+  } else if (ui.code) {
+    box.append(node('p', '在 ' + location.origin + ' 的渠道设置里输入此码。五分钟内有效，请勿转发。'),
+      node('code', ui.code), action('我已在网页确认', () => chat.tick()))
+  }
+}
+
+function choices(ui) {
+  const box = byId('pending')
+  box.replaceChildren()
+  for (const draft of ui.pending) {
+    const panel = card()
+    const selected = ui.selected && ui.selected.draft === draft.id ? ui.selected : null
+    if (selected) {
+      panel.append(node('h2', '发送到「' + selected.room_name + '」？'), node('div', selected.text, 'body'),
+        action('确认发送', () => chat.confirm(), 'primary'),
+        action('重新选群', () => chat.patch({ selected: null })))
+    } else {
+      panel.append(node('h2', '来自 ' + draft.app + ' · 尚未发送'), node('div', draft.text, 'body'),
+        node('small', '请选择目标群并核对内容'), node('br'))
+      for (const room of draft.rooms) panel.append(action(room.name, () => chat.choose(draft.id, room.id)))
+    }
+    box.append(panel)
+  }
+}
+
+function transcript(ui) {
+  const target = byId('messages')
+  const previousHeight = document.documentElement.scrollHeight
+  const first = target.firstElementChild
+  const prepend = first && ui.messages[0] && first.dataset.id !== ui.messages[0].id
+  const nearEnd = window.scrollY + window.innerHeight + 100 > previousHeight
+  target.replaceChildren()
+  if (!ui.messages.length) target.append(node('p', '还没有消息。'))
+  for (const m of ui.messages) {
+    const item = card()
+    item.dataset.id = m.id
+    const heading = node('div', null, 'row')
+    heading.append(node('strong', m.author_name + (m.author_kind === 'agent' ? ' · AI' : '')), node('small', '#' + m.seq))
+    item.append(heading)
+    if (m.topic) item.append(node('small', '话题 · ' + m.topic))
+    if (m.reply_to) {
+      const cited = ui.messages.find(v => v.id === m.reply_to)
+      item.append(node('p', cited && !cited.withdrawn ? '回复 #' + cited.seq + ' · ' + cited.author_name : '引用不可用或在更早的记录中'))
+    }
+    item.append(node('div', m.withdrawn ? '消息已撤回' : m.text, 'body'))
+    if (!m.withdrawn && m.attachments.length) item.append(node('small', '请在网页查看私有附件。'))
+    if (!m.withdrawn && !m.task_id) item.append(action('引用回复', () => chat.reply(m.id), 'quiet'))
+    target.append(item)
+  }
+  if (prepend) window.scrollBy(0, document.documentElement.scrollHeight - previousHeight)
+  else if (ui.room && (!first || nearEnd)) window.scrollTo(0, document.documentElement.scrollHeight)
+}
+
+function render(ui) {
+  const status = byId('status')
+  status.className = ui.error ? 'error' : ''
+  status.textContent = ui.busy ? '正在同步…' : (ui.error || ui.note)
+  byId('logout').hidden = !ui.signed
+  byId('pair').hidden = ui.signed
+  byId('workspace').hidden = !ui.signed
+  byId('chat').hidden = !ui.room
+  byId('inbox').hidden = !!ui.room
+  if (changed('pair', [ui.approval, ui.code])) identity(ui)
+  if (changed('invite', ui.invitation)) {
+    const section = byId('invitation')
+    section.replaceChildren()
+    if (ui.invitation) {
+      const i = ui.invitation
+      section.append(node('h2', '邀请加入「' + i.name + '」'), node('p', '可见起点 #' + i.visible_from +
+        ' · AI 讨论' + (i.allow_model ? '已允许' : '关闭') + ' · 外发' + i.policy),
+      action('确认加入', () => chat.accept(), 'primary'))
+    }
+  }
+  if (changed('pending', [ui.pending, ui.selected])) choices(ui)
+  byId('welcome').textContent = ui.name + ' 的群聊'
+  if (changed('rooms', ui.rooms)) {
+    const rooms = byId('rooms')
+    rooms.replaceChildren()
+    if (!ui.rooms.length) rooms.append(node('p', '暂无可见会话，请联系群主获取邀请。'))
+    for (const room of ui.rooms) {
+      const button = action(room.name, () => chat.open(room.id), 'card')
+      button.append(node('small', room.unread ? room.unread + ' 条未读' : '已读', 'tag'))
+      rooms.append(button)
+    }
+  }
+  if (changed('room', ui.room && ui.room.id)) byId('composer').reset()
+  byId('title').textContent = ui.room ? ui.room.name : ''
+  byId('policy').textContent = ui.room ? '外发' + ui.room.policy + ' · AI 讨论' + (ui.room.allow_model ? '已允许' : '关闭') : ''
+  byId('older').hidden = !ui.more
+  if (changed('agents', ui.agents)) {
+    const select = byId('agents')
+    select.replaceChildren(new Option('不提及', ''))
+    for (const agent of ui.agents) select.add(new Option('@ ' + agent.name, agent.id))
+    select.hidden = !ui.agents.length
+  }
+  byId('agents').value = ui.mention
+  byId('reply').hidden = !ui.reply
+  byId('reply').textContent = ui.reply ? '回复 #' + ui.reply.seq + ' · 取消' : ''
+  byId('send').textContent = ui.hasRetry ? '原样重试' : '发送'
+  byId('text').required = !ui.hasRetry
+  if (changed('messages', ui.messages)) transcript(ui)
+  for (const button of document.querySelectorAll('button')) button.disabled = ui.busy
+}
+byId('start').onclick = () => chat.pair(grant)
+byId('refresh').onclick = () => chat.tick()
+byId('logout').onclick = () => chat.logout()
+byId('older').onclick = () => chat.older()
+byId('back').onclick = () => { if (!chat.running) chat.clearRoom() }
+byId('reply').onclick = () => chat.reply(null)
+byId('agents').onchange = event => chat.patch({ mention: event.target.value })
+byId('composer').onsubmit = event => {
+  event.preventDefault()
+  chat.send(byId('text').value, byId('topic').value.trim(), () => byId('composer').reset())
+}
+function foreground() { document.hidden ? chat.hide() : chat.show() }
+document.addEventListener('visibilitychange', foreground)
+window.addEventListener('pagehide', () => chat.hide())
+window.addEventListener('pageshow', foreground)
+render(chat.ui)
+foreground()
