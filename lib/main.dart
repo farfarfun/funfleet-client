@@ -6254,6 +6254,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               decoration: InputDecoration(
                 filled: candidates.isNotEmpty,
                 hintText: scratch ? '输入草稿…' : '输入消息…',
+                prefixIcon:
+                    !kIsWeb &&
+                        defaultTargetPlatform == TargetPlatform.iOS &&
+                        MediaQuery.viewInsetsOf(context).bottom > 0
+                    ? IconButton(
+                        tooltip: '收起键盘',
+                        icon: const Icon(Icons.keyboard_hide),
+                        onPressed: () => FocusScope.of(context).unfocus(),
+                      )
+                    : null,
                 suffixIcon: scratch
                     ? null
                     : IconButton(
