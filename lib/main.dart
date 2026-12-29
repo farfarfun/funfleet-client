@@ -3059,6 +3059,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       final token = headers['Authorization'];
       final defaults = item['sessionDefaults'];
       final codex = item['agent'] == 'codex';
+      final reasoningField = codex || item['agent'] == 'opencode';
+      final piLevels = item['agent'] == 'pi'
+          ? modelLevels[(
+                  item['machine'] as String,
+                  'pi',
+                  defaults['model'] as String? ?? '',
+                )] ??
+                const ['', 'off', 'minimal', 'low', 'medium', 'high']
+          : null;
       final isModel = op == 'default-model';
       final value = isModel
           ? await editLabel('会话默认模型 ID（留空清除）', defaults['model'] ?? '', 100)
@@ -3067,13 +3076,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               builder: (context) => SimpleDialog(
                 title: const Text('会话默认推理强度'),
                 children: [
-                  for (final level in [
-                    '',
-                    'low',
-                    'medium',
-                    'high',
-                    if (codex) 'xhigh',
-                  ])
+                  for (final level
+                      in piLevels ??
+                          ['', 'low', 'medium', 'high', if (codex) 'xhigh'])
                     ListTile(
                       title: Text(level.isEmpty ? '跟随 Agent 默认值' : level),
                       trailing: (defaults['effort'] ?? '') == level
@@ -3092,12 +3097,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         return;
       final route = isModel
           ? 'model'
-          : codex
+          : reasoningField
           ? 'model-reasoning-effort'
           : 'effort';
       final field = isModel
           ? 'model'
-          : codex
+          : reasoningField
           ? 'modelReasoningEffort'
           : 'effort';
       return update("${Uri.encodeComponent(item['thread'])}/$route", {

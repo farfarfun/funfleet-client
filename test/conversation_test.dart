@@ -1516,7 +1516,7 @@ void main() {
                   : global
                   ? 'claude'
                   : 'opencode',
-              if (manualLock)
+              if (manualLock || !global)
                 'sessionDefaults': {'model': savedModel, 'effort': savedEffort},
               if (manualLock)
                 'collaborationMode': mode
@@ -1612,6 +1612,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(mode, 'plan');
       expect(find.textContaining('done · 计划模式'), findsOneWidget);
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('会话默认推理强度'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('会话默认推理强度'));
+      await tester.pumpAndSettle();
+      expect(find.text('xhigh'), findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SimpleDialog),
+          matching: find.text('medium'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(savedEffort, 'medium');
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       expect(find.text('恢复 OpenCode 构建模式'), findsOneWidget);
