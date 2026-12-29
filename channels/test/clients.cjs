@@ -130,12 +130,17 @@ async function verifyFlutter(browser, ids) {
   for (const message of messages) {
     stage = 'Flutter Web message actions #' + message.seq
     await page.getByRole('button', { name: new RegExp('^消息操作 ' + message.seq) }).first().waitFor()
-    // Flutter can expose SelectableText as a read-only field.
+    // Playwright locators include Flutter's open shadow tree. SelectableText
+    // can be a read-only field in that tree, with the text in its value.
     stage = 'Flutter Web visible text #' + message.seq
-    await page.waitForFunction(text =>
-      Array.from(document.querySelectorAll('flt-semantics,input,textarea')).some(el =>
-        el.getClientRects().length && [el.textContent, el.value, el.getAttribute('aria-label'),
-          el.getAttribute('aria-valuetext')].some(value => value && value.includes(text))), message.text)
+    const fields = page.locator('flt-semantics,flt-semantics-value,input,textarea')
+    const deadline = Date.now() + 12000
+    while (!await fields.evaluateAll((elements, text) => elements.some(el =>
+      el.getClientRects().length && [el.textContent, el.value, el.getAttribute('aria-label'),
+        el.getAttribute('aria-valuetext')].some(value => value && value.includes(text))), message.text)) {
+      if (Date.now() > deadline) throw new Error('message not displayed')
+      await delay(100)
+    }
   }
   await page.close()
 }
