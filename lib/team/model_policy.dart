@@ -76,13 +76,13 @@ String modelPolicyDescription(Json policy, {bool preview = false}) {
     '模型 · ${models.isEmpty ? '全部禁用' : models.join('、')}',
     if (inherited) ...[
       '群讨论 · 由群内授权和 Hub 当前配置决定',
-      '非项目成员发起讨论 · 仍受群内和角色权限限制',
+      '访客与项目只读成员发起讨论 · 仍受群内和角色权限限制',
       'Runner · 无额外来源限制，仍须逐次审批',
     ] else ...[
       '群讨论 · ${origin ?? '关闭'}',
       if (origin != null && !preview && origin != policy['gateway'])
         '已批准的地址与当前 Hub 网关不同，无法继续讨论。',
-      '非项目成员发起讨论 · ${policy['allow_guests'] == true ? '允许' : '不允许'}',
+      '访客与项目只读成员发起讨论 · ${policy['allow_guests'] == true ? '允许' : '不允许'}',
       'Runner · ${runners.isEmpty ? '关闭项目模型执行' : runners.join('、')}',
     ],
   ].join('\n');
@@ -176,7 +176,7 @@ class _ProjectModelPolicyState extends State<ProjectModelPolicy> {
             ),
             Field(
               'allow_guests',
-              '允许非项目成员发起讨论',
+              '允许访客与项目只读成员发起讨论',
               hint: '仅限已在项目群中的用户，仍须满足群内和角色权限要求。',
               initial: !inherited &&
                   policy['discussion_origin'] == gateway &&

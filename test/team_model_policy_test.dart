@@ -159,7 +159,7 @@ void main() {
     await tap('编辑模型策略');
     await tap('Alpha');
     await tap('允许群讨论使用当前 Hub 网关');
-    await tap('允许非项目成员发起讨论');
+    await tap('允许访客与项目只读成员发起讨论');
     await tester.enterText(
       find.byType(TextFormField),
       (choices['runner_origins'] as String).replaceAll('\r', ''),
@@ -182,6 +182,16 @@ void main() {
     await tap('预览更改');
     expect(find.text('确认保存策略'), findsOneWidget);
     current = {...current, 'gateway': 'https://other.example'};
+    await refresh();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(writes, hasLength(1));
+    // No refresh event between this preview and the click. The preflight
+    // must detect a changed grant before a second POST can leave the page.
+    await tap('编辑模型策略');
+    await tap('Beta');
+    await tap('预览更改');
+    current = {...current, 'gateway': null};
+    await tap('确认保存策略');
     await refresh();
     expect(find.byType(AlertDialog), findsNothing);
     expect(writes, hasLength(1));

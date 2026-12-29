@@ -293,6 +293,25 @@ class Field {
 class DialogScope {
   ModalRoute<dynamic>? route;
 
+  Future<Json?> show(BuildContext context, WidgetBuilder builder) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // Register exactly once, before the first frame. A dismissed editor can
+    // rebuild during its exit animation after the confirmation has opened.
+    // Its builder must never take back the active route.
+    final next = DialogRoute<Json>(
+      context: context,
+      builder: builder,
+      barrierDismissible: false,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    );
+    route = next;
+    try {
+      return await navigator.push(next);
+    } finally {
+      if (route == next) route = null;
+    }
+  }
+
   void close() {
     final dialog = route;
     route = null;
@@ -315,19 +334,15 @@ Future<Json?> editTeam(
   bool refresh = true,
   DialogScope? scope,
 }) async {
-  ModalRoute<dynamic>? dialog;
-  final result = await showDialog<Json>(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) {
-      if (scope != null) {
-        dialog = ModalRoute.of(context);
-        scope.route = dialog;
-      }
-      return _Editor(title, fields, submit, note, action, danger);
-    },
-  );
-  if (scope?.route == dialog) scope?.route = null;
+  Widget builder(BuildContext context) =>
+      _Editor(title, fields, submit, note, action, danger);
+  final result = scope == null
+      ? await showDialog<Json>(
+          context: context,
+          barrierDismissible: false,
+          builder: builder,
+        )
+      : await scope.show(context, builder);
   if (result != null && refresh) api.refresh();
   return result;
 }
