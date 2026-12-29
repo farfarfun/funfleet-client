@@ -298,41 +298,47 @@ Future<Json?> previewContext(
       '${roomPath(room)}/agents/${segment(idOf(agent))}/preview',
   ];
   try {
-    final options = commonSkills(await Future.wait(urls.map(api.get)));
+    final guests = hasRoomGuests(room);
+    final options = guests
+        ? const <String, String>{}
+        : commonSkills(await Future.wait(urls.map(api.get)));
     if (!context.mounted || current?.call() == false) return null;
     final preview = await editTeam(
       context,
       api,
-      '技能与讨论预算',
+      guests ? '访客讨论预算' : '技能与讨论预算',
       [
-        Field(
-          'skills',
-          '本轮额外加载',
-          initial: selected.where(options.containsKey).toList(),
-          choices: options,
-          multiple: true,
-          hint: options.isEmpty ? '没有共同可选的技能。' : '仅可选择所有被提及角色都能使用的技能。',
-        ),
+        if (!guests)
+          Field(
+            'skills',
+            '本轮额外加载',
+            initial: selected.where(options.containsKey).toList(),
+            choices: options,
+            multiple: true,
+            hint: options.isEmpty ? '没有共同可选的技能。' : '仅可选择所有被提及角色都能使用的技能。',
+          ),
         ..._limits(limits),
       ],
       (v) async {
+        final requested = guests ? <String>[] : v['skills'];
         final result = await Future.wait([
           for (final url in urls)
             api.post(url, {
               'text': text,
-              'skills': v['skills'],
+              'skills': requested,
               if (room.containsKey('project_bound')) 'action': 'mention',
             }),
         ]);
         return {
           'agents': result,
-          'selected': v['skills'],
+          'selected': requested,
           'limits': <String, dynamic>{
             for (final key in ['budget', 'max_calls', 'timeout'])
               key: int.parse(v[key]),
           },
         };
       },
+      note: guests ? '仅使用对访客开放的说明和公开名称，不加载内部人格、职业、技能或记忆。' : null,
       action: '预览加载内容',
       refresh: false,
       scope: scope,
@@ -343,6 +349,10 @@ Future<Json?> previewContext(
     final details = <String>[];
     for (final (i, entry) in rows(preview['agents']).indexed) {
       final skills = rows(entry['skills']);
+      if (guests &&
+          (skills.isNotEmpty || (entry['memory_ids'] as List?)?.isNotEmpty == true)) {
+        throw const FormatException('当前可见范围已变化，请刷新后重新预览。');
+      }
       details.addAll([
         '${labelOf(agents[i])} · v${entry['version']} · 从第 ${entry['visible_from']} 条可见',
         if (entry.containsKey('engine')) '引擎 · ${engineLabel(entry, api.features)}',

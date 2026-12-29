@@ -378,8 +378,7 @@ class _InboxState extends State<Inbox> {
   });
 }
 
-Map<String, String> roomAgents(Json room) =>
-    options(rows(room['members']).where((m) => m['kind'] == 'agent'));
+Map<String, String> roomAgents(Json room) => options(availableRoomAgents(room));
 
 bool _moreExternal(Json current, String next) {
   const rank = {'off': 0, 'notice': 1, 'full': 2};
@@ -660,6 +659,7 @@ class RoomSettings extends StatelessWidget {
     (current) {
       final owner = current['owner_id'] == api.user;
       final group = current['kind'] == 'group';
+      final guests = hasRoomGuests(current);
       return TeamList([
         Section(
           labelOf(current),
@@ -674,6 +674,8 @@ class RoomSettings extends StatelessWidget {
               title: Text('AI · ${modes[current['mode']]}'),
               subtitle: Text([
                 modelPolicy(current),
+                if (guests && current['allow_model'] == true)
+                  '本群有访客。所有人都只能使用对访客开放的角色，讨论不加载内部人格、职业、技能或记忆。',
                 if (current['allow_model'] == true && current['can_discuss'] == false)
                   '当前身份或模型配置暂不允许发起 AI 讨论。',
                 if (current['internal'] == true &&
@@ -727,7 +729,9 @@ class RoomSettings extends StatelessWidget {
                 ),
                 title: Text(
                   '${labelOf(member)}${member['kind'] == 'agent'
-                      ? ' · AI'
+                      ? guests && member['guest_ready'] != true
+                            ? ' · AI · 本群不可用'
+                            : ' · AI'
                       : group && idOf(member) == current['owner_id']
                       ? ' · 群主'
                       : member['guest'] == true

@@ -450,7 +450,8 @@ class _HomeState extends State<_Home> {
       (title: '消息', icon: Icons.forum_outlined, page: Inbox(api)),
       (title: '任务', icon: Icons.task_alt, page: Tasks(api)),
       (title: '项目', icon: Icons.folder_outlined, page: Projects(api)),
-      (title: 'AI 与技能', icon: Icons.smart_toy_outlined, page: Catalog(api)),
+      if (!api.guest)
+        (title: 'AI 与技能', icon: Icons.smart_toy_outlined, page: Catalog(api)),
       (title: '渠道', icon: Icons.hub_outlined, page: Channels(api)),
       (
         title: '账号',

@@ -178,9 +178,11 @@ class _CatalogState extends State<Catalog> {
             subtitle: Text(
               [
                 versionLabel(item),
-                  if (kind == 'agents') engineLabel(item, api.features),
-                  if (kind == 'skills' && item['required_engine'] != null)
-                    '仅 ${engineNames[item['required_engine']] ?? item['required_engine']}',
+                if (kind == 'agents') engineLabel(item, api.features),
+                if (kind == 'agents' && (item['guest_persona'] ?? '') != '')
+                  '已设访客说明',
+                if (kind == 'skills' && item['required_engine'] != null)
+                  '仅 ${engineNames[item['required_engine']] ?? item['required_engine']}',
                 if (kind == 'skills' && (item['category'] ?? '') != '')
                   item['category'],
                 if ((item['description'] ?? item['persona'] ?? '') != '')
@@ -202,6 +204,7 @@ const _fieldNames = {
   'avatar': '头像',
   'persona': '人格',
   'rules': '行为规则',
+  'guest_persona': '访客说明',
   'engine': '引擎',
   'required_engine': '技能适用引擎',
   'model': '模型',
@@ -474,6 +477,10 @@ class AssetDetails extends StatelessWidget {
       [
         '${labelOf(item)} · v${item['version']}',
         note,
+        if (kind == 'agents' && operation == 'copy')
+          '副本默认不参与含访客的群聊，需要另行填写访客说明。',
+        if (kind == 'agents' && item['scope'] == 'space' && operation == 'rollback')
+          '回退将清空访客说明。恢复后需单独审核并重新填写。',
         if (review != null) review,
       ].join('\n\n'),
       () async {
@@ -574,6 +581,18 @@ class AssetDetails extends StatelessWidget {
                   title: Text(_fieldNames[key]!),
                   subtitle: ReadableText(
                     (item[key] ?? '') == '' ? '未设置' : item[key],
+                  ),
+                ),
+              if (kind == 'agents' &&
+                  item['scope'] == 'space' &&
+                  item['builtin'] != true &&
+                  !api.guest)
+                ListTile(
+                  title: const Text('访客说明'),
+                  subtitle: ReadableText(
+                    (item['guest_persona'] ?? '') == ''
+                        ? '未设置。此角色不参与含访客的群聊。'
+                        : '${item['guest_persona']}\n\n群内有访客时，所有人的讨论都只使用此说明和公开名称。内部人格、职业、技能和记忆不会加载。',
                   ),
                 ),
               if (kind == 'roles' && enabled && !api.guest)

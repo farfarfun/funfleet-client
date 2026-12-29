@@ -45,6 +45,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   Json? limits;
   List<Json> discussions = [];
   Json? pending;
+  bool pendingAudienceChanged = false;
   int readTo = 0;
   int? replySeq;
   bool revoked = false;
@@ -62,10 +63,11 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       !api.guest;
   bool get blockedRetry =>
       pending != null &&
-      !canDiscuss &&
-      mentions.any(
-        (id) => !members.any((m) => m['kind'] == 'user' && idOf(m) == id),
-      );
+      (pendingAudienceChanged ||
+          !canDiscuss &&
+              mentions.any(
+                (id) => !members.any((m) => m['kind'] == 'user' && idOf(m) == id),
+              ));
   bool get locked => busy || pending != null;
   String nameFor(String id) {
     final member = members.where((m) => idOf(m) == id).firstOrNull;
@@ -137,7 +139,9 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         revoke();
         return;
       }
+      final guestChanged = guestAccessChanged(room, next);
       final changed =
+          guestChanged ||
           next['version'] != room['version'] ||
           next['can_discuss'] != room['can_discuss'] ||
           next['can_execute'] != room['can_execute'] ||
@@ -174,6 +178,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       if (changed) mentionDialogs.close();
       setState(() {
         room = next;
+        if (guestChanged && pending != null) pendingAudienceChanged = true;
         if (changed && pending == null) {
           mentions.clear();
           skills.clear();
@@ -246,6 +251,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     if (busy || blockedRetry ||
         (pending == null && composer.text.trim().isEmpty && files.isEmpty))
       return;
+    if (pending == null) pendingAudienceChanged = false;
     final body = pending ??= {
       'client_msg_id': const Uuid().v4(),
       'generation': history.generation,
@@ -302,11 +308,13 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   }
 
   Future<void> mention() async {
-    final revision = room['version'];
+    final before = room;
+    final revision = before['version'];
     final choices = {
       for (final m in members)
-        if (idOf(m) != api.user && (m['kind'] == 'user' || canDiscuss))
-          idOf(m): '${m['kind'] == 'agent' ? 'AI · ' : ''}${person(m)}',
+        if (idOf(m) != api.user && m['kind'] == 'user') idOf(m): person(m),
+      if (canDiscuss)
+        for (final m in availableRoomAgents(room)) idOf(m): 'AI · ${person(m)}',
     };
     final value = await editTeam(
       context,
@@ -334,12 +342,19 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           throw const FormatException('每轮最多提及三位 AI。');
         return v;
       },
-      note: canDiscuss ? '明确提及 AI 会发起一次讨论，最多三位。' : '此群暂未开放模型讨论。',
+      note: !canDiscuss
+          ? '此群暂未开放模型讨论。'
+          : hasRoomGuests(room)
+          ? '本群有访客。仅列出对访客开放的 AI，最多提及三位。讨论不加载内部人格、职业、技能或记忆。'
+          : '明确提及 AI 会发起一次讨论，最多三位。',
       action: '使用',
       refresh: false,
       scope: mentionDialogs,
     );
-    if (!valid || value == null || revision != room['version']) return;
+    if (!valid ||
+        value == null ||
+        revision != room['version'] ||
+        guestAccessChanged(before, room)) return;
     setState(() {
       mentions
         ..clear()
@@ -685,7 +700,9 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (blockedRetry)
+            if (blockedRetry && pendingAudienceChanged)
+              const Text('群内受众或访客权限已变化。原消息可能已送达，请核对会话后放弃重试。')
+            else if (blockedRetry)
               const Text('模型讨论权限已变化。原消息可能已送达，请核对会话后放弃重试。')
             else if (sendError != null)
               Text(
@@ -786,9 +803,12 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                     onPressed: locked
                         ? null
                         : () async {
-                            final revision = room['version'];
+                            final before = room;
                             bool current() =>
-                                valid && canDiscuss && room['version'] == revision;
+                                valid &&
+                                canDiscuss &&
+                                room['version'] == before['version'] &&
+                                !guestAccessChanged(before, room);
                             final value = await previewContext(
                               context,
                               api,
@@ -811,7 +831,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                               });
                           },
                     icon: const Icon(Icons.auto_stories_outlined),
-                    label: Text('技能与预算 · ${skills.length}'),
+                    label: Text(hasRoomGuests(room) ? '访客讨论预算' : '技能与预算 · ${skills.length}'),
                   ),
               ],
             ),

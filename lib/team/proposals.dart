@@ -161,11 +161,8 @@ Future<String?> proposeTask(
               r['internal'] == true,
         )
         .toList();
-    final agents = rows(room['members'])
-        .where((m) =>
-            m['kind'] == 'agent' &&
-            taskEngine(m) &&
-            availableFor(idOf(m)).isNotEmpty)
+    final agents = availableRoomAgents(room)
+        .where((m) => taskEngine(m) && availableFor(idOf(m)).isNotEmpty)
         .toList();
     if (!context.mounted || api.closed || !current()) return null;
     if (enabled.isEmpty || agents.isEmpty || groups.isEmpty) {
@@ -174,7 +171,9 @@ Future<String?> proposeTask(
         enabled.isEmpty
             ? '请先由项目管理员登记可用执行资源。'
             : agents.isEmpty
-            ? '请将支持执行任务的 Codex 角色加入本群，并核对项目 AI 权限与执行资源允许的操作。'
+            ? hasRoomGuests(room)
+                  ? '本群有访客。请选用已开放访客讨论的 Codex 角色，并核对项目 AI 权限与执行资源。'
+                  : '请将支持执行任务的 Codex 角色加入本群，并核对项目 AI 权限与执行资源允许的操作。'
             : '没有可接收任务卡片的项目群。',
       );
       return null;

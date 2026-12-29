@@ -14,6 +14,32 @@ List<Json> rows(dynamic data) =>
 bool isProjectRoom(Json room) =>
     room['project_bound'] == true || room['project_id'] != null;
 
+bool hasRoomGuests(Json room) => room['has_guests'] is bool
+    ? room['has_guests'] as bool
+    : rows(room['members']).any(
+        (m) => m['kind'] == 'user' && m['guest'] == true,
+      );
+
+// The Hub independently chooses a guest profile for everyone in a mixed
+// conversation. Membership alone does not make a role available to speak.
+Iterable<Json> availableRoomAgents(Json room) {
+  final guests = hasRoomGuests(room);
+  return rows(room['members']).where(
+    (m) => m['kind'] == 'agent' && (!guests || m['guest_ready'] == true),
+  );
+}
+
+bool guestAccessChanged(Json before, Json after) {
+  final guests = hasRoomGuests(before);
+  if (guests != hasRoomGuests(after)) return true;
+  if (!guests) return false;
+  return before['version'] != after['version'] ||
+      !setEquals(
+        availableRoomAgents(before).map(idOf).toSet(),
+        availableRoomAgents(after).map(idOf).toSet(),
+      );
+}
+
 Future<List<Json>> conversationContacts(TeamApi api) async {
   try {
     return rows((await api.get('/conversations/contacts'))['users']);

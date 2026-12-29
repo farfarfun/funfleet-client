@@ -239,7 +239,7 @@ List<Field> _confirmAgentScope(Json current, List<Json> projects) {
           '我已核对人格、规则和技能，确认将角色移至「${target.value}」',
           initial: false,
           hint:
-              '新范围可以查看当前人格和规则。旧版本与旧记忆保留在原范围，新范围无法读取。请先让角色退出所有群聊和单聊，解除不兼容的模板和技能绑定，并更正不适合共享的内容。',
+              '新范围可以查看当前人格和规则。旧版本与旧记忆保留在原范围，新范围无法读取。变更范围将清空访客说明，移至整个空间后须重新设置。请先让角色退出所有群聊和单聊，解除不兼容的模板和技能绑定，并更正不适合共享的内容。',
           when: (v) => _scopeKey(v) == target.key,
         ),
   ];
@@ -303,6 +303,25 @@ Json assetInput(
       });
     }
   } else {
+    // Only the owner's manual editor may change the public description.
+    // Omission preserves the existing policy in an ordinary same-scope edit.
+    if (kind == 'agents' &&
+        source == 'manual' &&
+        template == null &&
+        (current == null || current['scope'] == 'space') &&
+        (values['scope'] ?? current?['scope']) == 'space' &&
+        values.containsKey('guest_persona')) {
+      final text = (values['guest_persona'] as String).trim();
+      if (utf8.encode(text).length > 4096) {
+        throw const FormatException('访客说明最多 4096 个 UTF-8 字节。');
+      }
+      if (text != (current?['guest_persona'] ?? '')) {
+        if (text.isNotEmpty && values['confirm_guest'] != true) {
+          throw const FormatException('请确认访客说明可以用于含访客的群聊。');
+        }
+        result['guest_persona'] = text;
+      }
+    }
     if (kind == 'agents' && values.containsKey('engine')) {
       final engine = values['engine'];
       if (!availableEngines(features).containsKey(engine)) {
@@ -524,6 +543,31 @@ Future<Json?> editAsset(
           ],
           Field('persona', '人格与职责', initial: seed['persona'] ?? '', lines: 3),
           Field('rules', '行为规则', initial: seed['rules'] ?? '', lines: 3),
+          if (kind == 'agents' &&
+              !local &&
+              template == null &&
+              (current == null || editingAgent && current['scope'] == 'space')) ...[
+            Field(
+              'guest_persona',
+              '访客说明（可选）',
+              lines: 3,
+              initial: current?['guest_persona'] ?? '',
+              when: (v) => v['scope'] == 'space',
+              hint: '留空或清空后，角色不参与含访客的群聊。填写后仅使用此说明和公开名称，不加载内部人格、职业、技能或记忆。最多 4096 个 UTF-8 字节。',
+            ),
+            Field(
+              'confirm_guest',
+              '确认此说明可以用于含访客的群聊',
+              initial: false,
+              when: (v) {
+                final text = (v['guest_persona'] as String).trim();
+                return v['scope'] == 'space' &&
+                    text.isNotEmpty &&
+                    text != (current?['guest_persona'] ?? '');
+              },
+              hint: '请移除内部资料、个人信息和凭据。',
+            ),
+          ],
           if (kind == 'agents')
             Field(
               'proactive',
@@ -569,7 +613,7 @@ Future<Json?> editAsset(
       note: documents != null
           ? skill
                 ? '保存草稿将使用所选 SKILL.md 和 ${resources.length} 份附属文本替换原文件。审核发布后才能加载。'
-                : '已读取 ${documents.keys.join('、')}。请核对下方字段后保存。文件不会更改身份 ID、模型偏好、技能或记忆。'
+                : '已读取 ${documents.keys.join('、')}。请核对下方字段后保存。文件不会更改身份 ID、模型偏好、技能或记忆，也不会开通访客讨论。'
           : git
           ? '由 Hub 读取固定提交内的文本文件。导入后先预览，审核发布后才能加载。'
           : skill
