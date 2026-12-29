@@ -78,6 +78,7 @@ void main() {
     var exchanges = 0;
     var extraAgentsAvailable = false;
     var storageReads = 0;
+    var screenReads = 0;
     var snapshots = 0;
     var reads = 0;
     var pageRead = false;
@@ -188,7 +189,16 @@ void main() {
           headers: {'content-type': 'text/event-stream'},
         );
       }
+      if (request.url.path == '/api/v1/sessions/root/screens/2/input') {
+        expectSync(jsonDecode(request.body), {
+          'code': 'fixture',
+          'challenge': 'two',
+          'input': {'text': 'test'},
+        });
+        return http.Response('{"queued":true}', 200);
+      }
       if (request.url.path == '/api/v1/sessions/root/screens/2') {
+        screenReads++;
         return http.Response(
           '{"text":"second","cols":80,"rows":24,"readOnly":false,"challenge":"two"}',
           200,
@@ -1222,6 +1232,18 @@ void main() {
       expect(find.text('80 × 24'), findsOneWidget);
       expect(find.text('92 × 12'), findsNothing);
       expect(find.text('执行机临时码'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, '执行机临时码'),
+        'fixture',
+      );
+      await tester.enterText(find.widgetWithText(TextField, '单行文字'), 'test');
+      await tester.ensureVisible(find.byTooltip('发送文字'));
+      await tester.pumpAndSettle();
+      final beforeInput = screenReads;
+      await tester.tap(find.byTooltip('发送文字'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(screenReads, greaterThan(beforeInput));
       await tester.tap(find.text('终端 2'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('终端 1').last);

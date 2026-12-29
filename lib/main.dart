@@ -2899,6 +2899,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       Uri terminalUri(int slot) => endpoint(
         "sessions/${item['thread']}/${slot == 1 ? 'screen' : 'screens/$slot'}",
       );
+      Completer<void>? wake;
+      var quickReads = 0;
       Stream<(TextSpan, String?, String?)> frames(Uri uri) async* {
         while (mounted && connected && scope == readPrefix) {
           try {
@@ -2961,7 +2963,17 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             yield (const TextSpan(text: '终端连接已断开'), null, null);
             return;
           }
-          await Future<void>.delayed(const Duration(seconds: 1));
+          if (quickReads > 0) {
+            quickReads--;
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          } else {
+            final idle = wake = Completer<void>();
+            await idle.future.timeout(
+              const Duration(seconds: 1),
+              onTimeout: () {},
+            );
+            if (identical(wake, idle)) wake = null;
+          }
         }
       }
 
@@ -3056,9 +3068,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                       .send(request)
                                       .then(http.Response.fromStream)
                                       .timeout(const Duration(seconds: 5));
-                                  return response.statusCode == 200 &&
+                                  final queued =
+                                      response.statusCode == 200 &&
                                       jsonDecode(response.body)['queued'] ==
                                           true;
+                                  if (queued &&
+                                      context.mounted &&
+                                      terminalUri(slot) == uri) {
+                                    quickReads = 3;
+                                    if (wake?.isCompleted == false)
+                                      wake!.complete();
+                                  }
+                                  return queued;
                                 } catch (_) {
                                   return false;
                                 }
