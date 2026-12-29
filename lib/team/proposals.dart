@@ -268,14 +268,24 @@ Future<String?> proposeTask(
           initial: groups.length == 1 ? idOf(groups.single) : '',
         ),
       ],
-      (v) {
+      (v) async {
         final resource = resources.firstWhere((r) => idOf(r) == v['resource']);
         if (!(resource['actions'] as List).contains(v['action']))
           throw const FormatException('该仓库未授权此操作，请调整范围或执行机。');
-        return api.post(
-          '/proposals',
-          proposalInput(room, {...v, 'agent': agentId}),
-        );
+        try {
+          return await api.post(
+            '/proposals',
+            proposalInput(room, {...v, 'agent': agentId}),
+          );
+        } on TeamError catch (e) {
+          if (e.status == 413) {
+            throw const FormatException('建议内容过大。角色与加载的技能及直接引用合计最多 32 KiB，请精简后重试。');
+          }
+          if (e.status == 422) {
+            throw const FormatException('请核对技能的版本、引擎、直接引用和会话成员范围。');
+          }
+          rethrow;
+        }
       },
       note:
           '${labelOf(room)} → ${labelOf(project)}\n执行角色 · ${person(role)} · v${binding['version']}\n生成建议后会显示完整范围。确认前不会创建任务。',

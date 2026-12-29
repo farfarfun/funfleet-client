@@ -72,6 +72,7 @@ class _CatalogState extends State<Catalog> {
                 'persona',
                 'category',
                 'tags',
+                'triggers',
                 'description',
                 'content',
               ].any(
@@ -109,7 +110,7 @@ class _CatalogState extends State<Catalog> {
                 TextField(
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search),
-                    labelText: '搜索名称、分类、标签或内容',
+                    labelText: '搜索名称、分类、标签、触发词或内容',
                   ),
                   onChanged: (v) => setState(() => filter = v.trim()),
                 ),
@@ -207,6 +208,7 @@ const _fieldNames = {
   'description': '描述',
   'category': '分类',
   'tags': '标签',
+  'triggers': '按需加载触发词',
   'source': '来源',
   'repository': '仓库',
   'commit': '提交',
@@ -457,7 +459,7 @@ class AssetDetails extends StatelessWidget {
       'enable' => ('启用', '符合范围和版本要求的使用方可以重新加载。'),
       'disable' => ('停用', '使用此配置的讨论可能中止，后续加载将被阻止。'),
       'copy' => ('创建副本', '仅复制配置，副本拥有新的身份。原有私有记录不会复制。'),
-      'publish' => ('审核并发布', '请核对正文、来源与所有附属资源。已绑定旧版的使用方需要主动升级。'),
+      'publish' => ('审核并发布', '请核对正文、来源、触发词与所有附属资源。模型可以读取正文直接引用的已审核文本。已绑定旧版的使用方需要主动升级。'),
       'rollback' => ('回退到 v$target', '将基于所选已发布版本创建新版本，保留此前历史。'),
       _ => ('归档', '此操作不可撤销。已引用该配置的使用方将无法继续加载。'),
     };
@@ -470,11 +472,20 @@ class AssetDetails extends StatelessWidget {
         note,
         if (review != null) review,
       ].join('\n\n'),
-      () => api.post('$path/action', {
-        'action': operation,
-        'version': item['version'],
-        if (target != null) 'target_version': target,
-      }),
+      () async {
+        try {
+          return await api.post('$path/action', {
+            'action': operation,
+            'version': item['version'],
+            if (target != null) 'target_version': target,
+          });
+        } on TeamError catch (e) {
+          if (operation == 'publish' && e.status == 400) {
+            throw const FormatException('无法发布，请检查 SKILL.md 格式、直接引用的相对路径和附属文件。');
+          }
+          rethrow;
+        }
+      },
       danger: const ['archive', 'rollback', 'disable'].contains(operation),
       action: title,
     );
@@ -583,6 +594,11 @@ class AssetDetails extends StatelessWidget {
                 ),
                 subtitle: ReadableText(item['description'] ?? ''),
               ),
+              if ((item['triggers'] as List?)?.isNotEmpty == true)
+                ListTile(
+                  title: const Text('按需加载触发词'),
+                  subtitle: ReadableText((item['triggers'] as List).join('\n')),
+                ),
               ListTile(
                 title: Text(skillSources[item['source']] ?? '来源'),
                 subtitle: ReadableText(
@@ -655,7 +671,7 @@ class AssetDetails extends StatelessWidget {
                   child: const Text('审核并发布'),
                 ),
               ),
-          ], note: '仅作为文本展示。链接、脚本和资源不会自动打开。'),
+          ], note: '预览仅显示文本。加载时只读取正文直接引用的已审核文本，不递归读取。含外部访客或存在外发风险的会话不能使用带引用的技能。'),
         if (kind != 'skills')
           Section('技能绑定', [
             for (final pin in pins)

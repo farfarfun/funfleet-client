@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -8,6 +10,31 @@ const assetNames = {'agents': 'AI 角色', 'roles': '职业模板', 'skills': '�
 const assetScopes = {'personal': '个人', 'space': '空间', 'project': '项目'};
 const skillSources = {'local': '本地文件', 'manual': '手动编写', 'git': 'Git 固定提交'};
 const skillPolicies = {'manual': '手动', 'demand': '按需', 'always': '常驻'};
+const skillReasons = {
+  'always': '常驻绑定',
+  'manual': '本次手选',
+  'name': '匹配名称',
+  'description': '匹配描述',
+  'tag': '匹配标签',
+  'trigger': '匹配触发词',
+};
+
+List<String> skillTriggers(String text) {
+  final phrases = const LineSplitter()
+      .convert(text)
+      .map((v) => v.trim())
+      .where((v) => v.isNotEmpty)
+      .toSet()
+      .toList();
+  if (phrases.length > 32 ||
+      phrases.any(
+        (s) => utf8.encode(s).length > 96 ||
+            RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(s),
+      )) {
+    throw const FormatException('触发词最多 32 个，每个不超过 96 个 UTF-8 字节，不可含控制字符。');
+  }
+  return phrases;
+}
 
 String skillDescription(Json skill, {bool showLoad = true}) => [
   labelOf(skill),
@@ -18,6 +45,12 @@ String skillDescription(Json skill, {bool showLoad = true}) => [
     skillPolicies[skill['policy']] ?? skill['policy'],
   if (showLoad && skill['loaded'] != null)
     skill['loaded'] == true ? '已加载' : '未选用',
+  if (showLoad && skill['loaded'] == true) ...[
+    if (skillReasons.containsKey(skill['load_reason']))
+      skillReasons[skill['load_reason']]!,
+    if (skill['reference_count'] is int && skill['reference_count'] > 0)
+      '直接引用 ${skill['reference_count']} 份文本',
+  ],
 ].join(' · ');
 
 bool availableAsset(Json item) =>
@@ -175,6 +208,7 @@ Json assetInput(
     },
   };
   if (kind == 'skills') {
+    final triggers = skillTriggers(values['triggers'] ?? '');
     result.addAll({
       'description': values['description'],
       'category': values['category'],
@@ -184,6 +218,9 @@ Json assetInput(
           .where((tag) => tag.isNotEmpty)
           .toSet()
           .toList(),
+      if (triggers.isNotEmpty ||
+          (values.containsKey('triggers') && current?['triggers'] is List))
+        'triggers': triggers,
     });
     if (source == 'git') {
       if (!RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(values['commit'])) {
@@ -356,6 +393,13 @@ Future<Json?> editAsset(
             '标签',
             initial: (seed['tags'] as List? ?? []).join('，'),
             hint: '多个标签用逗号分隔。',
+          ),
+          Field(
+            'triggers',
+            '按需加载触发词',
+            initial: (seed['triggers'] as List? ?? []).join('\n'),
+            lines: 2,
+            hint: '每行一个短语，最多 32 个。按需加载时会匹配完整短语，也会检查名称、标签和描述。',
           ),
           if (git) ...[
             Field(

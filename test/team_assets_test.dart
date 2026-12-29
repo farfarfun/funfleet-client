@@ -13,6 +13,55 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('literal skill triggers round trip, can be cleared and stay bounded', () {
+    const values = <String, dynamic>{
+      'name': 'Review',
+      'tags': '',
+      'triggers': ' review receipt \n\n付款，复核\nreview receipt\n',
+      'content': 'body',
+    };
+    final input = assetInput('skills', values);
+    expect(input['triggers'], ['review receipt', '付款，复核']);
+    final cleared = assetInput(
+      'skills',
+      {...values, 'triggers': ''},
+      current: {...input, 'version': 4},
+    );
+    expect(cleared['triggers'], isEmpty);
+    expect(cleared.containsKey('content'), isFalse);
+    expect(versionChanges(input, {...input, 'triggers': []}).single, contains('按需加载触发词'));
+    expect(
+      assetInput('skills', {...values, 'triggers': ''}).containsKey('triggers'),
+      isFalse,
+    );
+    for (final bad in [
+      '文' * 33,
+      'contains\u0000control',
+      List.generate(33, (i) => 'phrase $i').join('\n'),
+    ]) {
+      expect(() => skillTriggers(bad), throwsFormatException);
+    }
+  });
+
+  test('skill previews explain loading and direct references, choices stay short', () {
+    for (final reason in skillReasons.entries) {
+      final skill = {
+        'name': 'Receipt',
+        'version': 1,
+        'loaded': true,
+        'load_reason': reason.key,
+        'reference_count': 2,
+      };
+      expect(skillDescription(skill), contains(reason.value));
+      expect(skillDescription(skill), contains('直接引用 2 份文本'));
+      expect(skillDescription(skill, showLoad: false), 'Receipt · v1');
+      expect(
+        skillDescription({...skill, 'loaded': false}),
+        'Receipt · v1 · 未选用',
+      );
+    }
+  });
+
   test('markdown imports pin commits without trusting client content', () {
     expect(localMarkdown('SKILL.md', utf8.encode('中文')), '中文');
     expect(() => localMarkdown('../SKILL.md', []), throwsFormatException);

@@ -33,7 +33,7 @@ String discussionReason(String reason) =>
     const {
       'TIMEOUT': '已超过讨论时限。',
       'BUDGET_EXHAUSTED': '剩余 Token 或调用次数不足。',
-      'SKILL_UNAVAILABLE': '技能不可用，请核对绑定版本和可见范围。',
+      'SKILL_UNAVAILABLE': '技能不可用，请核对绑定版本、引擎、直接引用和成员范围。',
       'INVALID_PROPOSAL': '主持人提议的发言名单无效。',
       'HUB_RESTART': '服务重启，讨论已中断。',
       'AUTHORIZATION_CHANGED': '身份、权限或讨论资料已变化。',
@@ -367,7 +367,7 @@ Future<Json?> previewContext(
       notice(
         context,
         e is TeamError && e.status == 422
-            ? '绑定版本缺失、已停用或超出会话范围，请核对角色配置。'
+            ? '请核对绑定版本、引擎和成员范围。含访客或开放外发时无法加载含直接引用的技能。'
             : e is TeamError && e.status == 403 && isProjectRoom(room)
             ? '请核对项目 AI 权限、允许的讨论方式和群成员范围。'
             : explain(e),
