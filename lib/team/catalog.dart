@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'asset_editor.dart';
+import 'asset_files.dart';
 import 'common.dart';
 import 'memory.dart';
 
@@ -127,17 +128,27 @@ class _CatalogState extends State<Catalog> {
               ],
             ),
           ),
-          if (working) const LinearProgressIndicator(),
         ],
+        note: api.guest
+            ? null
+            : kind == 'skills'
+            ? '本地可多选 SKILL.md 和文本资源，或使用导出的 JSON 包保留子目录。'
+            : '可导入 IDENTITY.md（名称）、SOUL.md（人格）、AGENTS.md（规则）或导出的 JSON 包。',
         actions: [
           if (!api.guest) ...[
+            if (kind != 'skills')
+              OutlinedButton.icon(
+                onPressed: working ? null : () => create('local'),
+                icon: const Icon(Icons.upload_file),
+                label: const Text('导入人格文件'),
+              ),
             if (kind == 'skills')
               PopupMenuButton<String>(
                 tooltip: '导入技能',
                 onSelected: working ? null : create,
                 enabled: !working,
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'local', child: Text('本地 SKILL.md')),
+                  PopupMenuItem(value: 'local', child: Text('SKILL.md 和文本资源或 JSON 包')),
                   PopupMenuItem(value: 'git', child: Text('Git 固定提交')),
                 ],
                 child: const Padding(
@@ -187,6 +198,7 @@ const _fieldNames = {
   'avatar': '头像',
   'persona': '人格',
   'rules': '行为规则',
+  'engine': '引擎',
   'model': '模型',
   'proactive': '主动参与',
   'role_id': '职业模板',
@@ -207,11 +219,127 @@ String _view(dynamic v) => v == null
     : v is String
     ? v
     : jsonEncode(v);
+// Strip unchanged line ranges before display. The scan is linear even for
+// large Markdown files with repeated lines, and no changed text is hidden.
+String _textChange(String before, String after) {
+  final a = before.split('\n'), b = after.split('\n');
+  var start = 0, oldEnd = a.length, newEnd = b.length;
+  while (start < oldEnd && start < newEnd && a[start] == b[start]) {
+    start++;
+  }
+  while (oldEnd > start && newEnd > start && a[oldEnd - 1] == b[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return [
+    if (a.length > 1 || b.length > 1)
+      '第 ${start + 1} 行起 · 原 ${oldEnd - start} 行，新 ${newEnd - start} 行',
+    for (var i = start; i < oldEnd; i++) '− ${a[i]}',
+    for (var i = start; i < newEnd; i++) '+ ${b[i]}',
+  ].join('\n');
+}
+
+List<String> _fileChanges(Json older, Json newer) {
+  Map<String, Json> entries(Json version) => {
+    for (final file in rows(version['file_manifest'])) file['path']: file,
+  };
+  String describe(Json file) => '${file['bytes']} 字节 · SHA-256 ${file['sha256']}';
+  final before = entries(older), after = entries(newer);
+  return [
+    for (final name in {...before.keys, ...after.keys})
+      if (before[name]?['sha256'] != after[name]?['sha256'])
+        [
+          '文件 · $name',
+          if (before.containsKey(name)) '− ${describe(before[name]!)}',
+          if (after.containsKey(name)) '+ ${describe(after[name]!)}',
+        ].join('\n'),
+  ];
+}
+
 List<String> versionChanges(Json older, Json newer) => [
   for (final entry in _fieldNames.entries)
     if (jsonEncode(older[entry.key]) != jsonEncode(newer[entry.key]))
-      '${entry.value}\n− ${_view(older[entry.key])}\n+ ${_view(newer[entry.key])}',
+      '${entry.value}\n${_textChange(_view(older[entry.key]), _view(newer[entry.key]))}',
+  ..._fileChanges(older, newer),
 ];
+
+String referenceDescription(Json ref) => [
+  '${assetNames["${ref['kind']}s"]} · v${ref['version']}',
+  if (ref['project_id'] is String) '项目 ${shortId(ref['project_id'])}',
+  if (ref['assignment_version'] != null) '项目配置 v${ref['assignment_version']}',
+  if (ref['skill_version'] != null) '绑定技能 v${ref['skill_version']}',
+].join(' · ');
+
+String publicationReview(Json item, List<Json> versions, List<Json> refs) {
+  final previous = versions
+      .where((v) => v['version'] == item['published_version'])
+      .firstOrNull;
+  final changes = previous == null
+      ? const <String>[]
+      : versionChanges(previous, versions.first);
+  return [
+    if (previous != null) ...[
+      '与当前发布版 v${previous['version']} 相比',
+      if (changes.isEmpty) '没有可见的字段变更。' else ...changes,
+    ] else if (item['published_version'] != null)
+      '已发布版本超出最近 50 条可见历史，请手工核对全文。'
+    else
+      '首次发布此技能。',
+    if (refs.isEmpty)
+      '暂无可见引用。'
+    else ...[
+      '可见引用 · ${refs.length} 项',
+      for (final ref in refs) '${person(ref)} · ${referenceDescription(ref)}',
+    ],
+  ].join('\n\n');
+}
+
+Future<void> compareVersions(
+  BuildContext context,
+  TeamApi api,
+  List<Json> versions,
+) async {
+  final choices = {
+    for (final v in versions)
+      '${v['version']}': 'v${v['version']} · ${labelOf(v)}',
+  };
+  final selection = await editTeam(
+    context,
+    api,
+    '选择比较版本',
+    [
+      Field('from', '基准版本', initial: '${versions[1]['version']}', choices: choices),
+      Field('to', '目标版本', initial: '${versions[0]['version']}', choices: choices),
+    ],
+    (v) async {
+      if (v['from'] == v['to']) throw const FormatException('请选择两个不同的版本。');
+      return v;
+    },
+    action: '查看差异',
+    refresh: false,
+  );
+  if (!context.mounted || selection == null || api.closed) return;
+  Json version(String key) =>
+      versions.firstWhere((v) => '${v['version']}' == selection[key]);
+  final changes = versionChanges(version('from'), version('to'));
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text('v${selection['from']} → v${selection['to']}'),
+      content: SizedBox(
+        width: 580,
+        child: ReadableText(changes.isEmpty ? '没有可见的字段变更。' : changes.join('\n\n')),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
+    ),
+  );
+}
 
 class AssetDetails extends StatelessWidget {
   const AssetDetails(this.api, this.kind, this.id, {super.key});
@@ -313,6 +441,7 @@ class AssetDetails extends StatelessWidget {
     Json item,
     String operation, {
     int? target,
+    String? review,
   }) async {
     final (title, note) = switch (operation) {
       'enable' => ('启用', '符合范围和版本要求的使用方可以重新加载。'),
@@ -326,7 +455,11 @@ class AssetDetails extends StatelessWidget {
       context,
       api,
       '$title？',
-      '${labelOf(item)} · v${item['version']}\n$note',
+      [
+        '${labelOf(item)} · v${item['version']}',
+        note,
+        if (review != null) review,
+      ].join('\n\n'),
       () => api.post('$path/action', {
         'action': operation,
         'version': item['version'],
@@ -459,6 +592,17 @@ class AssetDetails extends StatelessWidget {
                 onPressed: () => editAsset(context, api, kind, current: item),
                 child: const Text('编辑'),
               ),
+            if (editor && owner) ...[
+              OutlinedButton(
+                onPressed: () =>
+                    editAsset(context, api, kind, current: item, source: 'local'),
+                child: Text(kind == 'skills' ? '导入本地文件' : '导入人格文件'),
+              ),
+              OutlinedButton(
+                onPressed: () => exportAsset(context, api, kind, item),
+                child: const Text('导出文件'),
+              ),
+            ],
             if (editor && owner && item['source'] == 'git')
               OutlinedButton(
                 onPressed: () =>
@@ -492,7 +636,12 @@ class AssetDetails extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: FilledButton(
-                  onPressed: () => action(context, item, 'publish'),
+                  onPressed: () => action(
+                    context,
+                    item,
+                    'publish',
+                    review: publicationReview(item, versions, refs),
+                  ),
                   child: const Text('审核并发布'),
                 ),
               ),
@@ -514,9 +663,7 @@ class AssetDetails extends StatelessWidget {
             for (final ref in refs)
               ListTile(
                 title: Text(labelOf(ref)),
-                subtitle: Text(
-                  '${assetNames["${ref['kind']}s"]} · v${ref['version']}',
-                ),
+                subtitle: Text(referenceDescription(ref)),
                 onTap: () => openAsset(context, api, '${ref['kind']}s', ref),
               ),
           ], note: refs.isEmpty ? '没有可见引用。' : null),
@@ -559,7 +706,13 @@ class AssetDetails extends StatelessWidget {
                   ),
               ],
             ),
-        ], note: '最近 50 个可见版本。展开查看差异。'),
+        ], note: '最近 50 个可见版本。展开查看相邻版本差异。', actions: [
+          if (versions.length > 1)
+            TextButton(
+              onPressed: () => compareVersions(context, api, versions),
+              child: const Text('比较版本'),
+            ),
+        ]),
         if (editor)
           Section('管理', [
             ListTile(

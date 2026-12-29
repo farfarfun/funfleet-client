@@ -1,9 +1,7 @@
-import 'dart:convert';
-
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'asset_files.dart';
 import 'common.dart';
 
 const assetNames = {'agents': 'AI 角色', 'roles': '职业模板', 'skills': '技能'};
@@ -28,17 +26,6 @@ bool availableAsset(Json item) =>
     item['archived'] != true;
 
 String assetPath(String kind, Json item) => '/$kind/${segment(idOf(item))}';
-
-String localMarkdown(String name, List<int> bytes) {
-  if (name != 'SKILL.md' || bytes.length > 96 * 1024) {
-    throw const FormatException('请选择不超过 96 KiB 的 SKILL.md。');
-  }
-  try {
-    return utf8.decode(bytes);
-  } on FormatException {
-    throw const FormatException('SKILL.md 需要使用 UTF-8 编码。');
-  }
-}
 
 List<Field> pinFields(
   List<Json> skills,
@@ -206,11 +193,12 @@ Json assetInput(
         'source': source,
         for (final key in ['repository', 'commit', 'path']) key: values[key],
       });
-    } else if (values['content'] != current?['content']) {
+    } else if (source == 'local' || values['content'] != current?['content']) {
       result.addAll({
         'source': source,
         'content': values['content'],
         'path': 'SKILL.md',
+        if (source == 'local') 'files': values['files'] ?? <Json>[],
       });
     }
   } else {
@@ -244,19 +232,37 @@ Future<Json?> editAsset(
   final git = source == 'git';
   final local = source == 'local';
   final skill = kind == 'skills';
-  final seed = template ?? current ?? <String, dynamic>{};
+  final seed = <String, dynamic>{...?(template ?? current)};
   try {
-    String content = seed['content'] ?? '';
-    if (local) {
-      final file = await openFile(
-        acceptedTypeGroups: [
-          const XTypeGroup(label: 'SKILL.md', extensions: ['md']),
-        ],
+    final documents = local ? await pickAssetFiles(kind) : null;
+    if (local && (documents == null || !context.mounted || api.closed)) {
+      return null;
+    }
+    if (documents != null && !skill) {
+      for (final entry in documents.entries) {
+        seed[identityFields[entry.key]!] = entry.value;
+      }
+    }
+    final content = documents?['SKILL.md'] ?? seed['content'] ?? '';
+    final resources = documents == null || !skill
+        ? <Json>[]
+        : assetFiles({...documents}..remove('SKILL.md'));
+    if (resources.isNotEmpty) {
+      if (!context.mounted) return null;
+      final review = await editTeam(
+        context,
+        api,
+        '核对附属文本文件',
+        const [],
+        (_) async => {},
+        note: [
+          '将随 SKILL.md 上传以下 ${resources.length} 份文本。保存草稿前请移除敏感内容。',
+          for (final file in resources) '${file['path']}\n${file['content']}',
+        ].join('\n\n'),
+        action: '继续编辑',
+        refresh: false,
       );
-      if (file == null || !context.mounted) return null;
-      if (await file.length() > 96 * 1024)
-        throw const FormatException('文件超过 96 KiB。');
-      content = localMarkdown(file.name, await file.readAsBytes());
+      if (!context.mounted || review == null || api.closed) return null;
     }
     final editingAgent =
         kind == 'agents' &&
@@ -293,7 +299,12 @@ Future<Json?> editAsset(
           ? '导入'
           : '新建'}${assetNames[kind]}',
       [
-        Field('name', '名称', required: true, initial: current?['name'] ?? ''),
+        Field(
+          'name',
+          '名称',
+          required: true,
+          initial: documents?['IDENTITY.md'] ?? current?['name'] ?? '',
+        ),
         if (current == null || canMove) ...[
           Field(
             'scope',
@@ -410,7 +421,7 @@ Future<Json?> editAsset(
         if (!skill) checkBindings(values, current, skills);
         final data = assetInput(
           kind,
-          values,
+          local && skill ? {...values, 'files': resources} : values,
           current: current,
           template: template,
           source: source,
@@ -432,7 +443,11 @@ Future<Json?> editAsset(
           rethrow;
         }
       },
-      note: git
+      note: documents != null
+          ? skill
+                ? '保存草稿将使用所选 SKILL.md 和 ${resources.length} 份附属文本替换原文件。审核发布后才能加载。'
+                : '已读取 ${documents.keys.join('、')}。请核对下方字段后保存。文件不会更改身份 ID、模型偏好、技能或记忆。'
+          : git
           ? '由 Hub 读取固定提交内的文本文件。导入后先预览，审核发布后才能加载。'
           : skill
           ? '保存为待审核草稿。仅接受文本，不执行脚本或加载外链。${seed['source'] == 'git' ? '修改正文后，来源会改为手动编写。' : ''}'

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/team/api.dart';
 import 'package:funfleet_client/team/asset_editor.dart';
+import 'package:funfleet_client/team/asset_files.dart';
 import 'package:funfleet_client/team/catalog.dart';
 import 'package:funfleet_client/team/discussion.dart';
 import 'package:funfleet_client/team/legacy.dart';
