@@ -168,8 +168,11 @@ const {chromium} = require('playwright-core');
     for(let i=0;i<50 && !registrationId;i++)await page.waitForTimeout(100);
     assert.ok(registrationId);
     await cdp.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:'private text must be ignored'});
-    await page.waitForFunction(async()=>(await (await navigator.serviceWorker.ready).getNotifications()).length===1);
-    assert.deepEqual(await visibleNotices(),[['funfleet-activity:push','有新的任务动态，请打开控制台查看。']]);
+    const pushed = await page.waitForFunction(async()=>{
+      const notices=await (await navigator.serviceWorker.ready).getNotifications();
+      return notices.some(n=>n.tag==='funfleet-activity:push') && notices.map(n=>[n.tag,n.body]);
+    });
+    assert.deepEqual(await pushed.jsonValue(),[['funfleet-activity:push','有新的任务动态，请打开控制台查看。']]);
     const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
     assert.deepEqual(installabilityErrors, []);
     const msg = '智舰 + test # a&b';
