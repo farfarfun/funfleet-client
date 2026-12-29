@@ -477,11 +477,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     final label = switch (kind) {
       'pi' => 'Pi',
       'opencode' => 'OpenCode',
+      'kimi' => 'Kimi',
       _ => 'Claude',
     };
     final catalogMachine =
         (kind == 'pi' ||
                 kind == 'claude' ||
+                (kind == 'kimi' && currentMachine?['kimiModels'] == 1) ||
                 (kind == 'opencode' &&
                     currentMachine?['opencodeModels'] == 1 &&
                     worktree == null)) &&
@@ -533,7 +535,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                         .resolve('/api/$path/$kind-models')
                                         .replace(
                                           queryParameters:
-                                              kind == 'opencode' &&
+                                              (kind == 'opencode' ||
+                                                      kind == 'kimi') &&
                                                   selected == null
                                               ? {'cwd': workspaceName}
                                               : null,
@@ -548,7 +551,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 for (final item in data['availableModels']) {
                                   final id = kind == 'claude'
                                       ? item['value'] as String
-                                      : kind == 'opencode'
+                                      : kind == 'opencode' || kind == 'kimi'
                                       ? item['modelId'] as String
                                       : "${item['provider']}/${item['modelId']}";
                                   final supported =

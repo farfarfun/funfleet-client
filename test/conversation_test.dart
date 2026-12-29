@@ -102,6 +102,13 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/machines/alpha/kimi-models') {
+        expectSync(request.url.queryParameters['cwd'], isNotEmpty);
+        return http.Response(
+          '{"success":true,"availableModels":[{"modelId":"local-alias"}]}',
+          200,
+        );
+      }
       if (request.url.path == '/api/machines/alpha/opencode-models') {
         expectSync(request.url.queryParameters['cwd'], isNotEmpty);
         return http.Response(
@@ -478,6 +485,7 @@ void main() {
               'name': 'alpha',
               'project': 1,
               'opencodeModels': 1,
+              'kimiModels': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
               'codexCatalog': [
@@ -493,6 +501,7 @@ void main() {
               'agents': [
                 'codex',
                 'opencode',
+                'kimi',
                 'pi',
                 if (claudeAvailable) 'claude',
               ],
@@ -1237,6 +1246,22 @@ void main() {
       expect(find.byTooltip('模型设置 opus max'), findsOneWidget);
       await tester.tap(
         find.widgetWithText(DropdownButton<String>, 'claude').last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('kimi').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查询 Kimi 可用模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('从执行机选择模型'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('local-alias').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(DropdownButton<String>, 'kimi').last,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('opencode').last);
