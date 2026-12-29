@@ -77,6 +77,25 @@ List<Field> pinFields(List<Json> skills, List<Json> pins) {
   ];
 }
 
+void checkBindings(Json values, Json? current, List<Json> skills) {
+  final scope = current?['scope'] ?? values['scope'];
+  final project = current?['project_id'] ?? values['project_id'];
+  for (final id in List<String>.from(values['pins'] ?? [])) {
+    final skill = skills.where((s) => idOf(s) == id).firstOrNull;
+    if (skill == null || !availableAsset(skill)) {
+      throw const FormatException('已绑定的技能不可用，请先取消选择或恢复发布。');
+    }
+    final valid = switch (skill['scope']) {
+      'space' => true,
+      'personal' => scope == 'personal',
+      'project' => scope == 'project' && skill['project_id'] == project,
+      _ => false,
+    };
+    if (!valid)
+      throw FormatException('「${labelOf(skill)}」与当前范围不匹配。请选择空间技能或同范围的技能。');
+  }
+}
+
 /// Translate editor-only fields into the strict v2 request. In particular a
 /// Git import never uploads content on behalf of the remote repository.
 Json assetInput(
@@ -158,7 +177,7 @@ Future<Json?> editAsset(
   final git = source == 'git';
   final local = source == 'local';
   final skill = kind == 'skills';
-  final seed = current ?? template ?? <String, dynamic>{};
+  final seed = template ?? current ?? <String, dynamic>{};
   try {
     String content = seed['content'] ?? '';
     if (local) {
@@ -180,6 +199,11 @@ Future<Json?> editAsset(
                     const ['owner', 'admin', 'developer'].contains(p['role']),
               )
               .toList();
+    if (current == null &&
+        template?['scope'] == 'project' &&
+        !projects.any((p) => idOf(p) == template?['project_id'])) {
+      throw const FormatException('此模板仅限在原项目中创建角色，需要开发成员及以上权限。');
+    }
     final skills = skill
         ? <Json>[]
         : rows((await api.get('/skills'))['skills']);
@@ -200,7 +224,7 @@ Future<Json?> editAsset(
             '可用范围',
             initial: template?['scope'] == 'project' ? 'project' : 'personal',
             choices: {
-              'personal': '个人',
+              if (template?['scope'] != 'project') 'personal': '个人',
               if (template == null || template['scope'] == 'space')
                 'space': '整个空间',
               if (projects.isNotEmpty && template?['scope'] != 'personal')
@@ -276,7 +300,7 @@ Future<Json?> editAsset(
               'model',
               '模型偏好',
               initial: current?['model'] ?? '',
-              hint: 'Codex 模型名称。执行任务需要指定模型。',
+              hint: 'Codex 模型名称。留空时由 Hub 选择允许的默认模型。',
             ),
           ],
           Field('persona', '人格与职责', initial: seed['persona'] ?? '', lines: 3),
@@ -292,6 +316,7 @@ Future<Json?> editAsset(
         ],
       ],
       (values) {
+        if (!skill) checkBindings(values, current, skills);
         final data = assetInput(
           kind,
           values,
@@ -307,6 +332,8 @@ Future<Json?> editAsset(
           ? '由 Hub 读取固定提交内的文本文件。导入后先预览，审核发布后才能加载。'
           : skill
           ? '保存为待审核草稿。仅接受文本，不执行脚本或加载外链。${seed['source'] == 'git' ? '修改正文后，来源会改为手动编写。' : ''}'
+          : current != null && template != null
+          ? '检查并调整模板 v${template['version']} 的新配置。保存后将替换人格、规则和技能绑定，保留角色身份、头像、模型偏好和记忆。'
           : template != null
           ? '使用「${labelOf(template)}」v${template['version']}。新角色拥有自己的身份与记忆。'
           : current == null

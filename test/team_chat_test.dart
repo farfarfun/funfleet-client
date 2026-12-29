@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/team/api.dart';
 import 'package:funfleet_client/team/chat.dart';
+import 'package:funfleet_client/team/common.dart';
 import 'package:funfleet_client/team/history.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -97,7 +98,10 @@ void main() {
           expect(r.headers['X-FunFleet-Session'], 'device');
           expect(r.headers['X-FunFleet-Space'], 'default');
           if (r.url.path.endsWith('/room'))
-            return http.Response(jsonEncode(room), 200);
+            return http.Response(
+              jsonEncode({...room, 'version': requests.isEmpty ? 1 : 2}),
+              200,
+            );
           if (r.method == 'POST') {
             requests.add(jsonDecode(utf8.decode(r.bodyBytes)) as Json);
             if (requests.length == 1) return http.Response('', 503);
@@ -122,6 +126,99 @@ void main() {
       expect(requests.first['text'], '仅讨论');
       expect(requests.first['client_msg_id'], isNotEmpty);
       expect(find.text('message sent'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  testWidgets(
+    'downgrading a project role clears the active dialog and card even with an unchanged room version',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      var internal = true;
+      final current = <String, dynamic>{
+        'id': 'room',
+        'name': 'Room',
+        'generation': 1,
+        'version': 1,
+        'seq': 2,
+        'last_read_seq': 2,
+        'members': [],
+        'owner_id': 'alice',
+        'mode': 'mention',
+        'allow_model': true,
+        'internal': true,
+      };
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((r) async {
+          final data = switch (r.url.path.split('/').last) {
+            'room' => {...current, 'internal': internal},
+            'messages' => {
+              'messages': [
+                item('a', 1),
+                {
+                  ...item('t', 2),
+                  'author_kind': 'system',
+                  'task_id': 'task',
+                  'task_state': 'waiting',
+                },
+              ],
+              'generation': 1,
+              'seq': 2,
+            },
+            'discussions' => {
+              'discussions': [
+                {
+                  'id': 'd',
+                  'initiator': 'bob',
+                  'status': 'running',
+                  'preview': 'partial output',
+                },
+              ],
+            },
+            _ => fail('unexpected route'),
+          };
+          return http.Response.bytes(utf8.encode(jsonEncode(data)), 200);
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'bob'};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => openPage(context, 'Room', Chat(api, current)),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('等待审批'), findsOneWidget);
+      expect(find.text('partial output'), findsOneWidget);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 510);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('搜索本会话'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'private draft');
+      internal = false;
+      api.refresh();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pumpAndSettle();
+      expect(find.text('Open'), findsOneWidget);
+      expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
+      expect(find.byType(Chat, skipOffstage: false), findsNothing);
+      expect(find.text('private draft', skipOffstage: false), findsNothing);
       await tester.pumpWidget(const SizedBox());
       api.dispose();
     },

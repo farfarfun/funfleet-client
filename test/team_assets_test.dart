@@ -158,6 +158,85 @@ void main() {
     },
   );
 
+  test('project and personal skills never bind outside the selected scope', () {
+    const items = <Json>[
+      {
+        'id': 'p',
+        'name': '研发',
+        'scope': 'project',
+        'project_id': 'main',
+        'published_version': 1,
+        'enabled': true,
+      },
+      {
+        'id': 's',
+        'name': '个人',
+        'scope': 'personal',
+        'published_version': 1,
+        'enabled': true,
+      },
+      {
+        'id': 'd',
+        'name': '停用',
+        'scope': 'space',
+        'published_version': 1,
+        'enabled': false,
+      },
+    ];
+    const current = {'scope': 'project', 'project_id': 'main'};
+    checkBindings(
+      {
+        'pins': ['p'],
+      },
+      current,
+      items,
+    );
+    for (final pin in ['s', 'd', 'unavailable']) {
+      expect(
+        () => checkBindings(
+          {
+            'pins': [pin],
+          },
+          current,
+          items,
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => checkBindings(
+        {
+          'pins': ['p'],
+          'scope': 'project',
+          'project_id': 'other',
+        },
+        null,
+        items,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => checkBindings(
+        {
+          'pins': ['s'],
+          'scope': 'space',
+        },
+        null,
+        items,
+      ),
+      throwsFormatException,
+    );
+    final upgraded = assetInput(
+      'agents',
+      {'name': 'Alice', 'pins': []},
+      current: {'id': 'agent', 'version': 8, 'role_version': 3},
+      template: {'id': 'template', 'version': 4},
+    );
+    expect(upgraded['role_version'], 4);
+    expect(upgraded['version'], 8);
+    expect(upgraded.containsKey('id'), isFalse);
+  });
+
   testWidgets('legacy content requires a deliberate claim and is read-only', (
     tester,
   ) async {

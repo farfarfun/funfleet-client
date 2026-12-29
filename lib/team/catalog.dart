@@ -219,6 +219,46 @@ class AssetDetails extends StatelessWidget {
   final String kind, id;
   String get path => '/$kind/${segment(id)}';
 
+  Future<void> upgrade(BuildContext context, Json item) async {
+    try {
+      final role = await api.get('/roles/${segment(item['role_id'])}');
+      if (!context.mounted) return;
+      if (!availableAsset(role)) {
+        notice(context, '模板不可用，暂时无法升级。');
+        return;
+      }
+      if (item['role_version'] == role['version']) {
+        notice(context, '当前已绑定最新的模板版本。');
+        return;
+      }
+      final before = <String, dynamic>{
+        for (final key in ['persona', 'rules', 'skills']) key: item[key],
+      };
+      final after = <String, dynamic>{
+        for (final key in before.keys) key: role[key],
+      };
+      final changes = versionChanges(before, after);
+      final next = await editTeam(
+        context,
+        api,
+        '核对模板升级',
+        const [],
+        (_) async => role,
+        note: [
+          '${labelOf(role)} · v${item['role_version']} → v${role['version']}',
+          if (changes.isEmpty) '模板中的人格、规则和技能与当前角色一致。',
+          ...changes,
+        ].join('\n\n'),
+        action: '调整新配置',
+        refresh: false,
+      );
+      if (context.mounted && next != null)
+        await editAsset(context, api, 'agents', current: item, template: next);
+    } catch (e) {
+      if (context.mounted) notice(context, explain(e));
+    }
+  }
+
   Future<void> transfer(BuildContext context, Json item) async {
     try {
       final project = item['project_id'];
@@ -352,6 +392,12 @@ class AssetDetails extends StatelessWidget {
                 ListTile(
                   title: Text('职业模板 · v${item['role_version']}'),
                   subtitle: Text(item['role_id']),
+                  trailing: editor && owner
+                      ? TextButton(
+                          onPressed: () => upgrade(context, item),
+                          child: const Text('检查升级'),
+                        )
+                      : null,
                   onTap: () =>
                       openAsset(context, api, 'roles', {'id': item['role_id']}),
                 ),

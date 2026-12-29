@@ -41,7 +41,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   List<Json> discussions = [];
   Json? pending;
   int readTo = 0;
-  bool get valid => mounted && !api.closed;
+  bool revoked = false;
+  bool get valid => mounted && !revoked && !api.closed;
   List<Json> get members => rows(room['members']);
   bool get canDiscuss =>
       room['allow_model'] == true && api.features['discussion'] == true;
@@ -78,6 +79,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
 
   void revoke() {
     if (!valid) return;
+    setState(() => revoked = true);
     history.clear();
     composer.clear();
     files.clear();
@@ -142,7 +144,6 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           skills.clear();
           limits = null;
           reply = null;
-          pending = null;
           sendError = null;
           discussions = [];
         }
@@ -685,85 +686,108 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (revoked) return const SizedBox.shrink();
     final items = history.latest;
     final activeDiscussion = discussions
         .where((d) => activeStatuses.contains(d['status']))
         .firstOrNull;
-    return Column(
-      children: [
-        Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  '${members.length} 人 · ${modes[room['mode']]}',
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.search),
-                tooltip: '搜索本会话',
-                onPressed: find,
-              ),
-              IconButton(
-                icon: const Icon(Icons.forum_outlined),
-                tooltip: '讨论记录',
-                onPressed: () =>
-                    openPage(context, '讨论记录', DiscussionList(api, room)),
-              ),
-              IconButton(
-                icon: const Icon(Icons.tune),
-                tooltip: '会话设置',
-                onPressed: () =>
-                    openPage(context, '会话设置', RoomSettings(api, room)),
-              ),
-            ],
-          ),
-        ),
-        if (error != null)
-          ListTile(
-            title: Text(error!),
-            trailing: TextButton(onPressed: refresh, child: const Text('重试')),
-          ),
-        if (activeDiscussion != null)
-          ListTile(
-            title: Text('AI · ${discussionStatus(activeDiscussion)}'),
-            subtitle: Text(
-              activeDiscussion['preview'] ?? '正在讨论，仅完整回复会加入历史。',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: StopDiscussion(api, room, activeDiscussion),
-          ),
-        Expanded(
-          child: history.cursor == null && error == null
-              ? const Center(child: CircularProgressIndicator())
-              : items.isEmpty
-              ? const Blank('发送第一条消息。讨论不会自动创建执行任务。', icon: Icons.forum_outlined)
-              : ListView.builder(
-                  reverse: true,
-                  controller: scroll,
-                  itemCount: items.length + (history.more ? 1 : 0),
-                  itemBuilder: (_, index) => index == items.length
-                      ? TextButton(
-                          onPressed: () => refresh(older: true),
-                          child: const Text('加载更早消息'),
-                        )
-                      : KeyedSubtree(
-                          key: ValueKey(idOf(items[index])),
-                          child: bubble(items[index]),
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * 0.42),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            '${members.length} 人 · ${modes[room['mode']]}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                ),
-        ),
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.38,
+                        IconButton(
+                          icon: const Icon(Icons.search),
+                          tooltip: '搜索本会话',
+                          onPressed: find,
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.forum_outlined),
+                          tooltip: '讨论记录',
+                          onPressed: () => openPage(
+                            context,
+                            '讨论记录',
+                            DiscussionList(api, room),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.tune),
+                          tooltip: '会话设置',
+                          onPressed: () => openPage(
+                            context,
+                            '会话设置',
+                            RoomSettings(api, room),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (error != null)
+                    ListTile(
+                      title: Text(error!),
+                      trailing: TextButton(
+                        onPressed: refresh,
+                        child: const Text('重试'),
+                      ),
+                    ),
+                  if (activeDiscussion != null)
+                    ListTile(
+                      title: Text('AI · ${discussionStatus(activeDiscussion)}'),
+                      subtitle: Text(
+                        activeDiscussion['preview'] ?? '正在讨论，仅完整回复会加入历史。',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: StopDiscussion(api, room, activeDiscussion),
+                    ),
+                ],
+              ),
+            ),
           ),
-          child: SingleChildScrollView(child: tools()),
-        ),
-      ],
+          Expanded(
+            child: history.cursor == null && error == null
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                ? const Blank(
+                    '发送第一条消息。讨论不会自动创建执行任务。',
+                    icon: Icons.forum_outlined,
+                  )
+                : ListView.builder(
+                    reverse: true,
+                    controller: scroll,
+                    itemCount: items.length + (history.more ? 1 : 0),
+                    itemBuilder: (_, index) => index == items.length
+                        ? TextButton(
+                            onPressed: () => refresh(older: true),
+                            child: const Text('加载更早消息'),
+                          )
+                        : KeyedSubtree(
+                            key: ValueKey(idOf(items[index])),
+                            child: bubble(items[index]),
+                          ),
+                  ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * 0.46),
+            child: SingleChildScrollView(reverse: true, child: tools()),
+          ),
+        ],
+      ),
     );
   }
 }
