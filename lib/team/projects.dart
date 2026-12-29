@@ -105,7 +105,7 @@ class Account extends StatelessWidget {
             ListTile(
               leading: const Mark(Icons.person_outline),
               title: Text(labelOf(me)),
-              subtitle: SelectableText(
+              subtitle: ReadableText(
                 '${roleName(me)} · ${idOf(me)}\n当前会话至 ${dateOf(me['expires_at'])}',
               ),
             ),
@@ -161,7 +161,7 @@ class Account extends StatelessWidget {
                                 title: Text(
                                   '${event['action']} · ${dateOf(event['created'])}',
                                 ),
-                                subtitle: SelectableText(
+                                subtitle: ReadableText(
                                   '操作者 ${event['user']}\n对象 ${event['target']}',
                                 ),
                               ),
@@ -223,7 +223,7 @@ class Account extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.person_outline),
                     title: Text(labelOf(m)),
-                    subtitle: SelectableText('${roleName(m)} · ${idOf(m)}'),
+                    subtitle: ReadableText('${roleName(m)} · ${idOf(m)}'),
                     trailing: idOf(m) == api.user || m['role'] == 'owner'
                         ? null
                         : TextButton(
@@ -470,7 +470,7 @@ class ProjectDetails extends StatelessWidget {
           for (final m in members)
             ListTile(
               title: Text(labelOf(m)),
-              subtitle: SelectableText('${roleName(m)} · ${idOf(m)}'),
+              subtitle: ReadableText('${roleName(m)} · ${idOf(m)}'),
               leading: const Icon(Icons.person_outline),
               trailing:
                   manager &&
@@ -502,7 +502,7 @@ class ProjectDetails extends StatelessWidget {
               title: Text(
                 '${r['machine']} · ${r['enabled'] == true ? '可用' : '已撤销'}',
               ),
-              subtitle: SelectableText(
+              subtitle: ReadableText(
                 '${r['root']}\n${(r['actions'] as List).join(' · ')}',
               ),
               trailing: manager && r['enabled'] == true

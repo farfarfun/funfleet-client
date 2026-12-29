@@ -369,7 +369,7 @@ class AssetDetails extends StatelessWidget {
             ListTile(
               leading: Mark(icons[kind]!),
               title: Text(versionLabel(item)),
-              subtitle: SelectableText(
+              subtitle: ReadableText(
                 [
                   '身份 ID · $id',
                   if (item['builtin'] != true) '所有者 · ${item['owner_id']}',
@@ -414,7 +414,7 @@ class AssetDetails extends StatelessWidget {
               for (final key in ['persona', 'rules'])
                 ListTile(
                   title: Text(_fieldNames[key]!),
-                  subtitle: SelectableText(
+                  subtitle: ReadableText(
                     (item[key] ?? '') == '' ? '未设置' : item[key],
                   ),
                 ),
@@ -438,11 +438,11 @@ class AssetDetails extends StatelessWidget {
                 title: Text(
                   '${item['category'] == null || item['category'] == '' ? '未分类' : item['category']} · ${(item['tags'] as List? ?? []).join('、')}',
                 ),
-                subtitle: SelectableText(item['description'] ?? ''),
+                subtitle: ReadableText(item['description'] ?? ''),
               ),
               ListTile(
                 title: Text(skillSources[item['source']] ?? '来源'),
-                subtitle: SelectableText(
+                subtitle: ReadableText(
                   [
                     if (item['repository'] != null) item['repository'],
                     if (item['commit'] != null) item['commit'],
@@ -476,7 +476,7 @@ class AssetDetails extends StatelessWidget {
           Section('SKILL.md 预览', [
             Padding(
               padding: const EdgeInsets.all(16),
-              child: SelectableText(item['content']),
+              child: ReadableText(item['content']),
             ),
             for (final file in rows(item['files']))
               ExpansionTile(
@@ -484,7 +484,7 @@ class AssetDetails extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
-                    child: SelectableText(file['content']),
+                    child: ReadableText(file['content']),
                   ),
                 ],
               ),
@@ -529,7 +529,7 @@ class AssetDetails extends StatelessWidget {
                 if (index + 1 < versions.length)
                   Padding(
                     padding: const EdgeInsets.all(16),
-                    child: SelectableText(
+                    child: ReadableText(
                       [
                         '与 v${versions[index + 1]['version']} 相比',
                         ...versionChanges(versions[index + 1], version),
@@ -539,7 +539,7 @@ class AssetDetails extends StatelessWidget {
                 else
                   Padding(
                     padding: const EdgeInsets.all(16),
-                    child: SelectableText(
+                    child: ReadableText(
                       [
                         for (final entry in _fieldNames.entries)
                           if (version[entry.key] != null)

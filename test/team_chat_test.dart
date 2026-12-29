@@ -5,6 +5,7 @@ import 'package:funfleet_client/team/api.dart';
 import 'package:funfleet_client/team/chat.dart';
 import 'package:funfleet_client/team/common.dart';
 import 'package:funfleet_client/team/history.dart';
+import 'package:funfleet_client/team/message_browser.dart';
 import 'package:funfleet_client/team/rooms.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -299,6 +300,66 @@ void main() {
       expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
       expect(find.byType(Chat, skipOffstage: false), findsNothing);
       expect(find.text('private draft', skipOffstage: false), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  testWidgets(
+    'search keeps the topic and reloads a previous page after a withdrawal',
+    (tester) async {
+      final requests = <Uri>[];
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((request) async {
+          requests.add(request.url);
+          final old = request.url.queryParameters['before'] != null;
+          return http.Response(
+            jsonEncode({
+              'generation': 1,
+              'more': !old,
+              'messages': [
+                old
+                    ? item('older', 2)
+                    : item('newest', 77, withdrawn: requests.length > 2),
+              ],
+            }),
+            200,
+          );
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageBrowser(
+              api,
+              '/conversations/r',
+              1,
+              const {'q': '问题 & 退款', 'topic': '积分/现金'},
+              onDenied: () => fail('unexpected denial'),
+              onReply: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('message newest'), findsOneWidget);
+      await tester.tap(find.text('更早的消息'));
+      await tester.pumpAndSettle();
+      expect(find.text('message older'), findsOneWidget);
+      expect(requests.last.queryParameters, {
+        'q': '问题 & 退款',
+        'topic': '积分/现金',
+        'before': '77',
+        'limit': '50',
+      });
+      await tester.tap(find.text('更新的消息'));
+      await tester.pumpAndSettle();
+      expect(requests.length, 3);
+      expect(requests.first, requests.last);
+      expect(find.text('message newest'), findsNothing);
+      expect(find.text('消息已撤回'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       api.dispose();
     },

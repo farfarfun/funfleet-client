@@ -9,6 +9,7 @@ import 'discussion.dart';
 import 'files.dart';
 import 'history.dart';
 import 'memory.dart';
+import 'message_browser.dart';
 import 'proposals.dart';
 import 'rooms.dart';
 import 'tasks.dart';
@@ -41,6 +42,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   List<Json> discussions = [];
   Json? pending;
   int readTo = 0;
+  int? replySeq;
   bool revoked = false;
   bool get valid => mounted && !revoked && !api.closed;
   List<Json> get members => rows(room['members']);
@@ -331,40 +333,68 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       refresh: false,
     );
     if (!valid || filters == null) return;
-    final query = Uri(
-      queryParameters: {
-        for (final entry in filters.entries)
-          if (entry.value != '') entry.key: entry.value as String,
-      },
-    ).query;
-    await openPage(
+    await browse(filters);
+  }
+
+  void returnToChat() {
+    if (!valid) return;
+    final chat = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == chat || route.isFirst);
+  }
+
+  void replyTo(Json message) {
+    if (!valid || locked) return;
+    returnToChat();
+    setState(() {
+      reply = idOf(message);
+      replySeq = message['seq'];
+      topic = message['topic'];
+    });
+  }
+
+  Future<void> browse(Json filters) {
+    final selected = filters['topic'] ?? '';
+    return openPage(
       context,
-      '搜索结果',
-      TeamQuery(api, () => api.get('$path/messages?limit=50&$query'), (data) {
-        final items = rows(data['messages']);
-        if (items.isEmpty) return const Blank('没有可见结果。');
-        return TeamList([
-          if (data['more'] == true) const Text('仅显示最近 50 条匹配记录，可缩小查询范围。'),
-          for (final m in items.reversed)
-            ListTile(
-              title: Text(m['author_name']),
-              subtitle: SelectableText(
-                m['withdrawn'] == true ? '已撤回' : m['text'],
-              ),
-            ),
-        ]);
-      }, onDenied: revoke),
+      selected == '' ? '搜索结果' : '话题 · $selected',
+      MessageBrowser(
+        api,
+        path,
+        history.generation,
+        filters,
+        onDenied: revoke,
+        onReply: locked ? null : replyTo,
+        onTopic: locked || selected == ''
+            ? null
+            : () {
+                if (!valid || locked) return;
+                returnToChat();
+                setState(() {
+                  topic = selected;
+                  reply = null;
+                });
+              },
+      ),
     );
   }
+
+  Future<void> reference(String id) => openPage(
+    context,
+    '引用原文',
+    TeamQuery(
+      api,
+      () => api.get('$path/messages/${segment(id)}'),
+      (data) => TeamList([
+        MessageExcerpt(api, path, data, onReply: locked ? null : replyTo),
+      ]),
+    ),
+  );
 
   Future<void> messageAction(Json message, String action) async {
     final id = idOf(message), url = '$path/messages/${segment(id)}';
     switch (action) {
       case 'reply':
-        setState(() {
-          reply = id;
-          topic = message['topic'];
-        });
+        replyTo(message);
       case 'edit':
         await editTeam(
           context,
@@ -468,18 +498,25 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
               const Text('消息已撤回')
             else ...[
               if (m['topic'] != '')
-                Text(
-                  '# ${m['topic']}',
-                  style: TextStyle(color: colors.primary),
+                TextButton(
+                  onPressed: () => browse({'topic': m['topic']}),
+                  child: Text('# ${m['topic']}'),
                 ),
               if (m['reply_to'] != null)
-                Text(
-                  parent == null || parent['withdrawn'] == true
-                      ? '引用内容不可见'
-                      : '回复 ${parent['author_name']} · ${parent['text']}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+                TextButton.icon(
+                  onPressed: parent?['withdrawn'] == true
+                      ? null
+                      : () => reference(m['reply_to']),
+                  icon: const Icon(Icons.format_quote),
+                  label: Text(
+                    parent == null
+                        ? '查看引用原文'
+                        : parent['withdrawn'] == true
+                        ? '引用消息已撤回'
+                        : '回复 ${parent['author_name']} · ${parent['text']}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               if ((m['mentions'] as List).isNotEmpty)
                 Text(
@@ -497,7 +534,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                   ),
                 )
               else if (m['text'] != '' && m['task_id'] == null)
-                SelectableText(
+                ReadableText(
                   m['text'],
                   style: const TextStyle(fontSize: 16, height: 1.5),
                 ),
@@ -568,7 +605,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                     if (reply != null)
                       InputChip(
                         label: Text(
-                          '回复 #${history.byId[reply]?['seq'] ?? '…'}',
+                          '回复 #${history.byId[reply]?['seq'] ?? replySeq ?? '…'}',
                         ),
                         onDeleted: locked
                             ? null

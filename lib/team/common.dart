@@ -44,6 +44,18 @@ Future<void> openPage(BuildContext context, String title, Widget child) =>
       ),
     );
 
+/// Flutter Web exposes the default selectable content as a read-only
+/// editor, whose value is not announced until focus on some browsers.
+/// Expose the visible text as its name without changing copy/selection.
+class ReadableText extends StatelessWidget {
+  const ReadableText(this.text, {super.key, this.style});
+  final String text;
+  final TextStyle? style;
+  @override
+  Widget build(BuildContext context) =>
+      SelectableText(text, semanticsLabel: text, style: style);
+}
+
 class Blank extends StatelessWidget {
   const Blank(
     this.text, {
@@ -469,7 +481,7 @@ class _EditorState extends State<_Editor> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (widget.note != null) SelectableText(widget.note!),
+              if (widget.note != null) ReadableText(widget.note!),
               for (final f in widget.fields)
                 if (f.when?.call(values) != false)
                   Padding(

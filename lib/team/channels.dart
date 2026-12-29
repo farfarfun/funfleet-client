@@ -390,7 +390,7 @@ class Channels extends StatelessWidget {
                   if (manager && app['launch_url'] != null)
                     ListTile(
                       title: const Text('平台内入口'),
-                      subtitle: SelectableText(app['launch_url']),
+                      subtitle: ReadableText(app['launch_url']),
                     ),
                   if (manager)
                     Wrap(

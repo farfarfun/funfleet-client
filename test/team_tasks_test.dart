@@ -87,6 +87,54 @@ void main() {
   );
 
   testWidgets(
+    'reconciliation-only tasks skip project and room details and require API permission',
+    (tester) async {
+      var allowed = false;
+      final requests = <String>[];
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((request) async {
+          requests.add(request.url.path);
+          return http.Response(
+            jsonEncode({
+              'id': 'unknown',
+              'project': 'studio',
+              'state': 'unknown',
+              'progress': 'LEASE_LOST',
+              'generation': 10,
+              'redacted': true,
+              'reconcile_only': true,
+              'resource_id': 'resource-only',
+              'can_resolve': allowed,
+              'instruction': 'must not display',
+              'result': 'must not display',
+              'path': 'must not display',
+            }),
+            200,
+          );
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'boss', 'role': 'owner'};
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: TaskDetails(api, 'unknown'))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('resource-only'), findsOneWidget);
+      expect(find.textContaining('must not display'), findsNothing);
+      expect(find.text('核对结果'), findsNothing);
+      allowed = true;
+      api.refresh();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pumpAndSettle();
+      expect(find.text('核对结果'), findsOneWidget);
+      expect(requests, ['/api/v2/tasks/unknown', '/api/v2/tasks/unknown']);
+      expect(canResolve({'state': 'completed', 'can_resolve': true}), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
+  testWidgets(
     'closing a proposal never dispatches, retry keeps the confirmation key',
     (tester) async {
       final sent = <Json>[];

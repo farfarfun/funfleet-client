@@ -406,7 +406,7 @@ class RoomSettings extends StatelessWidget {
             ),
             ListTile(
               title: Text('外部渠道 · ${externalPolicy(current)}'),
-              subtitle: SelectableText(
+              subtitle: ReadableText(
                 '${current['project_id'] == null ? '独立会话' : '项目 ${current['project_id']}'}\n会话 ID · ${idOf(current)}',
               ),
             ),
@@ -452,7 +452,7 @@ class RoomSettings extends StatelessWidget {
                       ? ' · 访客'
                       : ''}',
                 ),
-                subtitle: SelectableText(
+                subtitle: ReadableText(
                   '${idOf(member)}\n从第 ${member['visible_from']} 条记录可见',
                 ),
                 trailing: owner && group && idOf(member) != api.user

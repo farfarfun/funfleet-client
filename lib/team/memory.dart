@@ -347,11 +347,11 @@ class _MemoryDetails extends StatelessWidget {
         [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: SelectableText(item['text']),
+            child: ReadableText(item['text']),
           ),
           ListTile(
             title: Text('${memoryScopes[item['scope']]} · v${item['version']}'),
-            subtitle: SelectableText(
+            subtitle: ReadableText(
               [
                 '关联身份 · ${item['target_id']}',
                 '记录者 · ${item['author_id']}',
@@ -390,7 +390,7 @@ class _MemoryDetails extends StatelessWidget {
               [
                 Padding(
                   padding: const EdgeInsets.all(16),
-                  child: SelectableText(message['text']),
+                  child: ReadableText(message['text']),
                 ),
               ],
               note:

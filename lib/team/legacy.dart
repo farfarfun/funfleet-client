@@ -40,11 +40,11 @@ class LegacyHistory extends StatelessWidget {
               Section('第 ${index + 1} 轮', [
                 ListTile(
                   title: const Text('提问'),
-                  subtitle: SelectableText(turn['prompt'] ?? ''),
+                  subtitle: ReadableText(turn['prompt'] ?? ''),
                 ),
                 ListTile(
                   title: const Text('回复'),
-                  subtitle: SelectableText(turn['output'] ?? ''),
+                  subtitle: ReadableText(turn['output'] ?? ''),
                 ),
               ], note: '${dateOf(turn['created'])} · ${turn['state']}'),
           ]);

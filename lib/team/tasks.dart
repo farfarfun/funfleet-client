@@ -19,8 +19,39 @@ const taskStates = {
 Future<void> openTask(BuildContext context, TeamApi api, String id) =>
     openPage(context, '任务详情', TaskDetails(api, id));
 
-String _title(Json item) =>
-    item['redacted'] == true ? '来源不可见的任务' : item['instruction'] ?? '';
+bool restrictedTask(Json task) =>
+    task['redacted'] == true || task['reconcile_only'] == true;
+bool canResolve(Json task) =>
+    task['state'] == 'unknown' && task['can_resolve'] == true;
+
+const _progress = {
+  'QUEUED': '等待执行机领取',
+  'CLAIMED': '执行机已领取',
+  'APPROVAL_REQUIRED': '等待委托人审批',
+  'APPROVED': '本次调用已批准',
+  'APPROVAL_DENIED': '审批未通过',
+  'APPROVAL_EXPIRED': '审批已过期',
+  'EXECUTING': '正在执行批准的操作',
+  'COMPLETED': '结果已收到',
+  'USER_CANCELLED': '委托人已请求取消',
+  'RUNNER_CANCELLED': '执行机已取消',
+  'RUNNER_FAILED': '执行失败',
+  'RUNNER_UNCERTAIN': '执行机无法确认结果',
+  'LEASE_LOST': '执行机失联',
+  'HUB_RESTART': 'Hub 已重启',
+  'STOP_CONFIRMED': '执行机确认停止',
+  'TIMEOUT': '超出预算',
+  'AUTHORIZATION_CHANGED': '授权已变化',
+  'MANUALLY_CHECKED': '已人工核对',
+};
+String _progressOf(Json task) =>
+    _progress[task['progress']] ?? task['progress'] ?? '暂无更新';
+
+String _title(Json item) => restrictedTask(item)
+    ? item['reconcile_only'] == true
+          ? '仅可核对结果的任务'
+          : '来源不可见的任务'
+    : item['instruction'] ?? '';
 
 class Tasks extends StatefulWidget {
   const Tasks(this.api, {super.key});
@@ -72,7 +103,12 @@ class _TasksState extends State<Tasks> {
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
-                '${taskStates[task['state']]} · ${taskActions[task['action']]} · ${shortId(idOf(task))}',
+                [
+                  taskStates[task['state']],
+                  if (!restrictedTask(task)) taskActions[task['action']],
+                  '项目 ${shortId(task['project'])}',
+                  shortId(idOf(task)),
+                ].join(' · '),
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openTask(context, api, idOf(task)),
@@ -117,11 +153,12 @@ class _TaskDetailsState extends State<TaskDetails> {
   bool hasDetails = false;
   Future<Json> load() async {
     final item = await api.get(path);
-    if (item['redacted'] == true && hasDetails) {
+    if (restrictedTask(item) && hasDetails) {
       // Remove any open review dialog containing the previous source text.
       throw const TeamError(403);
     }
-    hasDetails = item['redacted'] != true;
+    hasDetails = !restrictedTask(item);
+    if (!hasDetails) return {'task': item};
     final rooms = rows((await api.get('/conversations'))['conversations']);
     final project = await api.get('/projects/${segment(item['project'])}');
     return {'task': item, 'rooms': rooms, 'project': project};
@@ -156,7 +193,8 @@ class _TaskDetailsState extends State<TaskDetails> {
   }
 
   Future<void> resolve(Json task) async {
-    await editTeam(
+    if (!canResolve(task)) return;
+    final result = await editTeam(
       context,
       api,
       '核对未知结果',
@@ -176,11 +214,27 @@ class _TaskDetailsState extends State<TaskDetails> {
           'outcome': v['outcome'],
         });
       },
-      note: '连接中断后可能已有外部操作。未核实前请保持未知状态。提交结论会结束任务，不会重新执行。',
+      note:
+          '任务 ${idOf(task)} · 第 ${task['generation']} 代\n连接中断后可能已有外部操作。未核实前请保持未知状态。提交结论会结束任务，不会重新执行。',
       action: '记录结论',
       danger: true,
     );
+    if (result != null && mounted && task['reconcile_only'] == true)
+      Navigator.of(context).pop();
   }
+
+  Widget reconciliation(Json task) => Section(
+    '等待人工核对',
+    const [],
+    note: '请核实执行机和模型记录。不会自动重试。',
+    actions: [
+      if (canResolve(task))
+        OutlinedButton(
+          onPressed: () => resolve(task),
+          child: const Text('核对结果'),
+        ),
+    ],
+  );
 
   Future<void> publish(Json task, List<Json> rooms) async {
     final groups = rooms.where(
@@ -236,6 +290,38 @@ class _TaskDetailsState extends State<TaskDetails> {
   @override
   Widget build(BuildContext context) => TeamQuery(api, load, (data) {
     final task = data['task'] as Json;
+    if (restrictedTask(task)) {
+      return TeamList([
+        Section(
+          '${taskStates[task['state']]} · 第 ${task['generation']} 代',
+          [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: ReadableText(
+                [
+                  '任务 · ${idOf(task)}',
+                  '项目 · ${task['project']}',
+                  if (task['resource_id'] != null)
+                    '资源 ID · ${task['resource_id']}',
+                  '进度 · ${_progressOf(task)}',
+                ].join('\n'),
+              ),
+            ),
+          ],
+          note: '来源不可见，已隐藏执行资料。',
+          actions: [
+            if (task['reconcile_only'] != true &&
+                task['user'] == api.user &&
+                const ['queued', 'running', 'waiting'].contains(task['state']))
+              OutlinedButton(
+                onPressed: () => cancel(task),
+                child: const Text('取消任务'),
+              ),
+          ],
+        ),
+        if (task['state'] == 'unknown') reconciliation(task),
+      ]);
+    }
     final project = data['project'] as Json;
     final rooms = rows(data['rooms']);
     final names = options(rooms);
@@ -252,8 +338,8 @@ class _TaskDetailsState extends State<TaskDetails> {
         '${taskStates[state]} · 第 ${task['generation']} 代',
         [
           ListTile(
-            title: SelectableText(_title(task)),
-            subtitle: SelectableText(
+            title: ReadableText(_title(task)),
+            subtitle: ReadableText(
               [
                 '任务 · ${idOf(task)}',
                 '项目 · ${person(project)}',
@@ -267,7 +353,7 @@ class _TaskDetailsState extends State<TaskDetails> {
                   '仓库 · ${resource['root']}',
                   '文件 · ${task['path']}',
                 ],
-                '进度 · ${task['progress']}',
+                '进度 · ${_progressOf(task)}',
               ].join('\n'),
             ),
           ),
@@ -280,27 +366,14 @@ class _TaskDetailsState extends State<TaskDetails> {
             ),
         ],
       ),
-      if (state == 'unknown')
-        Section(
-          '等待人工核对',
-          const [],
-          note: '请核实执行机和模型记录。不会自动重试。',
-          actions: [
-            if (mine || project['role'] == 'owner')
-              OutlinedButton(
-                onPressed: () => resolve(task),
-                child: const Text('核对结果'),
-              ),
-          ],
-        ),
-      if (task['redacted'] == true) const Blank('来源已变化或不可见，已隐藏执行资料。'),
+      if (state == 'unknown') reconciliation(task),
       if (mine && state == 'waiting' && approval != null)
         Section(
           '待审批的模型调用',
           [
             Padding(
               padding: const EdgeInsets.all(16),
-              child: SelectableText(
+              child: ReadableText(
                 '${operationText(approval['operation'])}\n审批摘要 · ${approval['digest']}',
               ),
             ),
@@ -323,7 +396,7 @@ class _TaskDetailsState extends State<TaskDetails> {
           [
             Padding(
               padding: const EdgeInsets.all(16),
-              child: SelectableText(task['result']),
+              child: ReadableText(task['result']),
             ),
           ],
           actions: [
@@ -342,7 +415,7 @@ class _TaskDetailsState extends State<TaskDetails> {
               title: Text(
                 '#${source['seq']} · v${source['version']} · ${agents[source['author_id']] ?? source['author_id']}',
               ),
-              subtitle: SelectableText(source['text']),
+              subtitle: ReadableText(source['text']),
             ),
         ]),
     ]);
