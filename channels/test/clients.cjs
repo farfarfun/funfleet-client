@@ -198,6 +198,15 @@ async function verify(browser) {
       assert.ok(await page.evaluate(() => !localStorage.length && !sessionStorage.length))
     }
     await verifyFlutter(browser, ids)
+    stage = 'conceal a paused channel and recheck before resume'
+    await web(TEST_ALICE, 'POST', '/channels/admin', { app: 'ding', paused: true })
+    await ding.locator('#chat').waitFor({ state: 'hidden' })
+    assert.equal(await ding.locator('#messages .body').count(), 0)
+    assert.ok(await ding.locator('#logout').isVisible())
+    assert.equal(await tg.locator('#messages .body').count(), 3)
+    await web(TEST_ALICE, 'POST', '/channels/admin', { app: 'ding', paused: false })
+    await ding.locator('#messages .body').nth(2).waitFor()
+    assert.deepEqual(await ding.locator('#messages .body').allTextContents(), transcript)
     stage = 'remove member during background'
     wx.onHide()
     const room = await web(TEST_ALICE, 'GET', '/conversations/' + ROOM_ID)

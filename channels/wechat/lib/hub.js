@@ -59,6 +59,7 @@ class Hub {
       const code = err && err.status
       if (code === 401) this.reset()
       if (code === 403 || code === 404) this.clearRoom()
+      if (code === 503 && this.session) this.conceal()
       const error = {
         400: '请检查输入后重试。',
         401: '登录已过期或未通过验证，请重新打开应用完成配对。',
@@ -123,6 +124,10 @@ class Hub {
     this.epoch++
     clearInterval(this.timer)
     this.running = false
+    this.conceal()
+  }
+
+  conceal() {
     if (this.ui.room) this.resume = { id: this.ui.room.id, generation: this.ui.room.generation }
     // Show nothing from the previous screen until membership is checked again.
     this.patch(Object.assign(empty(), { signed: !!this.session }))
