@@ -74,7 +74,11 @@ function roomIdentity(room) {
   label.append(node('small', '会话 ID · ' + room.id, 'room-id'))
   return label
 }
-const chat = new window.FunFleetHub(params.get('app') || '', transport, render, params.get('invite'))
+const chat = new window.FunFleetHub(params.get('app') || '', transport, render, params.get('invite'),
+  () => byId('text').value || byId('topic').value)
+const review = node('section')
+review.setAttribute('aria-live', 'polite')
+byId('send').before(review)
 if (params.has('invite')) {
   params.delete('invite')
   const url = new URL(location.href)
@@ -228,10 +232,20 @@ function render(ui) {
   byId('agents').value = ui.mention
   byId('reply').hidden = !ui.reply
   byId('reply').textContent = ui.reply ? '回复 #' + ui.reply.seq + ' · 取消' : ''
+  if (changed('review', ui.review)) {
+    review.replaceChildren()
+    if (ui.review) {
+      const { id, text } = ui.review
+      const roster = node('p', text, 'roster')
+      roster.tabIndex = 0
+      review.append(roster, action('已核对，继续编辑', () => chat.acknowledge(id)))
+    }
+  }
   byId('send').textContent = ui.hasRetry ? '原样重试' : '发送'
   byId('text').required = !ui.hasRetry
   if (changed('messages', ui.messages)) transcript(ui)
   for (const button of document.querySelectorAll('button')) button.disabled = ui.busy
+  byId('send').disabled = ui.busy || !!ui.review
 }
 byId('start').onclick = () => {
   if (!telegramAttempted) return chat.pair(grant)

@@ -61,5 +61,7 @@ button:focus-visible, input:focus, textarea:focus, select:focus { outline: 3px s
 #composer .row > * { min-width: 0; flex: 1; }
 #composer textarea { display: block; resize: vertical; width: 100%; margin: 10px 0; }
 #composer .primary { width: 100%; }
+#composer .roster { white-space: pre-wrap; max-height: 25vh; overflow-y: auto; }
+#composer section button { margin-bottom: 10px; }
 #reply { margin-bottom: 10px; }
 #pending button, #challenge button, #invitation button { margin: 6px 8px 6px 0; }

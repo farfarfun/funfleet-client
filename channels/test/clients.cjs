@@ -424,6 +424,7 @@ async function verifyGuestMentions(wx, tg, ding) {
   await tg.locator('#back').click()
   await open(tg)
   await tg.locator('#agents').selectOption({ value: agent.id })
+  await tg.locator('#text').fill(privateDraft)
   stage = 'adding a guest removes a private selection from the owner’s Telegram session'
   const invitation = await web(TEST_ALICE, 'POST', path + '/invites', { version: room.version })
   const joined = await web(TEST_BOB, 'POST', '/conversations/invites/accept', { token: invitation.token })
@@ -431,6 +432,15 @@ async function verifyGuestMentions(wx, tg, ding) {
   await tg.locator('#policy').filter({ hasText: '含访客' }).waitFor()
   assert.ok(await tg.locator('#agents').isHidden())
   assert.equal(await tg.locator('#agents').inputValue(), '')
+  stage = 'Telegram keeps the unsent draft private on automatic guest admission'
+  const guest = joined.members.find(m => m.guest)
+  assert.ok((await tg.locator('.roster').textContent()).includes('访客 · bob · ' + guest.id))
+  assert.ok(await tg.locator('#send').isDisabled())
+  await tg.locator('#composer').evaluate(form => form.requestSubmit())
+  assert.equal(await tg.locator('#text').inputValue(), privateDraft)
+  await tg.getByRole('button', { name: '已核对，继续编辑' }).click()
+  assert.ok(await tg.locator('#send').isEnabled())
+  await tg.locator('#text').fill('')
   await open(ding)
   assert.ok(await ding.locator('#agents').isHidden())
   wx.open({ currentTarget: { dataset: { id: room.id } } })
@@ -468,6 +478,7 @@ async function verifyGuestMentions(wx, tg, ding) {
   assert.deepEqual(wx.hub.retry.request.mentions, [])
   const policy = '/projects/' + project.id + '/model-policy'
   const current = await web(TEST_ALICE, 'GET', policy)
+  await ding.locator('#text').fill(privateDraft)
   await web(TEST_ALICE, 'POST', policy, {
     version: current.version, models: current.models, discussion_origin: current.gateway,
     runner_origins: [], allow_guests: false,
@@ -480,6 +491,9 @@ async function verifyGuestMentions(wx, tg, ding) {
   await tg.locator('#agents').waitFor()
   await ding.locator('#policy').filter({ hasText: '当前账号无法发起' }).waitFor()
   assert.ok(await ding.locator('#agents').isHidden())
+  assert.ok(await ding.locator('#send').isDisabled())
+  assert.ok((await ding.locator('.roster').textContent()).includes('当前账号无法发起'))
+  assert.equal(await ding.locator('#text').inputValue(), privateDraft)
   wx.open({ currentTarget: { dataset: { id: room.id } } })
   await wait(wx, hud => hud.room && hud.room.can_discuss === false)
   assert.equal(wx.data.hud.agents.length, 0)
@@ -497,6 +511,24 @@ async function verifyGuestMentions(wx, tg, ding) {
   assert.equal(wx.messageAttempts.length, attempts + 1)
   assert.equal(wx.messageAttempts.at(-1).room_version, version)
   assert.deepEqual((await web(TEST_ALICE, 'GET', path + '/messages')).messages, [])
+  stage = 'WeChat requires the latest roster before sending an edited draft'
+  const acknowledge = id => wx.acknowledge({ currentTarget: { dataset: { review: id } } })
+  const oldReview = wx.data.hud.review.id
+  const update = await web(TEST_ALICE, 'PATCH', path, { version: wx.data.hud.room.version, external: 'notice' })
+  wx.refresh()
+  await wait(wx, hud => hud.review && hud.review.text.includes('外发仅提醒'))
+  acknowledge(oldReview)
+  wx.send()
+  assert.equal(wx.messageAttempts.length, attempts + 1)
+  assert.ok(wx.data.hud.review.text.includes(guest.id))
+  acknowledge(wx.data.hud.review.id)
+  assert.equal(wx.data.text, '核对后再发')
+  assert.deepEqual((await web(TEST_ALICE, 'GET', path + '/messages')).messages, [])
+  wx.send()
+  await wait(wx, hud => hud.messages.length === 1)
+  assert.equal(wx.messageAttempts.at(-1).room_version, update.version)
+  assert.equal(wx.data.hud.messages[0].text, '核对后再发')
+  assert.equal(wx.data.text, '')
 }
 
 async function verify(browser) {

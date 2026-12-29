@@ -73,7 +73,7 @@ Page({
       })
       this.setData({ hud: view, agents,
         agent: (agents.find(a => a.id === hud.mention) || agents[0]).name })
-    }, query.invite)
+    }, query.invite, () => this.data.text || this.data.topic)
     this.hub.patch({})
   },
   onShow() { if (this.hub) this.hub.show() },
@@ -114,6 +114,7 @@ Page({
   input(event) { this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },
   reply(event) { this.hub.reply(event.currentTarget.dataset.id) },
   mention(event) { this.hub.patch({ mention: this.data.agents[event.detail.value].id }) },
+  acknowledge(event) { this.hub.acknowledge(Number(event.currentTarget.dataset.review)) },
   send() {
     this.hub.send(this.data.text, this.data.topic, () => {
       this.anchors.length = 0

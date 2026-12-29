@@ -29,14 +29,15 @@ const empty = () => ({
   rooms: [], room: null, messages: [], more: false, pending: [], selected: null,
   reply: null, mention: '', agents: [], invitations: [], invitation: null, share: '', notice: null,
   code: '', account: '', approval: null, signed: false, name: '', template: '',
-  error: '', note: '', busy: false, canInvite: false, hasRetry: false,
+  error: '', note: '', busy: false, canInvite: false, hasRetry: false, review: null,
 })
 
 class Hub {
-  constructor(app, transport, render, invitation) {
+  constructor(app, transport, render, invitation, hasDraft) {
     this.app = app
     this.transport = transport
     this.render = render
+    this.hasDraft = hasDraft
     // A shared link is untrusted. Never put arbitrary query text on the
     // clipboard when the user asks for a Hub invitation.
     this.invitation = typeof invitation === 'string' && /^[a-f0-9]{64}$/.test(invitation) ? invitation : ''
@@ -131,7 +132,7 @@ class Hub {
     this.after = 0
     this.patch({
       room: null, messages: [], agents: [], more: false, share: '', notice: null,
-      selected: null, mention: '', reply: null, canInvite: false, hasRetry: false,
+      selected: null, mention: '', reply: null, canInvite: false, hasRetry: false, review: null,
     })
   }
 
@@ -281,9 +282,12 @@ class Hub {
   async load(room) {
     const page = await this.request('GET', path(room.id) + '/messages?limit=40')
     if (page.generation !== room.generation) { this.clearRoom(); return }
+    const old = this.ui.room
+    const changed = old && (old.version !== room.version || guestAccess(old) !== guestAccess(room))
     this.after = page.seq
     this.patch({
       room, messages: page.messages, more: page.more, agents: mentionable(room),
+      review: changed && !this.retry && this.hasDraft() ? this.audience(room) : this.ui.review,
       canInvite: room.kind === 'group' && room.owner_id === this.session.user_id,
       reply: null, mention: '', share: '', notice: null,
     })
@@ -332,9 +336,21 @@ class Hub {
     this.patch({ reply: this.ui.messages.find(m => m.id === id && !m.withdrawn) || null })
   }
 
+  audience(room) {
+    const members = room.members.map(m => (m.kind === 'agent' ? 'AI' : m.guest ? '访客' : '成员') +
+      ' · ' + m.name + ' · ' + m.id)
+    return { id: ++this.counter, text: '群资料已变更，请核对草稿接收人。\n' + room.name + ' · ' + room.id +
+      '\n外发' + room.policy + ' · AI 讨论' + room.discussion + '\n当前可见成员\n' + members.join('\n') }
+  }
+
+  acknowledge(id) {
+    // A tap on a previous roster must not approve a later membership change.
+    if (this.ui.review && this.ui.review.id === id && !this.ui.busy) this.patch({ review: null })
+  }
+
   send(text, topic, onAccepted) {
     const room = this.ui.room
-    if (!room || (!this.retry && !text.trim())) return
+    if (!room || this.ui.review || (!this.retry && !text.trim())) return
     if (this.retry && !text.trim()) {
       const previous = this.retry.request
       this.patch({ reply: this.ui.messages.find(m => m.id === previous.reply_to) || null,
@@ -364,12 +380,16 @@ class Hub {
         if (!this.checkRetry(current)) return
       }
       const pending = this.retry
+      const epoch = this.epoch
       try {
         await this.request('POST', path(room.id) + '/messages', pending.request)
       } catch (err) {
+        if (epoch !== this.epoch) return
         if (pending === this.retry && err && err.status === 409) {
           this.retry = null
-          this.patch({ hasRetry: false, note: '群聊或消息状态已变化。请核对群成员和发送记录，再决定是否重新发送。' })
+          this.patch({ hasRetry: false, review: this.audience(room),
+            note: '群聊或消息状态已变化。请核对群成员和发送记录，再决定是否重新发送。' })
+          await this.sync()
           return
         }
         if (pending === this.retry && err && err.status >= 400 && err.status < 500 && err.status !== 429) this.retry = null

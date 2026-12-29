@@ -102,7 +102,11 @@
           <picker wx:if="{{hud.agents.length}}" range="{{agents}}" range-key="name" bindchange="mention">@ {{agent}}</picker>
         </view>
         <textarea auto-height value="{{text}}" data-field="text" bindinput="input" maxlength="3000" placeholder="发送到 {{hud.room.name}}"/>
-        <button type="primary" bindtap="send" disabled="{{hud.busy || (!text && !hud.hasRetry)}}">{{hud.hasRetry ? '原样重试' : '发送'}}</button>
+        <block wx:if="{{hud.review}}">
+          <scroll-view scroll-y class="roster body" aria-live="polite">{{hud.review.text}}</scroll-view>
+          <button bindtap="acknowledge" data-review="{{hud.review.id}}" disabled="{{hud.busy}}">已核对，继续编辑</button>
+        </block>
+        <button type="primary" bindtap="send" disabled="{{hud.busy || hud.review || (!text && !hud.hasRetry)}}">{{hud.hasRetry ? '原样重试' : '发送'}}</button>
       </view>
     </view>
   </block>
