@@ -143,7 +143,8 @@ Future<String?> proposeTask(
     if (!current()) return null;
     final permissions = <String, Set<String>>{
       for (final agent in policies ?? const <Json>[])
-        agent['agent_id']: Set<String>.from(agent['actions']),
+        if (taskEngine(agent))
+          agent['agent_id']: Set<String>.from(agent['actions']),
     };
     final enabled = rows(project['resources'])
         .where((r) => r['enabled'] == true)
@@ -161,7 +162,10 @@ Future<String?> proposeTask(
         )
         .toList();
     final agents = rows(room['members'])
-        .where((m) => m['kind'] == 'agent' && availableFor(idOf(m)).isNotEmpty)
+        .where((m) =>
+            m['kind'] == 'agent' &&
+            taskEngine(m) &&
+            availableFor(idOf(m)).isNotEmpty)
         .toList();
     if (!context.mounted || api.closed || !current()) return null;
     if (enabled.isEmpty || agents.isEmpty || groups.isEmpty) {
@@ -170,7 +174,7 @@ Future<String?> proposeTask(
         enabled.isEmpty
             ? '请先由项目管理员登记可用执行资源。'
             : agents.isEmpty
-            ? '请将可用 AI 角色加入本群，并核对项目 AI 权限与执行资源允许的操作。'
+            ? '请将支持执行任务的 Codex 角色加入本群，并核对项目 AI 权限与执行资源允许的操作。'
             : '没有可接收任务卡片的项目群。',
       );
       return null;
@@ -203,6 +207,10 @@ Future<String?> proposeTask(
       '/conversations/${segment(idOf(room))}/agents/${segment(agentId)}/preview',
     );
     if (!context.mounted || !current()) return null;
+    if (!taskEngine(binding)) {
+      notice(context, '所选角色仅支持讨论，请改用 Codex 角色。');
+      return null;
+    }
     final available = selectableTaskSkills(binding);
     final resourceId = resources.length == 1 ? idOf(resources.single) : '';
     final preview = await editTeam(

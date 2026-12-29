@@ -178,6 +178,9 @@ class _CatalogState extends State<Catalog> {
             subtitle: Text(
               [
                 versionLabel(item),
+                  if (kind == 'agents') engineLabel(item, api.features),
+                  if (kind == 'skills' && item['required_engine'] != null)
+                    '仅 ${engineNames[item['required_engine']] ?? item['required_engine']}',
                 if (kind == 'skills' && (item['category'] ?? '') != '')
                   item['category'],
                 if ((item['description'] ?? item['persona'] ?? '') != '')
@@ -200,6 +203,7 @@ const _fieldNames = {
   'persona': '人格',
   'rules': '行为规则',
   'engine': '引擎',
+  'required_engine': '技能适用引擎',
   'model': '模型',
   'proactive': '主动参与',
   'role_id': '职业模板',
@@ -536,7 +540,7 @@ class AssetDetails extends StatelessWidget {
             if (kind == 'agents') ...[
               ListTile(
                 title: Text(
-                  '${item['avatar'] ?? ''} Codex · ${item['model'] == '' ? '未指定模型' : item['model'] ?? '未指定模型'}',
+                  '${item['avatar'] ?? ''} ${engineLabel(item, api.features)} · ${item['model'] == '' ? '未指定模型' : item['model'] ?? '未指定模型'}',
                 ),
                 subtitle: Text(
                   item['proactive'] == true ? '允许主动参与' : '仅接受邀请或提及',
@@ -598,6 +602,15 @@ class AssetDetails extends StatelessWidget {
                 ListTile(
                   title: const Text('按需加载触发词'),
                   subtitle: ReadableText((item['triggers'] as List).join('\n')),
+                ),
+              if (item.containsKey('required_engine'))
+                ListTile(
+                  title: const Text('技能适用引擎'),
+                  subtitle: Text(
+                    item['required_engine'] == null
+                        ? '通用'
+                        : engineNames[item['required_engine']] ?? item['required_engine'],
+                  ),
                 ),
               ListTile(
                 title: Text(skillSources[item['source']] ?? '来源'),

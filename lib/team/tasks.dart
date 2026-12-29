@@ -11,6 +11,8 @@ const taskActions = {'read': '只读评审', 'write': '生成隔离修改副本'
 
 List<String> taskAgentOverview(Json snapshot) => [
   '执行角色 · ${person(snapshot)} · v${snapshot['version']}',
+  if (snapshot['engine'] != null)
+    '引擎 · ${engineNames[snapshot['engine']] ?? snapshot['engine']}',
   '模型 · ${snapshot['model']}',
   if (rows(snapshot['skills']).isEmpty) '未绑定技能。',
   for (final skill in rows(snapshot['skills']))

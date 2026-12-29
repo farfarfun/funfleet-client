@@ -13,6 +13,12 @@ const projectAgentActions = {
   'write': '生成修改差异',
 };
 
+Map<String, String> actionsForAgent(Json agent) => {
+  for (final action in projectAgentActions.entries)
+    if (taskEngine(agent) || !const ['read', 'write'].contains(action.key))
+      action.key: action.value,
+};
+
 Json projectAgentInput(
   Json agent,
   Json values,
@@ -22,7 +28,7 @@ Json projectAgentInput(
 ) {
   final actions = List<String>.from(values['actions']);
   final ids = List<String>.from(values['pins'] ?? []);
-  if (!actions.every(projectAgentActions.containsKey) ||
+  if (!actions.every(actionsForAgent(agent).containsKey) ||
       actions.toSet().length != actions.length) {
     throw const FormatException('请重新核对允许的操作。');
   }
@@ -43,6 +49,10 @@ Json projectAgentInput(
     throw const FormatException('仅能添加本项目已发布且角色尚未绑定的技能。');
   }
   final pins = selectedPins(values);
+  for (final pin in pins) {
+    final skill = skills.firstWhere((s) => idOf(s) == idOf(pin));
+    checkSkillEngine(skill, pin['version'], agent['engine'] ?? 'codex');
+  }
   final previous = rows(agent['skills']);
   final existingActions = List<String>.from(agent['actions']);
   if (actions.length == existingActions.length &&
@@ -90,6 +100,7 @@ class _ProjectAgentsState extends State<ProjectAgents> {
               (a) =>
                   a['agent_id'] == previous['agent_id'] &&
                   a['version'] == previous['version'] &&
+                  a['engine'] == previous['engine'] &&
                   a['agent_version'] == previous['agent_version'],
             ))) {
       reviewing = null;
@@ -110,6 +121,8 @@ class _ProjectAgentsState extends State<ProjectAgents> {
                 'enabled',
                 'archived',
                 'published_version',
+                'version',
+                'required_engine',
               ])
                 key: s[key],
             },
@@ -135,7 +148,8 @@ class _ProjectAgentsState extends State<ProjectAgents> {
     try {
       final role = await api.get('/agents/${segment(agent['agent_id'])}');
       if (!mounted || api.closed || reviewing != agent) return;
-      if (role['version'] != agent['agent_version']) {
+      if (role['version'] != agent['agent_version'] ||
+          (role['engine'] ?? 'codex') != (agent['engine'] ?? 'codex')) {
         api.refresh();
         throw const FormatException('角色已更新，请重新打开设置。');
       }
@@ -152,7 +166,7 @@ class _ProjectAgentsState extends State<ProjectAgents> {
             '允许的操作',
             multiple: true,
             initial: agent['actions'],
-            choices: projectAgentActions,
+            choices: actionsForAgent(agent),
             hint: '取消所有操作并清空项目技能，可在此项目停用该角色。',
           ),
           ...pinFields(
@@ -185,11 +199,11 @@ class _ProjectAgentsState extends State<ProjectAgents> {
         '${disable ? '停用' : '恢复'}「${agent['name']}」？',
         disable
             ? '将清空该角色的项目技能，并停止在此项目中讨论和执行任务。其他项目不受影响。'
-            : '将清空该角色的项目技能，并恢复全部五种操作。实际调用仍需群、用户和资源授权。',
+            : '将清空该角色的项目技能，并恢复当前引擎支持的操作。实际调用仍需群、用户和资源授权。',
         () => save({
           'agent_id': agent['agent_id'],
           'version': agent['version'],
-          'actions': disable ? <String>[] : projectAgentActions.keys.toList(),
+          'actions': disable ? <String>[] : actionsForAgent(agent).keys.toList(),
           'skills': [],
         }),
         action: disable ? '确认停用' : '恢复默认',
@@ -253,10 +267,13 @@ class _ProjectAgentsState extends State<ProjectAgents> {
     Map<String, String> names,
     bool manager,
   ) {
-    final actions = List<String>.from(agent['actions']);
+    final available = actionsForAgent(agent);
+    final actions = List<String>.from(agent['actions'])
+        .where(available.containsKey)
+        .toList();
     final pins = rows(agent['skills']);
     final defaults =
-        actions.toSet().containsAll(projectAgentActions.keys) && pins.isEmpty;
+        actions.toSet().containsAll(available.keys) && pins.isEmpty;
     return Section(
       agent['name'],
       [
@@ -277,7 +294,7 @@ class _ProjectAgentsState extends State<ProjectAgents> {
             ),
           ),
       ],
-      note: '${assetScopes[agent['scope']]} · ${shortId(agent['agent_id'])} · 角色 v${agent['agent_version']} · ${defaults ? '默认权限' : '配置 v${agent['version']}'}',
+      note: '${assetScopes[agent['scope']]} · ${shortId(agent['agent_id'])} · ${engineLabel(agent, api.features)} · 角色 v${agent['agent_version']} · ${defaults ? '默认权限' : '配置 v${agent['version']}'}',
       actions: [
         if (manager) ...[
           TextButton(

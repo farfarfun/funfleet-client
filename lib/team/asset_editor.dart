@@ -8,6 +8,61 @@ import 'common.dart';
 
 const assetNames = {'agents': 'AI 角色', 'roles': '职业模板', 'skills': '技能'};
 const assetScopes = {'personal': '个人', 'space': '空间', 'project': '项目'};
+const engineNames = {'codex': 'Codex', 'chat': 'Chat Completions'};
+
+bool taskEngine(Json agent) => (agent['engine'] ?? 'codex') == 'codex';
+
+Map<String, String> availableEngines(Json features) => {
+  'codex': engineNames['codex']!,
+  if (features['engines'] is List && features['engines'].contains('chat'))
+    'chat': 'Chat Completions · 仅讨论',
+};
+
+String engineLabel(Json agent, Json features) {
+  final engine = agent['engine'] ?? 'codex';
+  return availableEngines(features)[engine] ??
+      '${engineNames[engine] ?? engine} · 未启用';
+}
+
+List<Field> engineFields(Json? current, Json features) {
+  final previous = current?['engine'] ?? 'codex';
+  final choices = availableEngines(features);
+  final enabled = choices.containsKey(previous);
+  return [
+    Field(
+      'engine',
+      '引擎',
+      required: true,
+      initial: enabled ? previous : '',
+      choices: choices,
+      hint: !enabled
+          ? '当前引擎「${engineNames[previous] ?? previous}」未启用。请选择可用引擎，取消编辑可保留原配置。'
+          : choices.containsKey('chat')
+          ? 'Chat Completions 仅用于纯文本讨论，完整回复一次送达。执行项目任务需使用 Codex。'
+          : '当前站点仅启用 Codex。',
+    ),
+    if (current != null)
+      Field(
+        'confirm_engine',
+        '确认切换引擎并重新核对技能和项目授权',
+        initial: false,
+        when: (v) => v['engine'] != '' && v['engine'] != previous,
+        hint: '切换会中断相关讨论并影响待执行的任务。切换后请重新核对各项目的操作权限。',
+      ),
+  ];
+}
+
+void checkSkillEngine(Json skill, int version, String engine) {
+  // A newer draft can require a different engine from the reviewed pin.
+  if (skill['version'] != version) return;
+  final required = skill['required_engine'];
+  if (required != null && required != engine) {
+    throw FormatException(
+      '「${labelOf(skill)}」v$version 仅支持 ${engineNames[required] ?? required}。请移除该绑定或更换引擎。',
+    );
+  }
+}
+
 const skillSources = {'local': '本地文件', 'manual': '手动编写', 'git': 'Git 固定提交'};
 const skillPolicies = {'manual': '手动', 'demand': '按需', 'always': '常驻'};
 const skillReasons = {
@@ -99,7 +154,12 @@ List<Field> pinFields(
         choices: {
           if (choices[id] != null)
             '${choices[id]!['published_version']}':
-                'v${choices[id]!['published_version']} · 最新发布',
+                [
+                  'v${choices[id]!['published_version']} · 最新发布',
+                  if (choices[id]!['version'] == choices[id]!['published_version'] &&
+                      choices[id]!['required_engine'] != null)
+                    '仅 ${engineNames[choices[id]!['required_engine']] ?? choices[id]!['required_engine']}',
+                ].join(' · '),
           if (existing[id] != null)
             '${existing[id]!['version']}':
                 'v${existing[id]!['version']} · 当前绑定',
@@ -141,6 +201,9 @@ void checkBindings(Json values, Json? current, List<Json> skills) {
     };
     if (!valid)
       throw FormatException('「${labelOf(skill)}」与当前范围不匹配。请选择空间技能或同范围的技能。');
+    if (values['engine'] is String) {
+      checkSkillEngine(skill, int.parse(values['version:$id']), values['engine']);
+    }
   }
 }
 
@@ -190,6 +253,7 @@ Json assetInput(
   Json? current,
   Json? template,
   String source = 'manual',
+  Json features = const {},
 }) {
   final result = <String, dynamic>{
     'name': values['name'],
@@ -239,6 +303,18 @@ Json assetInput(
       });
     }
   } else {
+    if (kind == 'agents' && values.containsKey('engine')) {
+      final engine = values['engine'];
+      if (!availableEngines(features).containsKey(engine)) {
+        throw const FormatException('所选引擎未启用，请核对站点设置。');
+      }
+      if (current != null &&
+          engine != (current['engine'] ?? 'codex') &&
+          values['confirm_engine'] != true) {
+        throw const FormatException('请确认切换引擎。');
+      }
+      result['engine'] = engine;
+    }
     result.addAll({
       'persona': values['persona'],
       'rules': values['rules'],
@@ -428,6 +504,7 @@ Future<Json?> editAsset(
               required: true,
               initial: content,
               lines: 8,
+              hint: '默认适用于所有引擎。可在文件头中用 engine 字段限定为 codex 或 chat。',
             ),
         ] else ...[
           if (kind == 'agents') ...[
@@ -437,11 +514,12 @@ Future<Json?> editAsset(
               initial: current?['avatar'] ?? '',
               hint: '可使用表情，不接受外部图片地址。',
             ),
+            ...engineFields(current, api.features),
             Field(
               'model',
               '模型偏好',
               initial: current?['model'] ?? '',
-              hint: 'Codex 模型名称。留空时由 Hub 选择允许的默认模型。',
+              hint: '填写当前网关允许的模型名称。留空时使用 Hub 的默认模型。',
             ),
           ],
           Field('persona', '人格与职责', initial: seed['persona'] ?? '', lines: 3),
@@ -469,6 +547,7 @@ Future<Json?> editAsset(
           current: current,
           template: template,
           source: source,
+          features: api.features,
         );
         if (current == null) return api.post('/$kind', data);
         try {
