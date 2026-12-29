@@ -183,6 +183,7 @@ class _WriteReviewState extends State<WriteReview> {
     loaded = true;
     final current = tasks.where((t) => t['id'] == selected).firstOrNull;
     if (current == null ||
+        current['state'] == 'review' && current['decision'] != null ||
         current['state'] != 'review' && current['state'] != 'kept') {
       open(current?['id']);
     }
@@ -259,6 +260,8 @@ class _WriteReviewState extends State<WriteReview> {
     'claimed' => '执行机已领取',
     'running' => '正在修改副本',
     'stopping' => '停止中，尚未确认进程退出',
+    'review' when task['decision'] == 'discard' => '已请求丢弃，等待执行机确认',
+    'review' when task['decision'] == 'keep' => '已请求保留，等待执行机确认',
     'review' => '已退出，待审阅副本',
     'kept' => '已保留副本',
     'discarded' => '已丢弃副本',
@@ -335,6 +338,7 @@ class _WriteReviewState extends State<WriteReview> {
   List<Widget> details(Map task) {
     final scope = task['scope'];
     final state = task['state'];
+    final decision = task['decision'];
     final dirty = task['dirty'] ?? preparedDirty[task['id']];
     final expires = DateTime.fromMillisecondsSinceEpoch(task['expires'] * 1000);
     return [
@@ -380,10 +384,18 @@ class _WriteReviewState extends State<WriteReview> {
                 state == 'requested' || state == 'approved' ? '撤销申请' : '停止写入',
               ),
             ),
-          if (state == 'review' || state == 'kept')
+          if (state == 'review' && decision == null || state == 'kept')
             OutlinedButton(
               onPressed: ready && online ? () => diff(task) : null,
               child: const Text('查看差异'),
+            ),
+          if (state == 'review' &&
+              (decision == 'keep' || decision == 'discard'))
+            OutlinedButton(
+              onPressed: ready && online
+                  ? () => update(task, 'resolve', decision)
+                  : null,
+              child: Text(decision == 'keep' ? '重试保留' : '重试丢弃'),
             ),
         ],
       ),

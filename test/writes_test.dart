@@ -223,6 +223,11 @@ void main() {
             case 'resolve':
               expectSync(task['state'], 'review');
               actions.add(body['action']);
+              if (task['decision'] == null) {
+                task['decision'] = body['action'];
+                throw TimeoutException('decision stored, reply lost');
+              }
+              expectSync(body['action'], task['decision']);
               task['state'] = body['action'] == 'discard'
                   ? 'discarded'
                   : 'kept';
@@ -305,20 +310,26 @@ void main() {
             await tap(tester, find.text('丢弃副本'));
             expect(actions, isEmpty);
             await tap(tester, find.text('确认丢弃'), twice: true);
-            expect(find.text('已丢弃副本'), findsOneWidget);
-            await tap(tester, find.byTooltip('返回写入记录'));
           } else {
             expect(find.textContaining('基线冲突'), findsOneWidget);
             expect(selectable('+new'), findsOneWidget);
             await tap(tester, find.text('保留副本'), twice: true);
-            expect(find.text('已保留副本'), findsOneWidget);
           }
+          expect(find.textContaining('请求超时'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+          await show();
+          await tap(tester, find.textContaining(discard ? '已请求丢弃' : '已请求保留'));
+          expect(find.text('查看差异'), findsNothing);
+          expect(find.text(discard ? '重试保留' : '重试丢弃'), findsNothing);
+          await tap(tester, find.text(discard ? '重试丢弃' : '重试保留'), twice: true);
+          expect(find.text(discard ? '已丢弃副本' : '已保留副本'), findsOneWidget);
+          await tap(tester, find.byTooltip('返回写入记录'));
         }
         expect(ids.toSet(), hasLength(2));
         expect(preparations, 2);
         expect(approvals, 2);
         expect(stops, 1);
-        expect(actions, ['discard', 'keep']);
+        expect(actions, ['discard', 'discard', 'keep', 'keep']);
         await tester.pumpWidget(const SizedBox());
         await show();
         await tap(tester, find.textContaining('已保留副本'));
