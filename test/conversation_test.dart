@@ -1425,6 +1425,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     String? displayName, summary;
     var dismissed = false;
+    var unlinked = false;
     var tier = "fast";
     var reopened = false;
     var restarts = 0;
@@ -1517,6 +1518,15 @@ void main() {
       if (request.url.path == '/api/sessions/root/pin' &&
           request.method == 'PUT') {
         global = jsonDecode(request.body)['mode'] == 'global';
+        return http.Response('{"ok":true}', 200);
+      }
+      if (request.url.path == '/api/sessions/root/external-refs/primary') {
+        expectSync(request.method, 'PUT');
+        expectSync(jsonDecode(request.body), {
+          'expected': 'https://github.com/owner/repo/pull/8',
+          'input': null,
+        });
+        unlinked = true;
         return http.Response('{"ok":true}', 200);
       }
       if (request.url.path == '/api/sessions/root/summary' &&
@@ -1619,14 +1629,15 @@ void main() {
               'globalPinned': global ? 1 : 0,
               'metadata': {
                 'externalRefs': [
-                  {
-                    'kind': 'github_pr',
-                    'role': 'primary',
-                    'source': 'agent',
-                    'repo': 'owner/repo',
-                    'number': 8,
-                    'url': 'https://github.com/owner/repo/pull/8',
-                  },
+                  if (!unlinked)
+                    {
+                      'kind': 'github_pr',
+                      'role': 'primary',
+                      'source': 'agent',
+                      'repo': 'owner/repo',
+                      'number': 8,
+                      'url': 'https://github.com/owner/repo/pull/8',
+                    },
                 ],
                 'titleLocked': true,
                 'titleLockSource': manualLock ? 'user' : 'name_once',
@@ -1706,6 +1717,23 @@ void main() {
       expect(find.byType(SelectableText), findsWidgets);
       await tester.tap(find.widgetWithText(TextButton, '关闭'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('会话操作'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('编辑 GitHub PR 关联'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑 GitHub PR 关联'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        '',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(unlinked, true);
+      expect(find.text('owner/repo#8'), findsNothing);
       expect(displayName, 'Builder');
       expect(find.text('Builder · alpha'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('会话操作'));

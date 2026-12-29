@@ -3172,6 +3172,50 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         'mode': op.substring(4),
       }, pin: true);
     }
+    if (op == 'pr') {
+      final refs = item['metadata']['externalRefs'] as List;
+      final previous =
+          refs.where((v) => v['role'] == 'primary').firstOrNull?['url']
+              as String?;
+      final uri = endpoint('fleet').resolve(
+        '/api/sessions/${Uri.encodeComponent(item['thread'])}/external-refs/primary',
+      );
+      final auth = headers;
+      final scope = readPrefix;
+      bool current() =>
+          mounted &&
+          connected &&
+          scope == readPrefix &&
+          headers['Authorization'] == auth['Authorization'];
+      final value = await editLabel(
+        'GitHub PR 链接或 owner/repo#编号（留空解除）',
+        previous ?? '',
+        512,
+      );
+      if (value == null || value == (previous ?? '') || !current()) return;
+      var error = '保存失败，请检查 PR 格式和 Hub 关联设置。';
+      try {
+        final response = await client
+            .put(
+              uri,
+              headers: auth,
+              body: jsonEncode({
+                'expected': previous,
+                'input': value.isEmpty ? null : value,
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+        if (!current()) return;
+        if (response.statusCode == 200) return refresh();
+        if (response.statusCode == 409) {
+          error = 'PR 关联已变化，请刷新后重试。';
+        }
+      } catch (_) {}
+      if (current())
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
     if (op == 'summary') {
       return patchLabel(
         '/api/sessions/${Uri.encodeComponent(item['thread'])}/summary',
@@ -4575,7 +4619,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       contentPadding: EdgeInsets.zero,
                       title: const Text('允许关联 GitHub PR'),
                       subtitle: const Text(
-                        '允许各空间的运行中任务关联自身会话。仅保存链接，不访问 GitHub。',
+                        '允许用户关联会话，运行中任务可关联自身会话。仅保存链接，不访问 GitHub。',
                       ),
                       value: linkPr,
                       onChanged: editable
@@ -5583,6 +5627,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'suggest',
                           child: Text('生成标题建议'),
+                        ),
+                      if (s['metadata']?['externalRefs'] is List)
+                        const PopupMenuItem(
+                          value: 'pr',
+                          child: Text('编辑 GitHub PR 关联'),
                         ),
                       if (s['metadata']?.containsKey('summary') == true)
                         const PopupMenuItem(
