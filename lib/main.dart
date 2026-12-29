@@ -561,6 +561,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'kimi' => 'Kimi',
       'grok' => 'Grok',
       'dsh' => 'DSH',
+      'copilot' => 'Copilot',
       _ => 'Claude',
     };
     final aliasCatalog = const [
@@ -568,6 +569,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'opencode',
       'grok',
       'dsh',
+      'copilot',
     ].contains(kind);
     final catalogMachine =
         (kind == 'pi' ||

@@ -105,6 +105,7 @@ void main() {
       final alias = const {
         '/api/machines/alpha/kimi-models': 'local-alias',
         '/api/machines/alpha/dsh-models': '["deepseek","demo"]',
+        '/api/machines/alpha/copilot-models': 'provider/copilot',
         '/api/machines/alpha/grok-models': 'local-grok',
         '/api/machines/alpha/opencode-models': 'provider/demo',
       }[request.url.path];
@@ -492,6 +493,7 @@ void main() {
               'kimiModels': 1,
               'grokModels': 1,
               'dshModels': 1,
+              'copilotModels': 1,
               'worktrees': 1,
               'codexModels': ['gpt-5.4'],
               'codexCatalog': [
@@ -508,7 +510,13 @@ void main() {
                 'codex',
                 'opencode',
                 'pi',
-                if (extraAgentsAvailable) ...['claude', 'kimi', 'grok', 'dsh'],
+                if (extraAgentsAvailable) ...[
+                  'claude',
+                  'kimi',
+                  'grok',
+                  'dsh',
+                  'copilot',
+                ],
               ],
               'toolApprovalAgents': ['opencode'],
             },
@@ -1253,6 +1261,7 @@ void main() {
       for (final (agent, label, model) in const [
         ('kimi', 'Kimi', 'local-alias'),
         ('grok', 'Grok', 'local-grok'),
+        ('copilot', 'Copilot', 'provider/copilot'),
         ('dsh', 'DSH', '["deepseek","demo"]'),
         ('opencode', 'OpenCode', 'provider/demo'),
       ]) {
