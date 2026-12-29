@@ -247,6 +247,22 @@ void main() {
           200,
         );
       }
+      if (request.url.path == '/api/machines/alpha/usage-query/settings') {
+        if (request.method == 'PUT') {
+          expectSync(jsonDecode(request.body), {
+            'agent': 'kimi',
+            'templateId': 'kimi-coding-plan',
+            'template': {'id': 'kimi-coding-plan'},
+            'enabled': false,
+          });
+          return http.Response('{"enabled":false}', 200);
+        }
+        expectSync(request.url.queryParameters['agent'], 'kimi');
+        return http.Response(
+          '{"enabled":true,"templateId":"kimi-coding-plan","template":{"id":"kimi-coding-plan"}}',
+          200,
+        );
+      }
       if (request.url.path == '/api/usage/quotas') {
         expectSync(request.url.queryParameters['refresh'], '1');
         return http.Response(
@@ -507,6 +523,7 @@ void main() {
               'project': 1,
               'opencodeModels': 1,
               'kimiModels': 1,
+              'kimiQuota': 1,
               'grokModels': 1,
               'antigravityModels': 1,
               'dshModels': 1,
@@ -970,6 +987,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('按日期（Asia/Shanghai）'), findsOneWidget);
       expect(find.textContaining('剩余 75%'), findsNothing);
+      await tester.ensureVisible(find.text('alpha · Kimi 配额设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('alpha · Kimi 配额设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('停用 Kimi 配额查询'));
+      await tester.pumpAndSettle();
+      expect(find.text('已停用 Kimi 配额查询'), findsOneWidget);
       await tester.ensureVisible(find.text('查询账户配额'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('查询账户配额'));

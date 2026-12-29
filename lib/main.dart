@@ -4848,6 +4848,77 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     }
   }
 
+  Future<bool> configureKimiQuota(String machine) async {
+    final auth = headers;
+    final scope = readPrefix;
+    final uri = endpoint('fleet').resolve(
+      '/api/machines/${Uri.encodeComponent(machine)}/usage-query/settings',
+    );
+    bool current() =>
+        mounted &&
+        connected &&
+        owner &&
+        readPrefix == scope &&
+        headers['Authorization'] == auth['Authorization'];
+    try {
+      final response = await client
+          .get(uri.replace(queryParameters: {'agent': 'kimi'}), headers: auth)
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) throw const FormatException();
+      final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final enabled = data['enabled'] as bool;
+      if (!current()) return false;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('$machine · Kimi Coding'),
+          content: Text(
+            enabled
+                ? '配额查询已开启。停用后不再查询这台机器的 Kimi 配额，已发出的请求可能仍会完成。'
+                : '配额查询已停用。开启后，查询账户配额时执行机会使用已配置的密钥向 Kimi 请求用量。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(enabled ? '停用 Kimi 配额查询' : '开启 Kimi 配额查询'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !current()) return false;
+      final result = await client
+          .put(
+            uri,
+            headers: auth,
+            body: jsonEncode({
+              'agent': 'kimi',
+              'templateId': data['templateId'],
+              'template': data['template'],
+              'enabled': !enabled,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (result.statusCode != 200 ||
+          jsonDecode(result.body)['enabled'] != !enabled)
+        throw const FormatException();
+      if (!current()) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(enabled ? '已停用 Kimi 配额查询' : '已开启 Kimi 配额查询')),
+      );
+      return true;
+    } catch (_) {
+      if (current())
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法确认 Kimi 配额设置，请检查执行机状态。')),
+        );
+      return false;
+    }
+  }
+
   Future<void> showUsage() async {
     Future<Map> load(String path) async {
       final response = await client
@@ -4974,6 +5045,22 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          for (final item in machines)
+                            if (owner &&
+                                item['online'] == 1 &&
+                                item['kimiQuota'] == 1)
+                              TextButton(
+                                onPressed: busy || !connected
+                                    ? null
+                                    : () async {
+                                        if (await configureKimiQuota(
+                                              item['name'],
+                                            ) &&
+                                            context.mounted)
+                                          update(() => quotas = null);
+                                      },
+                                child: Text("${item['name']} · Kimi 配额设置"),
+                              ),
                           TextButton(
                             onPressed: busy || !connected
                                 ? null
@@ -4986,7 +5073,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                             const LinearProgressIndicator()
                           else if (result.hasError)
                             const Text('无法查询配额，请检查 Hub 版本与权限。')
-                          else if (result.hasData)
+                          else if (quotas != null && result.hasData)
                             QuotaWindows(
                               result.requireData['machines'] as List,
                             ),
