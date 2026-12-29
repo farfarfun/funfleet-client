@@ -186,13 +186,14 @@ class Hub {
     const selected = this.ui.room || this.resume
     this.resume = null
     const room = selected && rooms.find(r => r.id === selected.id && r.generation === selected.generation)
-    if (selected && !room) {
+    const narrower = room && ((selected.internal && !room.internal) || room.visible_from > selected.visible_from)
+    if (narrower || (selected && !room)) {
       this.clearRoom()
-      this.patch({ note: '群成员资格已变化，已清除历史。' })
+      this.patch({ note: narrower ? '群消息可见范围已变化，请重新进入。' : '群成员资格已变化，已清除历史。' })
     }
     this.patch({ rooms, name: this.session.name, template: this.session.template || '' })
-    if (room) {
-      if (!this.ui.room || room.version !== this.ui.room.version) await this.load(room)
+    if (room && !narrower) {
+      if (!this.ui.room || room.version !== this.ui.room.version || room.internal !== this.ui.room.internal) await this.load(room)
       else if (this.after !== room.seq) await this.delta(room)
     }
     const data = await this.request('GET', '/channels/pending')
