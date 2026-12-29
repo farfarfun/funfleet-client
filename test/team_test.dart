@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funfleet_client/team/api.dart';
+import 'package:funfleet_client/team/common.dart';
+import 'package:funfleet_client/team/projects.dart';
 import 'package:funfleet_client/team/team.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -173,4 +175,88 @@ void main() {
       }),
     );
   });
+
+  testWidgets(
+    'a readable project downgrade dismisses the open runner credential',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 840);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var role = 'admin';
+      final seen = <String>[];
+      final api = TeamApi(
+        origin,
+        MockClient((request) async {
+          if (request.url.path == '/api/v2/projects/p/resources' &&
+              request.method == 'POST') {
+            return json({'token': 'single-use-credential'});
+          }
+          expect(request.url.path, '/api/v2/projects/p');
+          seen.add(role);
+          return json({
+            'id': 'p',
+            'name': 'Project',
+            'role': role,
+            'members': [],
+            'resources': [
+              if (role == 'admin')
+                {
+                  'id': 'resource',
+                  'machine': 'host',
+                  'root': '/srv/private',
+                  'enabled': true,
+                  'actions': ['read'],
+                },
+            ],
+          });
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'user'};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    openPage(context, '项目详情', ProjectDetails(api, 'p')),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('/srv/private'), findsOneWidget);
+      await tester.ensureVisible(find.text('登记资源'));
+      await tester.tap(find.text('登记资源'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'host');
+      await tester.enterText(find.byType(TextFormField).last, '/srv/second');
+      await tester.tap(find.text('登记'));
+      await tester.pumpAndSettle();
+      expect(find.text('single-use-credential'), findsOneWidget);
+      role = 'viewer';
+      api.refresh();
+      for (var i = 0; i < 20 && seen.last != role; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(seen.last, 'viewer');
+      expect(find.text('Open'), findsOneWidget);
+      expect(find.byType(ProjectDetails, skipOffstage: false), findsNothing);
+      expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
+      expect(
+        find.text('single-use-credential', skipOffstage: false),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('/srv/private', skipOffstage: false),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
 }

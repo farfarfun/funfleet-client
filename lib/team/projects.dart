@@ -49,7 +49,9 @@ Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
     note: project == null ? '用于加入当前空间。' : '加入项目「${labelOf(project)}」。',
     action: '生成邀请',
   );
-  if (context.mounted && result != null) {
+  if (context.mounted &&
+      result != null &&
+      ModalRoute.of(context)?.isActive == true) {
     await showSecret(
       context,
       '邀请码 · ${dateOf(result['expires'])} 到期',
@@ -331,11 +333,39 @@ class Projects extends StatelessWidget {
   });
 }
 
-class ProjectDetails extends StatelessWidget {
+class ProjectDetails extends StatefulWidget {
   const ProjectDetails(this.api, this.id, {super.key});
   final TeamApi api;
   final String id;
+  @override
+  State<ProjectDetails> createState() => _ProjectDetailsState();
+}
+
+class _ProjectDetailsState extends State<ProjectDetails> {
+  TeamApi get api => widget.api;
+  String get id => widget.id;
   String get path => '/projects/${segment(id)}';
+  String? role;
+  bool revoked = false;
+
+  Future<Json> load() async {
+    final next = await api.get(path);
+    // A project can remain readable after losing management or resource
+    // access. Close any open invitation, credential or edit dialog as well.
+    const ranks = {'owner': 3, 'admin': 2, 'developer': 1, 'viewer': 0};
+    if (revoked || (ranks[next['role']] ?? -1) < (ranks[role] ?? -1)) {
+      throw const TeamError(403);
+    }
+    role = next['role'];
+    return next;
+  }
+
+  void revoke() {
+    if (!mounted || revoked) return;
+    revoked = true;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    api.refresh();
+  }
 
   Future<void> editMember(
     BuildContext context,
@@ -366,7 +396,7 @@ class ProjectDetails extends StatelessWidget {
         return;
       }
     }
-    if (!context.mounted) return;
+    if (!context.mounted || revoked) return;
     await editTeam(
       context,
       api,
@@ -415,14 +445,12 @@ class ProjectDetails extends StatelessWidget {
       note: '请使用独立执行环境。登记资源不会启动 Runner 或创建任务。',
       action: '登记',
     );
-    if (context.mounted && result != null)
+    if (context.mounted && !revoked && result != null)
       await showSecret(context, 'Runner 专用凭据', result['token']);
   }
 
   @override
-  Widget build(BuildContext context) => TeamQuery(api, () => api.get(path), (
-    project,
-  ) {
+  Widget build(BuildContext context) => TeamQuery(api, load, (project) {
     final members = rows(project['members']);
     final resources = rows(project['resources']);
     final manager = const ['owner', 'admin'].contains(project['role']);
@@ -533,5 +561,5 @@ class ProjectDetails extends StatelessWidget {
         ],
       ),
     ]);
-  }, onDenied: () => Navigator.of(context).popUntil((route) => route.isFirst));
+  }, onDenied: revoke);
 }
