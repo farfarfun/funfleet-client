@@ -12,16 +12,16 @@ String modelPolicy(Json room) =>
     room['allow_model'] == true ? '允许模型使用群内可见内容' : '禁止发送给模型';
 String externalPolicy(Json room) => externalPolicies[room['external']] ?? '关闭';
 
-Future<Map<String, String>> candidates(TeamApi api, {Json? room}) async {
+Future<List<Json>> candidates(TeamApi api, {Json? room}) async {
   final members = rows(room?['members']);
-  final people = api.manager
-      ? rows((await api.get('/members'))['members'])
-      : room?['project_id'] != null
+  final people = room?['project_id'] != null
       ? rows(
           (await api.get(
             '/projects/${segment(room!['project_id'])}',
           ))['members'],
         )
+      : api.manager
+      ? rows((await api.get('/members'))['members'])
       : <Json>[];
   final agents = rows((await api.get('/agents'))['agents']);
   bool eligible(Json m) =>
@@ -30,10 +30,28 @@ Future<Map<String, String>> candidates(TeamApi api, {Json? room}) async {
       m['archived'] != true &&
       m['role'] != 'guest' &&
       !members.any((e) => idOf(e) == idOf(m));
+  return [
+    for (final p in people.where(eligible)) {...p, 'kind': 'user'},
+    for (final a in agents.where(eligible)) {...a, 'kind': 'agent'},
+  ];
+}
+
+Map<String, String> memberChoices(List<Json> people, Json form) {
+  bool allowed(Json m) =>
+      m['kind'] == 'user' ||
+      switch (m['scope']) {
+        'space' => true,
+        'personal' => form['kind'] == 'direct',
+        'project' =>
+          form['kind'] == 'group' &&
+              m['project_id'] != null &&
+              m['project_id'] == form['project_id'],
+        _ => false,
+      };
   return {
-    for (final p in people.where(eligible)) 'user:${idOf(p)}': person(p),
-    for (final a in agents.where(eligible))
-      'agent:${idOf(a)}': 'AI · ${person(a)}',
+    for (final m in people.where(allowed))
+      '${m['kind']}:${idOf(m)}':
+          '${m['kind'] == 'agent' ? 'AI · ' : ''}${person(m)}',
   };
 }
 
@@ -87,7 +105,7 @@ class _InboxState extends State<Inbox> {
               'members',
               '添加成员',
               multiple: true,
-              choices: people,
+              choicesFor: (v) => memberChoices(people, v),
               hint: '单聊选择一人。群聊可稍后邀请。',
             ),
           const Field('user', '补充用户 ID', hint: '填写同空间成员的完整 ID，可留空。'),
@@ -265,7 +283,10 @@ class RoomSettings extends StatelessWidget {
 
   Future<void> add(BuildContext context, Json current) async {
     try {
-      final choices = await candidates(api, room: current);
+      final choices = memberChoices(
+        await candidates(api, room: current),
+        current,
+      );
       if (!context.mounted) return;
       await editTeam(
         context,
@@ -283,7 +304,7 @@ class RoomSettings extends StatelessWidget {
         ],
         (v) => api.post('$path/members', {
           'version': current['version'],
-          ...memberRef(v['user'] ?? v['member']),
+          ...memberRef(v['user'] == null ? v['member'] : 'user:${v['user']}'),
         }),
         note: '新增成员从加入时开始阅读。添加 AI 前请核对模型和外发权限。',
         action: '添加',

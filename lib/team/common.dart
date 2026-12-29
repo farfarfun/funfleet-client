@@ -253,6 +253,7 @@ class Field {
     this.label, {
     this.initial = '',
     this.choices,
+    this.choicesFor,
     this.required = false,
     this.secret = false,
     this.lines = 1,
@@ -263,6 +264,9 @@ class Field {
   final String key, label;
   final dynamic initial;
   final Map<String, String>? choices;
+  final Map<String, String> Function(Json)? choicesFor;
+  Map<String, String>? optionsFor(Json values) =>
+      choicesFor?.call(values) ?? choices;
   final bool required, secret, multiple;
   final int lines;
   final String? hint;
@@ -341,7 +345,11 @@ class _EditorState extends State<_Editor> {
     final selected = <String, dynamic>{};
     for (final f in widget.fields) {
       if (f.when?.call(values) == false) continue;
-      final raw = values[f.key];
+      final current = values[f.key];
+      final allowed = f.optionsFor(values);
+      final raw = f.multiple && allowed != null
+          ? List<String>.from(current).where(allowed.containsKey).toList()
+          : current;
       final value = raw is String && f.lines == 1 ? raw.trim() : raw;
       if (f.required &&
           (value == null ||
@@ -372,7 +380,7 @@ class _EditorState extends State<_Editor> {
     final key = field.key;
     final value = values[key];
     void update(dynamic next) => setState(() => values[key] = next);
-    final choices = field.choices;
+    final choices = field.optionsFor(values);
     if (value is bool) {
       return SwitchListTile(
         title: Text(field.label),

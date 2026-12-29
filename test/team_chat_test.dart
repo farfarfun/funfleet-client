@@ -5,6 +5,7 @@ import 'package:funfleet_client/team/api.dart';
 import 'package:funfleet_client/team/chat.dart';
 import 'package:funfleet_client/team/common.dart';
 import 'package:funfleet_client/team/history.dart';
+import 'package:funfleet_client/team/rooms.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +73,85 @@ void main() {
     expect(history.byId, isEmpty);
     expect(history.cursor, isNull);
   });
+
+  testWidgets(
+    'changing to a group excludes an already selected private assistant',
+    (tester) async {
+      final people = <Json>[
+        {'id': 'person', 'kind': 'user'},
+        {'id': 'private', 'scope': 'personal', 'kind': 'agent'},
+        {'id': 'space', 'scope': 'space', 'kind': 'agent'},
+        {
+          'id': 'project',
+          'scope': 'project',
+          'project_id': 'p',
+          'kind': 'agent',
+        },
+      ];
+      expect(memberChoices(people, {'kind': 'group', 'project_id': 'p'}).keys, [
+        'user:person',
+        'agent:space',
+        'agent:project',
+      ]);
+      expect(memberChoices(people, {'kind': 'group', 'project_id': 'q'}).keys, [
+        'user:person',
+        'agent:space',
+      ]);
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((r) async => fail('unexpected request')),
+        onExpired: () => fail('unexpected sign-out'),
+      );
+      Json? saved;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => editTeam(
+                  context,
+                  api,
+                  'room',
+                  [
+                    const Field(
+                      'kind',
+                      'kind',
+                      initial: 'direct',
+                      choices: {'direct': 'single', 'group': 'group'},
+                    ),
+                    Field(
+                      'members',
+                      'members',
+                      initial: const ['agent:private', 'user:person'],
+                      multiple: true,
+                      choicesFor: (v) => memberChoices(people, v),
+                    ),
+                  ],
+                  (v) async {
+                    saved = v;
+                    return v;
+                  },
+                  refresh: false,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('single'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('group').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(saved?['members'], ['user:person']);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
 
   testWidgets(
     'unknown POST result retries the same message in the same membership',
