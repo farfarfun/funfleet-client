@@ -353,6 +353,9 @@ class Hub {
     }
     return this.run(async () => {
       if (!this.retry) {
+        // Freeze the audience with the idempotency key. A refreshed room
+        // must not change an earlier request whose receipt was lost.
+        request.room_version = room.version
         request.client_msg_id = [this.session.connection_id, Date.now(), ++this.counter].join('-')
         this.retry = { key, request, internal: room.internal, visibleFrom: room.visible_from, guests: guestAccess(room) }
       } else {
@@ -364,6 +367,11 @@ class Hub {
       try {
         await this.request('POST', path(room.id) + '/messages', pending.request)
       } catch (err) {
+        if (pending === this.retry && err && err.status === 409) {
+          this.retry = null
+          this.patch({ hasRetry: false, note: '群聊或消息状态已变化。请核对群成员和发送记录，再决定是否重新发送。' })
+          return
+        }
         if (pending === this.retry && err && err.status >= 400 && err.status < 500 && err.status !== 429) this.retry = null
         throw err
       }

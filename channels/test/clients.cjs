@@ -170,6 +170,7 @@ function wechat(invite) {
   global.getApp = () => app
   global.Page = value => {
     page = value
+    page.messageAttempts = []
     page.setData = data => {
       assert.ok(Buffer.byteLength(JSON.stringify(data)) < 1024 * 1024)
       Object.assign(page.data, structuredClone(data))
@@ -197,6 +198,14 @@ function wechat(invite) {
       if (url.pathname === page.expireOnce) {
         page.expireOnce = null
         return options.success({ statusCode: 410 })
+      }
+      if (options.method === 'POST' && url.pathname.endsWith('/messages')) {
+        page.messageAttempts.push(structuredClone(options.data))
+        if (page.beforeSend) {
+          const change = page.beforeSend
+          page.beforeSend = null
+          await change()
+        }
       }
       if (options.data && options.data.text === privateDraft) return options.fail()
       const response = await fetch(origin + url.pathname + url.search, {
@@ -474,6 +483,20 @@ async function verifyGuestMentions(wx, tg, ding) {
   wx.open({ currentTarget: { dataset: { id: room.id } } })
   await wait(wx, hud => hud.room && hud.room.can_discuss === false)
   assert.equal(wx.data.hud.agents.length, 0)
+  stage = 'a room change just before Hub admission blocks an uncommitted message'
+  const version = wx.data.hud.room.version
+  const attempts = wx.messageAttempts.length
+  wx.beforeSend = () => web(TEST_ALICE, 'PATCH', path, { version, name: '重新核对受众' })
+  wx.input({ currentTarget: { dataset: { field: 'text' } }, detail: { value: '核对后再发' } })
+  wx.send()
+  await wait(wx, hud => hud.note.includes('核对群成员和发送记录'))
+  assert.equal(wx.data.text, '核对后再发')
+  assert.equal(wx.hub.retry, null)
+  wx.refresh()
+  await wait(wx, hud => hud.room && hud.room.version > version)
+  assert.equal(wx.messageAttempts.length, attempts + 1)
+  assert.equal(wx.messageAttempts.at(-1).room_version, version)
+  assert.deepEqual((await web(TEST_ALICE, 'GET', path + '/messages')).messages, [])
 }
 
 async function verify(browser) {
@@ -546,15 +569,23 @@ async function verify(browser) {
     wx.permit()
     await wait(wx, hud => !hud.notice && hud.note.includes('未授权'))
     stage = 'WeChat lost receipt'
+    const originalVersion = wx.data.hud.room.version
     wx.input({ currentTarget: { dataset: { field: 'text' } }, detail: { value: transcript[2] } })
     wx.refresh() // A background poll must not swallow the user's immediate tap.
     wx.send()
     await wait(wx, hud => hud.hasRetry)
+    assert.equal(wx.messageAttempts.length, 1)
+    assert.equal(wx.messageAttempts[0].room_version, originalVersion)
     wx.onHide()
+    const revised = await web(TEST_ALICE, 'PATCH', roomPath, { version: originalVersion, name: '四端联调' })
+    assert.ok(revised.version > originalVersion)
     wx.onShow()
     await wait(wx, hud => hud.room && hud.hasRetry)
+    assert.equal(wx.data.hud.room.version, revised.version)
     wx.send()
     await wait(wx, hud => !hud.hasRetry && hud.messages.length === 3)
+    assert.equal(wx.messageAttempts.length, 2)
+    assert.deepEqual(wx.messageAttempts[1], wx.messageAttempts[0])
     assert.deepEqual(wx.data.hud.messages.map(m => m.text), transcript)
     const ids = wx.data.hud.messages.map(m => m.id)
     wx.onHide()
