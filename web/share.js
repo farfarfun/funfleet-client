@@ -83,6 +83,15 @@ window.funfleetClearNotifications = () => {
 window.funfleetTakeTelegram = (() => {
   const fields = new URLSearchParams(location.hash.slice(1));
   const launches = fields.getAll('tgWebAppData');
+  const targets = new URLSearchParams(location.search).getAll('startapp');
+  const match = launches.length === 1 && targets.length === 1 &&
+    /^session_([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(targets[0]);
+  let thread = match ? match[1] : null;
+  window.funfleetTelegramThread = () => {
+    const value = thread;
+    thread = null;
+    return value;
+  };
   if (launches.length) history.replaceState(null, '', location.pathname);
   let data = launches.length === 1 && launches[0].length <= 16384 ? launches[0] : null;
   return () => {

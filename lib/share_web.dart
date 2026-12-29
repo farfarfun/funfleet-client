@@ -45,3 +45,7 @@ external bool get canPush;
 external JSPromise<JSString> _webPush(JSString action, JSString value);
 Future<String> webPush(String action, [String value = '']) async =>
     (await _webPush(action.toJS, value.toJS).toDart).toDart;
+
+@JS('funfleetTelegramThread')
+external JSString? _telegramThread();
+String? takeTelegramThread() => _telegramThread()?.toDart;

@@ -25,6 +25,13 @@ const {chromium} = require('playwright-core');
     assert.equal(page.url(),origin+'/');
     assert.equal(await page.evaluate(() => window.funfleetTakeTelegram()),launch);
     assert.equal(await page.evaluate(() => window.funfleetTakeTelegram()),null);
+    const thread='00000000-1111-4222-8333-444444444444';
+    for (const value of ['session_'+thread,'session_bad','session_'+thread+'&startapp=session_'+thread]){
+      await page.goto(origin+'/?startapp='+value+'#tgWebAppData='+encodeURIComponent(launch));
+      assert.equal(page.url(),origin+'/');
+      assert.equal(await page.evaluate(()=>window.funfleetTelegramThread()),value==='session_'+thread?thread:null);
+      assert.equal(await page.evaluate(()=>window.funfleetTelegramThread()),null);
+    }
     const notices = await page.evaluate(async () => {
       const calls = [];
       await navigator.serviceWorker.ready;

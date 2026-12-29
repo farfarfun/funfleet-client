@@ -3809,6 +3809,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         machine = null;
         agent = null;
         selected = null;
+        final target = telegram == null ? null : takeTelegramThread();
+        if (viaTelegram && target != null) unawaited(openExactThread(target));
         listen();
         timer = Timer.periodic(const Duration(seconds: 3), (tick) {
           if ((!background || notify) && (!live || tick.tick % 5 == 0))
@@ -4769,18 +4771,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     }
   }
 
+  Future<Map> loadThreadMap(Uri uri) async {
+    final response = await client
+        .get(uri, headers: headers)
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) throw const FormatException();
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+  }
+
   Future<void> openLoops() async {
     final hub = endpoint('fleet');
-    Future<Map> load(Uri uri) async {
-      final response = await client
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) throw const FormatException();
-      return jsonDecode(utf8.decode(response.bodyBytes)) as Map;
-    }
-
     var bucket = '';
-    Future<Map> fetch() => load(
+    Future<Map> fetch() => loadThreadMap(
       hub
           .resolve('/api/work-graph/open-loops')
           .replace(
@@ -4872,11 +4874,24 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     );
     if (thread == null || !mounted || !connected || hub != endpoint('fleet'))
       return;
+    await openExactThread(thread);
+  }
+
+  Future<void> openExactThread(String thread) async {
+    final hub = endpoint('fleet');
+    final scope = readPrefix;
+    final before = selected;
     try {
-      final result = await load(
+      final result = await loadThreadMap(
         hub.replace(queryParameters: {'exact': thread, 'compact': 'true'}),
       );
-      if (!mounted || !connected || hub != endpoint('fleet') || sending) return;
+      if (!mounted ||
+          !connected ||
+          hub != endpoint('fleet') ||
+          sending ||
+          scope != readPrefix ||
+          before != selected)
+        return;
       final item = (result['sessions'] as List).singleWhere(
         (s) => s['thread'] == thread,
       );

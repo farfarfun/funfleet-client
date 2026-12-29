@@ -18,3 +18,5 @@ Future<String> popupCredential(String authorization, String name) =>
 bool get canPush => false;
 Future<String> webPush(String action, [String value = '']) =>
     throw UnsupportedError('Web only');
+
+String? takeTelegramThread() => null;
