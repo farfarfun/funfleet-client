@@ -146,5 +146,9 @@ Page({
     }))
   },
   dismissNotice() { this.hub.patch({ notice: null }) },
+  copyInvitation() {
+    return this.hub.copyInvitation(data => new Promise((resolve, reject) =>
+      wx.setClipboardData({ data, success: resolve, fail: reject })))
+  },
   copy() { wx.setClipboardData({ data: this.hub.ui.code }) },
 })

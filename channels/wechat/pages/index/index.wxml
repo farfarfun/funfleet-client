@@ -8,6 +8,11 @@
   <view wx:if="{{hud.note}}" class="hint">{{hud.note}}</view>
   <view wx:if="{{!hud.signed}}" class="panel">
     <view class="title">连接我的账号</view>
+    <view wx:if="{{hud.canCopyInvite}}">
+      <view>首次登录请复制群邀请码，在浏览器打开 {{origin}}，粘贴到「邀请码」栏后完成统一登录。已有账号可直接登录。</view>
+      <button bindtap="copyInvitation" disabled="{{hud.busy}}">复制群邀请码</button>
+      <view class="hint">群邀请码仅用于登录和入群。下方配对码用于关联微信，两个码都请勿转发。</view>
+    </view>
     <view wx:if="{{hud.approval}}">
       <view>请核对微信 {{hud.approval.account}} 和以下 FunFleet 账号</view>
       <view class="name">{{hud.approval.name}}</view>

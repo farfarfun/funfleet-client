@@ -3,6 +3,7 @@ const byId = id => document.getElementById(id)
 const params = new URLSearchParams(location.search)
 const telegram = document.body.dataset.provider === 'telegram'
 const mini = window.Telegram && window.Telegram.WebApp
+let telegramAttempted = false
 if (mini) {
   mini.ready()
   mini.expand()
@@ -10,7 +11,10 @@ if (mini) {
 
 function grant() {
   if (telegram) {
-    if (mini && mini.initData) return Promise.resolve(mini.initData)
+    if (mini && mini.initData && !telegramAttempted) {
+      telegramAttempted = true
+      return Promise.resolve(mini.initData)
+    }
     return Promise.reject({ status: 401 })
   }
   return new Promise((resolve, reject) => {
@@ -88,8 +92,14 @@ function changed(name, value) {
 function identity(ui) {
   const box = byId('challenge')
   box.replaceChildren()
-  byId('start').hidden = !!ui.approval
-  byId('start').textContent = ui.code ? '重新获取配对码' : '获取配对码'
+  byId('start').hidden = !!ui.approval || (telegram && !!ui.code)
+  byId('start').textContent = telegramAttempted ? '关闭小程序' : ui.code ? '重新获取配对码' : '获取配对码'
+  if (ui.canCopyInvite) {
+    box.append(node('p', '首次登录请复制群邀请码，在浏览器打开 ' + location.origin +
+      '，粘贴到「邀请码」栏后完成统一登录。已有账号可直接登录。'),
+    action('复制群邀请码', () => chat.copyInvitation(token => navigator.clipboard.writeText(token))),
+    node('p', '群邀请码仅用于登录和入群。配对码用于关联本设备，两个码都请勿转发。'))
+  }
   if (ui.approval) {
     box.append(node('h2', '请确认是你的账号'), node('p', ui.approval.account + ' → ' + ui.approval.name),
       node('small', ui.approval.user_id), node('br'),
@@ -99,6 +109,9 @@ function identity(ui) {
     box.append(node('p', '账号 ' + ui.account),
       node('p', '在 ' + location.origin + ' 的渠道设置里输入此码。五分钟内有效，请勿转发。'),
       node('code', ui.code), action('我已在网页确认', () => chat.tick()))
+  }
+  if (telegramAttempted && !ui.approval && !ui.signed) {
+    box.append(node('p', '每次打开 Telegram 小程序只可获取一次配对码。需要新码时请关闭小程序，从 Bot 重新打开。'))
   }
 }
 
@@ -185,7 +198,7 @@ function render(ui) {
   byId('workspace').hidden = !ui.signed
   byId('chat').hidden = !ui.room
   byId('inbox').hidden = !!ui.room
-  if (changed('pair', [ui.approval, ui.code])) identity(ui)
+  if (changed('pair', [ui.approval, ui.code, ui.canCopyInvite, ui.signed, telegramAttempted])) identity(ui)
   const offers = chat.offers()
   if (changed('invite', offers)) invitations(offers)
   if (changed('pending', [ui.pending, ui.selected])) choices(ui)
@@ -220,7 +233,11 @@ function render(ui) {
   if (changed('messages', ui.messages)) transcript(ui)
   for (const button of document.querySelectorAll('button')) button.disabled = ui.busy
 }
-byId('start').onclick = () => chat.pair(grant)
+byId('start').onclick = () => {
+  if (!telegramAttempted) return chat.pair(grant)
+  if (mini && typeof mini.close === 'function') mini.close()
+  else chat.patch({ note: '请关闭当前页面，从 Telegram Bot 重新打开小程序。' })
+}
 byId('refresh').onclick = () => chat.tick()
 byId('logout').onclick = () => chat.logout()
 byId('older').onclick = () => chat.older()

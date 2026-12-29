@@ -18,7 +18,9 @@ class Hub {
     this.app = app
     this.transport = transport
     this.render = render
-    this.invitation = invitation || ''
+    // A shared link is untrusted. Never put arbitrary query text on the
+    // clipboard when the user asks for a Hub invitation.
+    this.invitation = typeof invitation === 'string' && /^[a-f0-9]{64}$/.test(invitation) ? invitation : ''
     this.ui = empty()
     this.visible = false
     this.epoch = 0
@@ -32,6 +34,7 @@ class Hub {
 
   patch(values) {
     Object.assign(this.ui, values)
+    this.ui.canCopyInvite = !!(this.visible && this.invitation && !this.session && !this.ui.approval)
     this.render(this.ui)
   }
 
@@ -121,6 +124,7 @@ class Hub {
   show() {
     if (this.visible) return
     this.visible = true
+    if (this.invitation && !this.session) this.patch({})
     this.tick()
     this.timer = setInterval(() => this.tick(), 4000)
   }
@@ -337,8 +341,27 @@ class Hub {
       const info = await this.request('POST', '/conversations/invites/preview', { token })
       if (this.invitation === token) this.patch({ invitation: offer(info, false) })
     } catch (err) {
-      if (this.invitation === token && [400, 403, 404, 409, 410].includes(err && err.status)) this.invitation = ''
+      if (this.invitation === token && [400, 403, 404, 409, 410].includes(err && err.status)) {
+        this.dismiss()
+        this.patch({ note: '邀请已处理或不可用，请在下方核对已加入的群聊。' })
+        return
+      }
       throw err
+    }
+  }
+
+  async copyInvitation(write) {
+    if (!this.ui.canCopyInvite) return
+    const epoch = this.epoch
+    try {
+      await write(this.invitation)
+      if (epoch === this.epoch && this.ui.canCopyInvite) {
+        this.patch({ note: '已复制群邀请码，请仅粘贴到本人 FunFleet 登录页的「邀请码」栏。' })
+      }
+    } catch {
+      if (epoch === this.epoch && this.ui.canCopyInvite) {
+        this.patch({ error: '复制失败，请检查剪贴板权限或向群主获取邀请码。' })
+      }
     }
   }
 

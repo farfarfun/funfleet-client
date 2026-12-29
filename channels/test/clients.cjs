@@ -61,12 +61,24 @@ async function mini(browser, telegram) {
   const [join, reject] = await invitations(owner, recipient, 2)
   stage = 'open ' + provider
   const page = await browser.newPage({ viewport: { width: 375, height: 812 }, serviceWorkers: 'block' })
+  let invite = ''
+  if (telegram) {
+    const room = await web(owner, 'POST', '/conversations', { kind: 'group', name: '邀请链接' })
+    const ticket = await web(owner, 'POST', '/conversations/' + room.id + '/invites',
+      { version: room.version })
+    invite = ticket.token
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async value => { window.testCopied = value } },
+      })
+    })
+  }
   page.setDefaultTimeout(14000)
   await page.route('**/*', route => {
     const url = route.request().url()
     if (new URL(url).origin === origin) return route.continue()
     if (telegram && url === 'https://telegram.org/js/telegram-web-app.js') {
-      const body = 'window.Telegram={WebApp:{ready(){},expand(){},initData:' + JSON.stringify(TEST_TG_GRANT) + '}}'
+      const body = 'window.Telegram={WebApp:{ready(){},expand(){},close(){window.testClosed=true},initData:' + JSON.stringify(TEST_TG_GRANT) + '}}'
       return route.fulfill({ contentType: 'application/javascript', body })
     }
     if (!telegram && url === 'https://g.alicdn.com/dingding/dingtalk-jsapi/3.0.12/dingtalk.open.js') {
@@ -75,12 +87,24 @@ async function mini(browser, telegram) {
     }
     return route.abort()
   })
-  await page.goto(origin + '/channels/' + provider + '/?app=' + app + (telegram ? '' : '&corp_id=corp-a'))
+  await page.goto(origin + '/channels/' + provider + '/?app=' + app + (telegram ? '&invite=' + invite : '&corp_id=corp-a'))
+  if (telegram) {
+    assert.ok(!page.url().includes(invite))
+    assert.ok(await page.evaluate(() => !window.testCopied))
+    await page.getByRole('button', { name: '复制群邀请码' }).click()
+    assert.ok(await page.evaluate(expected => window.testCopied === expected, invite))
+    assert.ok(!(await page.locator('body').textContent()).includes(invite))
+  }
   await page.locator('#start').click()
   const code = await page.locator('#challenge code').textContent()
+  if (telegram) {
+    assert.ok(await page.locator('#start').isHidden())
+    assert.ok((await page.locator('#challenge').textContent()).includes('只可获取一次'))
+  }
   await approve(recipient, code, app)
   stage = 'confirm ' + provider
   await page.getByRole('button', { name: '确认是我' }).click()
+  if (telegram) await page.getByRole('button', { name: '暂不加入' }).click()
   stage = provider + ' handles directed invitations by ID'
   const offers = page.locator('#invitation section')
   const discarded = offers.filter({ hasText: reject.id })
@@ -146,6 +170,11 @@ function wechat(invite) {
   global.wx = {
     hideShareMenu() {},
     login: options => options.success({ code: 'wx-browser-' + ++grants }),
+    setClipboardData(options) {
+      assert.ok(options.data === invite)
+      page.copiedInvite = true
+      options.success()
+    },
     requestSubscribeMessage(options) {
       assert.deepEqual(options.tmplIds, ['notice-safe'])
       assert.ok(decisions.length)
@@ -363,11 +392,16 @@ async function verify(browser) {
   const wx = wechat(ticket.token)
   try {
     wx.onShow()
+    assert.ok(wx.data.hud.canCopyInvite && !wx.copiedInvite)
+    assert.ok(!JSON.stringify(wx.data).includes(ticket.token))
+    await wx.copyInvitation()
+    assert.ok(wx.copiedInvite && wx.data.hud.note.includes('已复制群邀请码'))
     wx.pair()
     await wait(wx, hud => hud.code)
     const code = wx.data.hud.code
     wx.onHide()
     assert.ok(!wx.data.hud.code)
+    assert.ok(!wx.data.hud.canCopyInvite)
     await approve(TEST_BOB, code, 'wx')
     wx.onShow()
     await wait(wx, hud => hud.approval)
@@ -478,6 +512,9 @@ async function verify(browser) {
       await page.locator('#start').waitFor()
       assert.equal(await page.locator('#messages .body').count(), 0)
     }
+    assert.equal(await tg.locator('#start').textContent(), '关闭小程序')
+    await tg.locator('#start').click()
+    assert.ok(await tg.evaluate(() => window.testClosed))
     wx.logout()
     await wait(wx, hud => !hud.signed)
     assert.equal(wx.hub.session, null)
