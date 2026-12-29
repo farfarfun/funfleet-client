@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'common.dart';
+import 'legacy.dart';
 import 'team.dart' show signIn;
 
 Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
@@ -128,6 +129,12 @@ class Account extends StatelessWidget {
                       action: '加入',
                     ),
                   ),
+                  if (!api.guest)
+                    TextButton(
+                      onPressed: () =>
+                          openPage(context, '个人历史', LegacyHistory(api)),
+                      child: const Text('个人历史'),
+                    ),
                   if (me['space'] == 'default' && me['role'] == 'owner')
                     TextButton(
                       onPressed: () => editTeam(

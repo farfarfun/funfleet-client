@@ -1,0 +1,321 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'common.dart';
+
+const assetNames = {'agents': 'AI 角色', 'roles': '职业模板', 'skills': '技能'};
+const assetScopes = {'personal': '个人', 'space': '空间', 'project': '项目'};
+const skillSources = {'local': '本地文件', 'manual': '手动编写', 'git': 'Git 固定提交'};
+const skillPolicies = {'manual': '手动', 'demand': '按需', 'always': '常驻'};
+
+bool availableAsset(Json item) =>
+    item['published_version'] != null &&
+    item['enabled'] == true &&
+    item['archived'] != true;
+
+String assetPath(String kind, Json item) => '/$kind/${segment(idOf(item))}';
+
+String localMarkdown(String name, List<int> bytes) {
+  if (name != 'SKILL.md' || bytes.length > 96 * 1024) {
+    throw const FormatException('请选择不超过 96 KiB 的 SKILL.md。');
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    throw const FormatException('SKILL.md 需要使用 UTF-8 编码。');
+  }
+}
+
+List<Field> pinFields(List<Json> skills, List<Json> pins) {
+  final existing = {for (final pin in pins) idOf(pin): pin};
+  final choices = {
+    for (final skill in skills.where(availableAsset)) idOf(skill): skill,
+  };
+  final ids = {...choices.keys, ...existing.keys};
+  if (ids.isEmpty) return const [];
+  return [
+    Field(
+      'pins',
+      '绑定技能',
+      multiple: true,
+      initial: existing.keys.toList(),
+      hint: '最多 16 个。仅可使用相同范围或空间公开的技能。已固定的版本不会自动升级。',
+      choices: {
+        for (final id in ids)
+          id: choices[id] == null
+              ? '已不可用 · ${shortId(id)}'
+              : '${labelOf(choices[id]!)} · ${assetScopes[choices[id]!['scope']]} · ${shortId(id)}',
+      },
+    ),
+    for (final id in ids) ...[
+      Field(
+        'policy:$id',
+        '${choices[id]?['name'] ?? shortId(id)} · 加载策略',
+        choices: skillPolicies,
+        initial: existing[id]?['policy'] ?? 'manual',
+        when: (values) => values['pins'].contains(id),
+      ),
+      Field(
+        'version:$id',
+        '使用版本',
+        choices: {
+          if (choices[id] != null)
+            '${choices[id]!['published_version']}':
+                'v${choices[id]!['published_version']} · 最新发布',
+          if (existing[id] != null)
+            '${existing[id]!['version']}':
+                'v${existing[id]!['version']} · 当前绑定',
+        },
+        initial:
+            '${existing[id]?['version'] ?? choices[id]?['published_version']}',
+        when: (values) => values['pins'].contains(id),
+      ),
+    ],
+  ];
+}
+
+/// Translate editor-only fields into the strict v2 request. In particular a
+/// Git import never uploads content on behalf of the remote repository.
+Json assetInput(
+  String kind,
+  Json values, {
+  Json? current,
+  Json? template,
+  String source = 'manual',
+}) {
+  final result = <String, dynamic>{
+    'name': values['name'],
+    if (current != null)
+      'version': current['version']
+    else ...{
+      'scope': values['scope'],
+      if (values['scope'] == 'project') 'project_id': values['project_id'],
+    },
+  };
+  if (kind == 'skills') {
+    result.addAll({
+      'description': values['description'],
+      'category': values['category'],
+      'tags': (values['tags'] as String)
+          .split(RegExp(r'[,，]'))
+          .map((tag) => tag.trim())
+          .where((tag) => tag.isNotEmpty)
+          .toSet()
+          .toList(),
+    });
+    if (source == 'git') {
+      if (!RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(values['commit'])) {
+        throw const FormatException('请填写完整的 40 位 Git 提交 ID。');
+      }
+      result.addAll({
+        'source': source,
+        for (final key in ['repository', 'commit', 'path']) key: values[key],
+      });
+    } else if (values['content'] != current?['content']) {
+      result.addAll({
+        'source': source,
+        'content': values['content'],
+        'path': 'SKILL.md',
+      });
+    }
+  } else {
+    final selected = List<String>.from(values['pins'] ?? []);
+    if (selected.length > 16) throw const FormatException('最多绑定 16 个技能。');
+    result.addAll({
+      'persona': values['persona'],
+      'rules': values['rules'],
+      'skills': [
+        for (final id in selected)
+          {
+            'id': id,
+            'version': int.parse(values['version:$id']),
+            'policy': values['policy:$id'],
+          },
+      ],
+      if (kind == 'agents') ...{
+        for (final key in ['avatar', 'model', 'proactive']) key: values[key],
+        if (template != null) ...{
+          'role_id': idOf(template),
+          'role_version': template['version'],
+        },
+      },
+    });
+  }
+  return result;
+}
+
+Future<Json?> editAsset(
+  BuildContext context,
+  TeamApi api,
+  String kind, {
+  Json? current,
+  Json? template,
+  String source = 'manual',
+}) async {
+  final git = source == 'git';
+  final local = source == 'local';
+  final skill = kind == 'skills';
+  final seed = current ?? template ?? <String, dynamic>{};
+  try {
+    String content = seed['content'] ?? '';
+    if (local) {
+      final file = await openFile(
+        acceptedTypeGroups: [
+          const XTypeGroup(label: 'SKILL.md', extensions: ['md']),
+        ],
+      );
+      if (file == null || !context.mounted) return null;
+      if (await file.length() > 96 * 1024)
+        throw const FormatException('文件超过 96 KiB。');
+      content = localMarkdown(file.name, await file.readAsBytes());
+    }
+    final projects = current != null
+        ? <Json>[]
+        : rows((await api.get('/projects'))['projects'])
+              .where(
+                (p) =>
+                    const ['owner', 'admin', 'developer'].contains(p['role']),
+              )
+              .toList();
+    final skills = skill
+        ? <Json>[]
+        : rows((await api.get('/skills'))['skills']);
+    if (!context.mounted || api.closed) return null;
+    return await editTeam(
+      context,
+      api,
+      '${current != null
+          ? '编辑'
+          : git || local
+          ? '导入'
+          : '新建'}${assetNames[kind]}',
+      [
+        Field('name', '名称', required: true, initial: current?['name'] ?? ''),
+        if (current == null) ...[
+          Field(
+            'scope',
+            '可用范围',
+            initial: template?['scope'] == 'project' ? 'project' : 'personal',
+            choices: {
+              'personal': '个人',
+              if (template == null || template['scope'] == 'space')
+                'space': '整个空间',
+              if (projects.isNotEmpty && template?['scope'] != 'personal')
+                'project': '指定项目',
+            },
+          ),
+          Field(
+            'project_id',
+            '项目',
+            required: true,
+            choices: options(
+              projects.where(
+                (p) =>
+                    template?['project_id'] == null ||
+                    template?['project_id'] == idOf(p),
+              ),
+            ),
+            initial: template?['project_id'] ?? '',
+            when: (v) => v['scope'] == 'project',
+          ),
+        ],
+        if (skill) ...[
+          Field(
+            'description',
+            '描述',
+            initial: seed['description'] ?? '',
+            lines: 2,
+          ),
+          Field('category', '分类', initial: seed['category'] ?? ''),
+          Field(
+            'tags',
+            '标签',
+            initial: (seed['tags'] as List? ?? []).join('，'),
+            hint: '多个标签用逗号分隔。',
+          ),
+          if (git) ...[
+            Field(
+              'repository',
+              'GitHub 仓库',
+              required: true,
+              initial: seed['repository'] ?? '',
+              hint: 'https://github.com/owner/repo',
+            ),
+            Field(
+              'commit',
+              '40 位提交 ID',
+              required: true,
+              initial: seed['commit'] ?? '',
+            ),
+            Field(
+              'path',
+              '技能目录或文件',
+              initial: seed['path'] ?? 'SKILL.md',
+              hint: '填写仓库内相对路径。',
+            ),
+          ] else
+            Field(
+              'content',
+              'SKILL.md 正文',
+              required: true,
+              initial: content,
+              lines: 8,
+            ),
+        ] else ...[
+          if (kind == 'agents') ...[
+            Field(
+              'avatar',
+              '头像文字',
+              initial: current?['avatar'] ?? '',
+              hint: '可使用表情，不接受外部图片地址。',
+            ),
+            Field(
+              'model',
+              '模型偏好',
+              initial: current?['model'] ?? '',
+              hint: 'Codex 模型名称。执行任务需要指定模型。',
+            ),
+          ],
+          Field('persona', '人格与职责', initial: seed['persona'] ?? '', lines: 3),
+          Field('rules', '行为规则', initial: seed['rules'] ?? '', lines: 3),
+          if (kind == 'agents')
+            Field(
+              'proactive',
+              '允许主动参与',
+              initial: current?['proactive'] == true,
+              hint: '仅在允许主动发言的会话中生效。',
+            ),
+          ...pinFields(skills, rows(seed['skills'])),
+        ],
+      ],
+      (values) {
+        final data = assetInput(
+          kind,
+          values,
+          current: current,
+          template: template,
+          source: source,
+        );
+        return current == null
+            ? api.post('/$kind', data)
+            : api.send(assetPath(kind, current), method: 'PATCH', body: data);
+      },
+      note: git
+          ? '由 Hub 读取固定提交内的文本文件。导入后先预览，审核发布后才能加载。'
+          : skill
+          ? '保存为待审核草稿。仅接受文本，不执行脚本或加载外链。${seed['source'] == 'git' ? '修改正文后，来源会改为手动编写。' : ''}'
+          : template != null
+          ? '使用「${labelOf(template)}」v${template['version']}。新角色拥有自己的身份与记忆。'
+          : current == null
+          ? '保存后即可在选定范围内使用。范围创建后不可更改。'
+          : '保存为新版本，已绑定的使用方保留原版本。',
+      action: skill ? '保存草稿' : '保存',
+    );
+  } catch (e) {
+    if (context.mounted) notice(context, explain(e));
+    return null;
+  }
+}

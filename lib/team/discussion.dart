@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'asset_editor.dart';
 import 'common.dart';
 import 'rooms.dart';
 
@@ -18,6 +19,27 @@ String discussionStatus(Json d) =>
     }[d['status']] ??
     d['status'];
 
+List<Field> _limits([Json? current]) => [
+  Field(
+    'budget',
+    '总 Token 预算',
+    initial: current?['budget']?.toString() ?? '12000',
+    choices: {'2000': '2,000', '6000': '6,000', '12000': '12,000'},
+  ),
+  Field(
+    'max_calls',
+    '最大调用次数',
+    initial: current?['max_calls']?.toString() ?? '6',
+    choices: {'1': '1 次', '3': '3 次', '6': '6 次'},
+  ),
+  Field(
+    'timeout',
+    '总时限',
+    initial: current?['timeout']?.toString() ?? '120',
+    choices: {'30': '30 秒', '60': '60 秒', '120': '120 秒'},
+  ),
+];
+
 Future<void> startDiscussion(
   BuildContext context,
   TeamApi api,
@@ -28,26 +50,7 @@ Future<void> startDiscussion(
     context,
     api,
     '发起${modes[room['mode']]}讨论',
-    const [
-      Field(
-        'budget',
-        '总 Token 预算',
-        initial: '12000',
-        choices: {'2000': '2,000', '6000': '6,000', '12000': '12,000'},
-      ),
-      Field(
-        'max_calls',
-        '最大调用次数',
-        initial: '6',
-        choices: {'1': '1 次', '3': '3 次', '6': '6 次'},
-      ),
-      Field(
-        'timeout',
-        '总时限',
-        initial: '120',
-        choices: {'30': '30 秒', '60': '60 秒', '120': '120 秒'},
-      ),
-    ],
+    _limits(),
     (values) => api.post('/discussions', {
       'conversation_id': idOf(room),
       'trigger_id': idOf(message),
@@ -125,64 +128,103 @@ class DiscussionList extends StatelessWidget {
   });
 }
 
-Future<List<String>?> previewContext(
+Map<String, String> commonSkills(List<Json> responses) {
+  if (responses.isEmpty) return {};
+  final usable = rows(responses.first['skills']).where(
+    (skill) =>
+        skill['policy'] != 'always' &&
+        responses
+            .skip(1)
+            .every(
+              (agent) => rows(
+                agent['skills'],
+              ).any((item) => idOf(item) == idOf(skill)),
+            ),
+  );
+  return options(usable);
+}
+
+Future<Json?> previewContext(
   BuildContext context,
   TeamApi api,
   Json room,
-  Json agent,
+  List<Json> agents,
   String text,
   Set<String> selected,
+  Json? limits,
 ) async {
+  final urls = [
+    for (final agent in agents)
+      '${roomPath(room)}/agents/${segment(idOf(agent))}/preview',
+  ];
   try {
-    final path = '${roomPath(room)}/agents/${segment(idOf(agent))}/preview';
-    final list = rows(
-      (await api.get(path))['skills'],
-    ).where((s) => s['policy'] == 'manual');
+    final options = commonSkills(await Future.wait(urls.map(api.get)));
     if (!context.mounted) return null;
     final preview = await editTeam(
       context,
       api,
-      '技能选择 · ${labelOf(agent)}',
+      '技能与讨论预算',
       [
         Field(
           'skills',
-          '手动请求加载',
-          initial: selected.toList(),
-          choices: options(list),
+          '本轮额外加载',
+          initial: selected.where(options.containsKey).toList(),
+          choices: options,
           multiple: true,
-          hint: 'Hub 会按角色版本、使用范围和当前消息筛选。',
+          hint: options.isEmpty ? '没有共同可选的技能。' : '仅可选择所有被提及角色都能使用的技能。',
         ),
+        ..._limits(limits),
       ],
       (v) async {
-        final data = await api.post(path, {
-          'text': text,
-          'skills': v['skills'],
-        });
-        return {...data, 'selected': v['skills']};
+        final result = await Future.wait([
+          for (final url in urls)
+            api.post(url, {'text': text, 'skills': v['skills']}),
+        ]);
+        return {
+          'agents': result,
+          'selected': v['skills'],
+          'limits': <String, dynamic>{
+            for (final key in ['budget', 'max_calls', 'timeout'])
+              key: int.parse(v[key]),
+          },
+        };
       },
       action: '预览加载内容',
       refresh: false,
     );
     if (!context.mounted || preview == null) return null;
-    final items = rows(preview['skills']);
-    final result = await editTeam(
+    final details = <String>[];
+    for (final (i, entry) in rows(preview['agents']).indexed) {
+      final skills = rows(entry['skills']);
+      details.addAll([
+        '${labelOf(agents[i])} · v${entry['version']} · 从第 ${entry['visible_from']} 条可见',
+        if (skills.isEmpty) '没有可加载的技能。',
+        for (final skill in skills)
+          '${skill['name']} · v${skill['version']} · ${skillSources[skill['source']] ?? skill['source']} · ${skillPolicies[skill['policy']]} · ${skill['loaded'] == true ? '已加载' : '未选用'}',
+        '命中 ${(entry['memory_ids'] as List?)?.length ?? 0} 条可见记忆。\n',
+      ]);
+    }
+    details.add(
+      '本轮最多 ${preview['limits']['budget']} Token，${preview['limits']['max_calls']} 次调用，${preview['limits']['timeout']} 秒。发送时按当前消息重新核验。',
+    );
+    return await editTeam(
       context,
       api,
-      '${labelOf(agent)} · v${preview['version']}',
+      '本轮加载预览',
       const [],
       (_) async => preview,
       action: '应用到本轮',
       refresh: false,
-      note: [
-        if (items.isEmpty) '本轮没有可加载的技能。',
-        for (final s in items)
-          '${s['name']} · v${s['version']} · ${s['policy']} · ${s['loaded'] == true ? '已加载' : '未选用'}',
-        '命中 ${(preview['memory_ids'] as List?)?.length ?? 0} 条可见记忆。',
-      ].join('\n'),
+      note: details.join('\n'),
     );
-    return result == null ? null : List<String>.from(result['selected']);
   } catch (e) {
-    if (context.mounted) notice(context, explain(e));
+    if (context.mounted)
+      notice(
+        context,
+        e is TeamError && e.status == 422
+            ? '绑定版本缺失、已停用或超出会话范围，请核对角色配置。'
+            : explain(e),
+      );
     return null;
   }
 }

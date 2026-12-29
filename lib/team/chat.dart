@@ -8,6 +8,7 @@ import 'common.dart';
 import 'discussion.dart';
 import 'files.dart';
 import 'history.dart';
+import 'memory.dart';
 import 'rooms.dart';
 
 class Chat extends StatefulWidget {
@@ -34,6 +35,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   final mentions = <String>{};
   final files = <Json>[];
   final skills = <String>{};
+  Json? limits;
   List<Json> discussions = [];
   Json? pending;
   int readTo = 0;
@@ -79,6 +81,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     files.clear();
     mentions.clear();
     skills.clear();
+    limits = null;
     discussions = [];
     pending = null;
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -126,9 +129,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       if (!valid) return;
       setState(() {
         room = next;
-        if (changed) {
+        if (changed && pending == null) {
           mentions.clear();
           skills.clear();
+          limits = null;
           reply = null;
           pending = null;
           sendError = null;
@@ -203,6 +207,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       if (reply != null) 'reply_to': reply,
       'attachments': files.map(idOf).toList(),
       'skills': skills.toList(),
+      if (limits != null) 'limits': limits,
     };
     setState(() {
       busy = true;
@@ -217,6 +222,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         files.clear();
         mentions.clear();
         skills.clear();
+        limits = null;
         pending = null;
         reply = null;
       });
@@ -266,7 +272,19 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           multiple: true,
         ),
       ],
-      (v) async => v,
+      (v) async {
+        if ((v['mentions'] as List).length > 16)
+          throw const FormatException('每条消息最多提及 16 位成员。');
+        if (members
+                .where(
+                  (m) =>
+                      m['kind'] == 'agent' && v['mentions'].contains(idOf(m)),
+                )
+                .length >
+            3)
+          throw const FormatException('每轮最多提及三位 AI。');
+        return v;
+      },
       note: canDiscuss ? '明确提及 AI 会发起一次讨论，最多三位。' : '此群暂未开放模型讨论。',
       action: '使用',
       refresh: false,
@@ -277,6 +295,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         ..clear()
         ..addAll(List<String>.from(value['mentions']));
       skills.clear();
+      limits = null;
     });
   }
 
@@ -367,6 +386,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
               api.send('$url?version=${message['version']}', method: 'DELETE'),
           action: '撤回',
         );
+      case 'memory':
+        await recordMemory(context, api, room: room, source: message);
       case 'discussion':
         await startDiscussion(context, api, room, message);
     }
@@ -382,6 +403,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       if (!locked && m['task_id'] == null) 'reply': '回复',
       if (own && canDiscuss && room['mode'] != 'mention')
         'discussion': '发起${modes[room['mode']]}讨论',
+      if (!api.guest &&
+          m['task_id'] == null &&
+          members.any((m) => m['kind'] == 'agent'))
+        'memory': '记录为记忆',
       if (own && m['task_id'] == null) 'edit': '编辑',
       if (own || room['owner_id'] == api.user) 'withdraw': '撤回',
     };
@@ -466,9 +491,9 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
   }
 
   Widget tools() {
-    final agent = members
+    final agents = members
         .where((m) => m['kind'] == 'agent' && mentions.contains(idOf(m)))
-        .firstOrNull;
+        .toList();
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: Padding(
@@ -501,6 +526,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                       files.clear();
                       reply = null;
                       skills.clear();
+                      limits = null;
                       sendError = null;
                     });
                 },
@@ -538,6 +564,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                             : () => setState(() {
                                 mentions.remove(id);
                                 skills.clear();
+                                limits = null;
                               }),
                       ),
                     for (final f in files)
@@ -569,7 +596,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                   tooltip: '添加图片或文件',
                   onPressed: locked || files.length >= 4 ? null : attach,
                 ),
-                if (agent != null)
+                if (agents.isNotEmpty)
                   TextButton.icon(
                     onPressed: locked
                         ? null
@@ -578,19 +605,23 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                               context,
                               api,
                               room,
-                              agent,
+                              agents,
                               composer.text,
                               skills,
+                              limits,
                             );
                             if (value != null && valid)
                               setState(() {
                                 skills
                                   ..clear()
-                                  ..addAll(value);
+                                  ..addAll(
+                                    List<String>.from(value['selected']),
+                                  );
+                                limits = value['limits'];
                               });
                           },
                     icon: const Icon(Icons.auto_stories_outlined),
-                    label: Text('技能 · ${skills.length}'),
+                    label: Text('技能与预算 · ${skills.length}'),
                   ),
               ],
             ),

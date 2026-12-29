@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'catalog.dart';
 import 'common.dart';
 import 'projects.dart';
 import 'rooms.dart';
@@ -409,6 +410,7 @@ class _HomeState extends State<_Home> {
     final pages = <({String title, IconData icon, Widget page})>[
       (title: '消息', icon: Icons.forum_outlined, page: Inbox(api)),
       (title: '项目', icon: Icons.folder_outlined, page: Projects(api)),
+      (title: 'AI 与技能', icon: Icons.smart_toy_outlined, page: Catalog(api)),
       (
         title: '账号',
         icon: Icons.account_circle_outlined,
