@@ -29,7 +29,7 @@ const empty = () => ({
   rooms: [], room: null, messages: [], more: false, pending: [], selected: null,
   reply: null, mention: '', agents: [], invitations: [], invitation: null, share: '', notice: null,
   code: '', account: '', approval: null, signed: false, name: '', template: '',
-  error: '', note: '', busy: false, canInvite: false, hasRetry: false, review: null,
+  error: '', note: '', busy: false, canInvite: false, hasRetry: false, review: null, removal: null,
 })
 
 class Hub {
@@ -132,7 +132,7 @@ class Hub {
     this.after = 0
     this.patch({
       room: null, messages: [], agents: [], more: false, share: '', notice: null,
-      selected: null, mention: '', reply: null, canInvite: false, hasRetry: false, review: null,
+      selected: null, mention: '', reply: null, canInvite: false, hasRetry: false, review: null, removal: null,
     })
   }
 
@@ -236,6 +236,7 @@ class Hub {
 
   async sync() {
     const result = await this.request('GET', '/conversations')
+    if (this.ui.share && Date.now() >= this.shareExpires) this.patch({ share: '' })
     const rooms = result.conversations.map(describe)
     const invitations = (result.invitations || []).map(item => offer(item, true))
     const selected = this.ui.room || this.resume
@@ -289,7 +290,7 @@ class Hub {
       room, messages: page.messages, more: page.more, agents: mentionable(room),
       review: changed && !this.retry && this.hasDraft() ? this.audience(room) : this.ui.review,
       canInvite: room.kind === 'group' && room.owner_id === this.session.user_id,
-      reply: null, mention: '', share: '', notice: null,
+      reply: null, mention: '', share: '', notice: null, removal: null,
     })
     await this.receipt(room)
   }
@@ -319,9 +320,12 @@ class Hub {
     } while (page.more)
     this.after = cursor
     const reply = this.ui.reply && messages.get(this.ui.reply.id)
+    const removal = this.ui.removal
+    const target = removal && removal.message && messages.get(removal.message)
     this.patch({
       room, messages: Array.from(messages.values()).sort((a, b) => a.seq - b.seq),
       reply: reply && !reply.withdrawn ? reply : null,
+      removal: removal && removal.message && (!target || target.version !== removal.version) ? null : removal,
     })
     await this.receipt(room)
   }
@@ -334,6 +338,45 @@ class Hub {
 
   reply(id) {
     this.patch({ reply: this.ui.messages.find(m => m.id === id && !m.withdrawn) || null })
+  }
+
+  ownMessage(m) {
+    return this.session && m.author_kind === 'user' && m.author_id === this.session.user_id &&
+      !m.withdrawn && !m.task_id
+  }
+
+  withdraw(id) {
+    const message = this.ui.messages.find(m => m.id === id)
+    if (!message || !this.ownMessage(message)) return
+    this.patch({ removal: {
+      id: ++this.counter, message: id, version: message.version, label: '撤回',
+      text: '撤回自己的消息 #' + message.seq + '？附件将删除，已发到外部的副本可能仍可见。',
+    } })
+  }
+
+  leave() {
+    const room = this.ui.room
+    if (!room || room.kind !== 'group' || room.owner_id === this.session.user_id) return
+    this.patch({ removal: {
+      id: ++this.counter, version: room.version, label: '退出群聊',
+      text: '退出后清除本机草稿和群记录。再次加入只能看新消息。已发送的内容不会撤回。',
+    } })
+  }
+
+  confirmRemoval(id) {
+    const { room, removal } = this.ui
+    if (!room || !removal || removal.id !== id) return
+    return this.run(async () => {
+      this.patch({ removal: null })
+      const target = removal.message ? '/messages/' + encodeURIComponent(removal.message)
+        : '/members/user/' + encodeURIComponent(this.session.user_id)
+      await this.request('DELETE', path(room.id) + target + '?version=' + removal.version)
+      if (!removal.message) {
+        this.clearRoom()
+        this.patch({ rooms: this.ui.rooms.filter(r => r.id !== room.id), pending: [], note: '已退出群聊。' })
+      }
+      await this.sync()
+    })
   }
 
   audience(room) {
@@ -350,7 +393,7 @@ class Hub {
 
   send(text, topic, onAccepted) {
     const room = this.ui.room
-    if (!room || this.ui.review || (!this.retry && !text.trim())) return
+    if (!room || this.ui.review || this.ui.removal || (!this.retry && !text.trim())) return
     if (this.retry && !text.trim()) {
       const previous = this.retry.request
       this.patch({ reply: this.ui.messages.find(m => m.id === previous.reply_to) || null,
@@ -433,16 +476,22 @@ class Hub {
   }
 
   async copyInvitation(write) {
-    if (!this.ui.canCopyInvite) return
+    const token = this.ui.canCopyInvite ? this.invitation : this.ui.canInvite ? this.ui.share : ''
+    if (!token || !this.visible) return
+    if (this.ui.canInvite && Date.now() >= this.shareExpires) {
+      this.patch({ share: '', note: '群邀请码已过期，请重新生成。' })
+      return
+    }
     const epoch = this.epoch
     try {
-      await write(this.invitation)
-      if (epoch === this.epoch && this.ui.canCopyInvite) {
-        this.patch({ note: '已复制群邀请码，请仅粘贴到本人 FunFleet 登录页的「邀请码」栏。' })
+      await write(token)
+      if (epoch === this.epoch && (this.ui.canCopyInvite || token === this.ui.share)) {
+        this.patch({ note: this.ui.canInvite ? '已复制群邀请码。请私下交给受邀人，生成后十分钟内有效。'
+          : '已复制群邀请码，请仅粘贴到本人 FunFleet 登录页的「邀请码」栏。' })
       }
     } catch {
-      if (epoch === this.epoch && this.ui.canCopyInvite) {
-        this.patch({ error: '复制失败，请检查剪贴板权限或向群主获取邀请码。' })
+      if (epoch === this.epoch && (this.ui.canCopyInvite || token === this.ui.share)) {
+        this.patch({ error: '复制失败，请检查剪贴板权限，或在网页使用群邀请。' })
       }
     }
   }
@@ -486,6 +535,7 @@ class Hub {
     return this.run(async () => {
       const room = this.ui.room
       const ticket = await this.request('POST', path(room.id) + '/invites', { version: room.version, ttl: 600 })
+      this.shareExpires = ticket.expires * 1000
       this.patch({ share: ticket.token })
     })
   }

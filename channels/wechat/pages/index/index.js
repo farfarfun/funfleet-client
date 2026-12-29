@@ -65,6 +65,7 @@ Page({
       const first = this.offerPage * 5
       const view = Object.assign({}, hud, {
         rooms, room: hud.room && Object.assign({}, hud.room, { members: [] }),
+        userId: hud.room ? this.hub.session.user_id : '',
         messages: messages.items, more: messages.older || hud.more, newer: this.anchors.length,
         previousRooms: start > 0, nextRooms: start + 60 < hud.rooms.length,
         invitations: offers.slice(first, first + 5), invitationCount: offers.length,
@@ -115,6 +116,10 @@ Page({
   reply(event) { this.hub.reply(event.currentTarget.dataset.id) },
   mention(event) { this.hub.patch({ mention: this.data.agents[event.detail.value].id }) },
   acknowledge(event) { this.hub.acknowledge(Number(event.currentTarget.dataset.review)) },
+  leave() { this.hub.leave() },
+  withdraw(event) { this.hub.withdraw(event.currentTarget.dataset.id) },
+  cancelRemoval() { this.hub.patch({ removal: null }) },
+  confirmRemoval(event) { this.hub.confirmRemoval(Number(event.currentTarget.dataset.removal)) },
   send() {
     this.hub.send(this.data.text, this.data.topic, () => {
       this.anchors.length = 0

@@ -531,6 +531,61 @@ async function verifyGuestMentions(wx, tg, ding) {
   assert.equal(wx.data.text, '')
 }
 
+async function verifyChannelMembership(wx, tg, ding) {
+  const room = wx.data.hud.room
+  const path = '/conversations/' + room.id
+  const message = wx.data.hud.messages[0]
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  stage = 'only the author can withdraw on paired devices, including the room owner'
+  await tg.locator('#messages .body').filter({ hasText: message.text }).waitFor()
+  assert.equal(await button(tg, '撤回').count(), 0)
+  assert.equal(await button(tg, '退出群聊').count(), 0)
+  await button(ding, '撤回').click()
+  assert.ok((await ding.locator('#composer .room-id').textContent()).includes(room.id))
+  await button(ding, '取消').click()
+  await button(ding, '撤回').click()
+  stage = 'an edit on Web invalidates withdrawal in DingTalk and WeChat'
+  wx.withdraw({ currentTarget: { dataset: { id: message.id } } })
+  const stale = wx.data.hud.removal.id
+  await web(TEST_BOB, 'PATCH', path + '/messages/' + message.id, { version: message.version, text: '修正后的需求' })
+  wx.refresh()
+  await wait(wx, hud => !hud.removal && hud.messages[0].text === '修正后的需求')
+  const confirm = id => wx.confirmRemoval({ currentTarget: { dataset: { removal: id } } })
+  confirm(stale)
+  await ding.locator('#messages .body').filter({ hasText: '修正后的需求' }).waitFor()
+  assert.equal(await button(ding, '确认撤回').count(), 0)
+  await button(ding, '撤回').click()
+  await button(ding, '确认撤回').click()
+  await tg.locator('#messages .body').filter({ hasText: '消息已撤回' }).waitFor()
+  wx.refresh()
+  await wait(wx, hud => hud.messages[0].withdrawn)
+  stage = 'WeChat leaves voluntarily and the second device clears its draft and history'
+  wx.leave()
+  wx.cancelRemoval()
+  assert.equal(wx.data.hud.room.id, room.id)
+  wx.leave()
+  confirm(wx.data.hud.removal.id)
+  await wait(wx, hud => !hud.room && !hud.rooms.some(r => r.id === room.id))
+  assert.deepEqual(wx.data.hud.messages, [])
+  await ding.locator('#chat').waitFor({ state: 'hidden' })
+  assert.equal(await ding.locator('#text').inputValue(), '')
+  assert.equal(await ding.locator('#messages .body').count(), 0)
+  stage = 'owner shares a short invitation from Telegram, re-entry starts with no history'
+  await tg.locator('#policy').filter({ hasText: 'AI 讨论已允许' }).waitFor()
+  await tg.evaluate(() => { window.testCopied = '' })
+  await button(tg, '生成十分钟邀请').click()
+  await button(tg, '复制群邀请码').click()
+  await tg.locator('#status').filter({ hasText: '已复制群邀请码' }).waitFor()
+  const token = await tg.evaluate(() => window.testCopied)
+  assert.ok(/^[0-9a-f]{64}$/.test(token) && !(await tg.locator('body').textContent()).includes(token))
+  const preview = await web(TEST_BOB, 'POST', '/conversations/invites/preview', { token })
+  assert.equal(preview.id, room.id)
+  assert.ok(preview.expires * 1000 - Date.now() <= 600000)
+  const joined = await web(TEST_BOB, 'POST', '/conversations/invites/accept', { token })
+  assert.ok(joined.generation > room.generation)
+  assert.deepEqual((await web(TEST_BOB, 'GET', path + '/messages')).messages, [])
+}
+
 async function verify(browser) {
   const tg = await mini(browser, true)
   const ding = await mini(browser, false)
@@ -677,6 +732,7 @@ async function verify(browser) {
     assert.equal(wx.data.hud.messages.length, 0)
     await ding.locator('#chat').waitFor({ state: 'hidden' })
     await verifyGuestMentions(wx, tg, ding)
+    await verifyChannelMembership(wx, tg, ding)
     stage = 'logout'
     for (const page of [tg, ding]) {
       await page.locator('#logout').click()

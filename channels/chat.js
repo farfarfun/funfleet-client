@@ -76,6 +76,9 @@ function roomIdentity(room) {
 }
 const chat = new window.FunFleetHub(params.get('app') || '', transport, render, params.get('invite'),
   () => byId('text').value || byId('topic').value)
+const roomAction = node('div')
+byId('policy').after(roomAction)
+const copyCode = () => chat.copyInvitation(token => navigator.clipboard.writeText(token))
 const review = node('section')
 review.setAttribute('aria-live', 'polite')
 byId('send').before(review)
@@ -101,7 +104,7 @@ function identity(ui) {
   if (ui.canCopyInvite) {
     box.append(node('p', '首次登录请复制群邀请码，在浏览器打开 ' + location.origin +
       '，粘贴到「邀请码」栏后完成统一登录。已有账号可直接登录。'),
-    action('复制群邀请码', () => chat.copyInvitation(token => navigator.clipboard.writeText(token))),
+    action('复制群邀请码', copyCode),
     node('p', '群邀请码仅用于登录和入群。配对码用于关联本设备，两个码都请勿转发。'))
   }
   if (ui.approval) {
@@ -187,6 +190,7 @@ function transcript(ui) {
     item.append(node('div', m.withdrawn ? '消息已撤回' : m.text, 'body'))
     if (!m.withdrawn && m.attachments.length) item.append(node('small', '请在网页查看私有附件。'))
     if (!m.withdrawn && !m.task_id) item.append(action('引用回复', () => chat.reply(m.id), 'quiet'))
+    if (chat.ownMessage(m)) item.append(action('撤回', () => chat.withdraw(m.id), 'quiet'))
     target.append(item)
   }
   if (prepend) window.scrollBy(0, document.documentElement.scrollHeight - previousHeight)
@@ -222,6 +226,15 @@ function render(ui) {
   byId('title').textContent = ui.room ? ui.room.name : ''
   byId('policy').textContent = ui.room ? '外发' + ui.room.policy + ' · AI 讨论' + ui.room.discussion : ''
   if (ui.room) byId('policy').append(node('small', '会话 ID · ' + ui.room.id, 'room-id'))
+  if (changed('roomAction', [ui.room && ui.room.kind, ui.canInvite, !!ui.share])) {
+    roomAction.replaceChildren()
+    if (ui.canInvite) {
+      roomAction.append(ui.share ? action('复制群邀请码', copyCode)
+        : action('生成十分钟邀请', () => chat.createInvitation()))
+    } else if (ui.room && ui.room.kind === 'group') {
+      roomAction.append(action('退出群聊', () => chat.leave(), 'quiet'))
+    }
+  }
   byId('older').hidden = !ui.more
   if (changed('agents', ui.agents)) {
     const select = byId('agents')
@@ -232,9 +245,14 @@ function render(ui) {
   byId('agents').value = ui.mention
   byId('reply').hidden = !ui.reply
   byId('reply').textContent = ui.reply ? '回复 #' + ui.reply.seq + ' · 取消' : ''
-  if (changed('review', ui.review)) {
+  if (changed('review', [ui.review, ui.removal])) {
     review.replaceChildren()
-    if (ui.review) {
+    if (ui.removal) {
+      const { id, text, label } = ui.removal
+      review.append(roomIdentity(ui.room), node('p', text),
+        action('取消', () => chat.patch({ removal: null })),
+        action('确认' + label, () => chat.confirmRemoval(id)))
+    } else if (ui.review) {
       const { id, text } = ui.review
       const roster = node('p', text, 'roster')
       roster.tabIndex = 0
@@ -245,7 +263,7 @@ function render(ui) {
   byId('text').required = !ui.hasRetry
   if (changed('messages', ui.messages)) transcript(ui)
   for (const button of document.querySelectorAll('button')) button.disabled = ui.busy
-  byId('send').disabled = ui.busy || !!ui.review
+  byId('send').disabled = ui.busy || !!ui.review || !!ui.removal
 }
 byId('start').onclick = () => {
   if (!telegramAttempted) return chat.pair(grant)

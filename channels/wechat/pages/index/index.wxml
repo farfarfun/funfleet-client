@@ -71,6 +71,7 @@
       <view class="room-id">会话 ID · {{hud.room.id}}</view>
       <view class="hint">外发{{hud.room.policy}} · AI 讨论{{hud.room.discussion}}</view>
       <view class="row">
+        <button wx:if="{{!hud.canInvite && hud.room.kind === 'group'}}" size="mini" bindtap="leave" disabled="{{hud.busy}}">退出群聊</button>
         <button wx:if="{{hud.canInvite && !hud.share}}" size="mini" bindtap="create">生成十分钟邀请</button>
         <button wx:if="{{hud.share}}" size="mini" open-type="share">分享邀请卡片</button>
         <button wx:if="{{hud.template && hud.room.external !== 'off'}}" size="mini" bindtap="notice">申请一次提醒</button>
@@ -90,6 +91,8 @@
         <view selectable="true" class="body">{{item.withdrawn ? '消息已撤回' : item.text}}</view>
         <view wx:if="{{item.attachments.length}}" class="hint">请在网页版查看私有附件</view>
         <text wx:if="{{!item.withdrawn && !item.task_id}}" class="badge" data-id="{{item.id}}" bindtap="reply">引用回复</text>
+        <button wx:if="{{!item.withdrawn && !item.task_id && item.author_kind === 'user' && item.author_id === hud.userId}}"
+          size="mini" data-id="{{item.id}}" bindtap="withdraw" disabled="{{hud.busy}}">撤回</button>
       </view>
       <view wx:if="{{hud.newer}}" class="row">
         <button bindtap="newer">查看较新消息</button>
@@ -102,11 +105,20 @@
           <picker wx:if="{{hud.agents.length}}" range="{{agents}}" range-key="name" bindchange="mention">@ {{agent}}</picker>
         </view>
         <textarea auto-height value="{{text}}" data-field="text" bindinput="input" maxlength="3000" placeholder="发送到 {{hud.room.name}}"/>
-        <block wx:if="{{hud.review}}">
+        <block wx:if="{{hud.removal}}">
+          <view>{{hud.room.name}}</view>
+          <view class="room-id">会话 ID · {{hud.room.id}}</view>
+          <view aria-live="polite">{{hud.removal.text}}</view>
+          <view class="row">
+            <button bindtap="cancelRemoval">取消</button>
+            <button bindtap="confirmRemoval" data-removal="{{hud.removal.id}}" disabled="{{hud.busy}}">确认{{hud.removal.label}}</button>
+          </view>
+        </block>
+        <block wx:elif="{{hud.review}}">
           <scroll-view scroll-y class="roster body" aria-live="polite">{{hud.review.text}}</scroll-view>
           <button bindtap="acknowledge" data-review="{{hud.review.id}}" disabled="{{hud.busy}}">已核对，继续编辑</button>
         </block>
-        <button type="primary" bindtap="send" disabled="{{hud.busy || hud.review || (!text && !hud.hasRetry)}}">{{hud.hasRetry ? '原样重试' : '发送'}}</button>
+        <button type="primary" bindtap="send" disabled="{{hud.busy || hud.review || hud.removal || (!text && !hud.hasRetry)}}">{{hud.hasRetry ? '原样重试' : '发送'}}</button>
       </view>
     </view>
   </block>
