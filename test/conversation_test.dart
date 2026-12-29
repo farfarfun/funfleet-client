@@ -104,13 +104,17 @@ void main() {
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
       final alias = const {
         '/api/machines/alpha/kimi-models': 'local-alias',
+        '/api/machines/alpha/agy-models': 'gemini-3.5',
         '/api/machines/alpha/dsh-models': '["deepseek","demo"]',
         '/api/machines/alpha/copilot-models': 'provider/copilot',
         '/api/machines/alpha/grok-models': 'local-grok',
         '/api/machines/alpha/opencode-models': 'provider/demo',
       }[request.url.path];
       if (alias != null) {
-        expectSync(request.url.queryParameters['cwd'], isNotEmpty);
+        expectSync(
+          request.url.queryParameters['cwd'],
+          request.url.path.endsWith('/agy-models') ? isNull : isNotEmpty,
+        );
         return http.Response(
           jsonEncode({
             'success': true,
@@ -492,6 +496,7 @@ void main() {
               'opencodeModels': 1,
               'kimiModels': 1,
               'grokModels': 1,
+              'antigravityModels': 1,
               'dshModels': 1,
               'copilotModels': 1,
               'worktrees': 1,
@@ -515,6 +520,7 @@ void main() {
                   'kimi',
                   'grok',
                   'dsh',
+                  'antigravity',
                   'copilot',
                 ],
               ],
@@ -1259,6 +1265,7 @@ void main() {
       expect(find.byTooltip('模型设置 opus max'), findsOneWidget);
       var previousAgent = 'claude';
       for (final (agent, label, model) in const [
+        ('antigravity', 'Antigravity', 'gemini-3.5'),
         ('kimi', 'Kimi', 'local-alias'),
         ('grok', 'Grok', 'local-grok'),
         ('copilot', 'Copilot', 'provider/copilot'),

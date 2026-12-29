@@ -560,11 +560,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'opencode' => 'OpenCode',
       'kimi' => 'Kimi',
       'grok' => 'Grok',
+      'antigravity' => 'Antigravity',
       'dsh' => 'DSH',
       'copilot' => 'Copilot',
       _ => 'Claude',
     };
+    final agy = kind == 'antigravity';
+    final route = agy ? 'agy' : kind;
     final aliasCatalog = const [
+      'antigravity',
       'kimi',
       'opencode',
       'grok',
@@ -576,7 +580,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                 kind == 'claude' ||
                 (aliasCatalog &&
                     currentMachine?['${kind}Models'] == 1 &&
-                    (kind == 'kimi' || kind == 'dsh' || worktree == null))) &&
+                    (agy ||
+                        kind == 'kimi' ||
+                        kind == 'dsh' ||
+                        worktree == null))) &&
             currentMachine?['project'] == 1 &&
             currentMachine?['online'] == 1
         ? machine
@@ -614,7 +621,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         ? null
                         : () async {
                             update(() => loadingModels = true);
-                            final path = selected == null || kind == 'claude'
+                            final path =
+                                selected == null || agy || kind == 'claude'
                                 ? 'machines/${Uri.encodeComponent(catalogMachine)}'
                                 : 'sessions/${Uri.encodeComponent(selected!)}';
                             final levels = <String, List<String>>{};
@@ -622,10 +630,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                               final response = await client
                                   .get(
                                     endpoint('fleet')
-                                        .resolve('/api/$path/$kind-models')
+                                        .resolve('/api/$path/$route-models')
                                         .replace(
                                           queryParameters:
-                                              aliasCatalog && selected == null
+                                              aliasCatalog &&
+                                                  !agy &&
+                                                  selected == null
                                               ? {'cwd': workspaceName}
                                               : null,
                                         ),
