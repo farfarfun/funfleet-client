@@ -5164,30 +5164,35 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            "共 ${totals['totalTokens']} tokens · ${totals['sessions']} 个会话",
-                          ),
-                          Text(
-                            "输入 ${totals['inputTokens']} · 输出 ${totals['outputTokens']}",
-                          ),
-                          Text(
-                            "缓存读取 ${totals['cacheReadTokens']} · 写入 ${totals['cacheCreationTokens']}",
-                          ),
-                          const Divider(),
-                          for (final section in {
-                            'byAgent': '按 Agent',
-                            'byModel': '按请求模型',
-                            'daily': "按日期（${summary['timeZone'] ?? 'UTC'}）",
-                          }.entries) ...[
-                            Text(
-                              section.value,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            for (final row in summary[section.key])
-                              Text(
-                                "${row['key']} · ${row['totalTokens']} tokens",
-                              ),
+                          if (totals['requests'] == 0) ...[
+                            const Text('所选时段暂无已上报的用量。'),
                             const Divider(),
+                          ] else ...[
+                            Text(
+                              "共 ${totals['totalTokens']} tokens · ${totals['sessions']} 个会话",
+                            ),
+                            Text(
+                              "输入 ${totals['inputTokens']} · 输出 ${totals['outputTokens']}",
+                            ),
+                            Text(
+                              "缓存读取 ${totals['cacheReadTokens']} · 写入 ${totals['cacheCreationTokens']}",
+                            ),
+                            const Divider(),
+                            for (final section in {
+                              'byAgent': '按 Agent',
+                              'byModel': '按请求模型',
+                              'daily': "按日期（${summary['timeZone'] ?? 'UTC'}）",
+                            }.entries) ...[
+                              Text(
+                                section.value,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              for (final row in summary[section.key])
+                                Text(
+                                  "${row['key']} · ${row['totalTokens']} tokens",
+                                ),
+                              const Divider(),
+                            ],
                           ],
                           StorageUsage(result.requireData.last),
                           const Text('仅统计保留会话中已上报的用量。'),

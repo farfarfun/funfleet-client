@@ -78,6 +78,7 @@ void main() {
     var exchanges = 0;
     var extraAgentsAvailable = false;
     var storageReads = 0;
+    int? usageRequests;
     var screenReads = 0;
     var snapshots = 0;
     var reads = 0;
@@ -314,26 +315,30 @@ void main() {
           headers: {"content-type": "application/json; charset=utf-8"},
         );
       }
-      if (request.url.path == '/api/usage/summary')
+      if (request.url.path == '/api/usage/summary') {
+        final requests = usageRequests;
+        final tokens = requests == null ? 14 : 0;
         return http.Response(
           jsonEncode({
             'timeZone': request.url.queryParameters['timeZone'],
             'totals': {
-              'inputTokens': 10,
-              'outputTokens': 4,
-              'sessions': 1,
-              'totalTokens': 14,
+              if (requests != null) 'requests': requests,
+              'inputTokens': requests == null ? 10 : 0,
+              'outputTokens': requests == null ? 4 : 0,
+              'sessions': requests ?? 1,
+              'totalTokens': tokens,
               'cacheReadTokens': 0,
               'cacheCreationTokens': 0,
             },
             'byAgent': [
-              {'key': 'codex', 'totalTokens': 14},
+              if (requests != 0) {'key': 'codex', 'totalTokens': tokens},
             ],
             'byModel': [],
             'daily': [],
           }),
           200,
         );
+      }
       if (request.url.path.endsWith('/fleet')) {
         if (request.url.queryParameters.containsKey('next_after')) {
           expectSync(request.url.queryParameters['next_after'], '');
@@ -976,6 +981,8 @@ void main() {
       expect(find.text('reply', findRichText: true), findsOneWidget);
       await tester.tap(find.byTooltip('用量与存储'));
       await tester.pumpAndSettle();
+      // Older Hubs omit the request count.
+      expect(find.text('共 14 tokens · 1 个会话'), findsOneWidget);
       expect(find.text('codex · 14 tokens'), findsOneWidget);
       expect(find.text('SQLite 共 456 字节'), findsOneWidget);
       expect(find.text('50.0%'), findsOneWidget);
@@ -1024,6 +1031,22 @@ void main() {
       expect(find.text('empty · 暂无可用配额信息'), findsOneWidget);
       expect(find.textContaining('剩余 0%'), findsNothing);
       expect(storageReads, 3);
+      usageRequests = 0;
+      await tester.tap(find.text('刷新统计'));
+      await tester.pumpAndSettle();
+      final emptyUsage = find.text('所选时段暂无已上报的用量。');
+      expect(emptyUsage, findsOneWidget);
+      expect(find.textContaining('共 0 tokens'), findsNothing);
+      expect(find.text('codex · 14 tokens'), findsNothing);
+      expect(find.text('按 Agent'), findsNothing);
+      expect(find.text('SQLite 共 456 字节'), findsOneWidget);
+      usageRequests = 1;
+      await tester.tap(find.text('刷新统计'));
+      await tester.pumpAndSettle();
+      expect(emptyUsage, findsNothing);
+      expect(find.text('共 0 tokens · 1 个会话'), findsOneWidget);
+      expect(find.text('codex · 0 tokens'), findsOneWidget);
+      expect(find.text('SQLite 共 456 字节'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('补充指令'));
