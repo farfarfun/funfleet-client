@@ -17,6 +17,11 @@ function mentionable(room) {
   const mixed = hasGuests(room)
   return room.members.filter(m => m.kind === 'agent' && (!mixed || m.guest_ready === true))
 }
+function guestAccess(room) {
+  if (!hasGuests(room)) return null
+  const agents = room.members.filter(m => m.kind === 'agent' && m.guest_ready === true)
+  return JSON.stringify([room.version, agents.map(m => m.id).sort()])
+}
 const offer = (item, directed) => Object.assign(describe(item), {
   directed, deadline: new Date(item.expires * 1000).toLocaleString(),
 })
@@ -216,6 +221,18 @@ class Hub {
     })
   }
 
+  checkRetry(room) {
+    const pending = this.retry
+    if (!pending) return true
+    const agents = mentionable(room)
+    if (pending.request.generation === room.generation && (!pending.internal || room.internal) &&
+        room.visible_from <= pending.visibleFrom && pending.guests === guestAccess(room) &&
+        pending.request.mentions.every(id => agents.some(agent => agent.id === id))) return true
+    this.clearRoom()
+    this.patch({ note: '群成员或权限已变化，已清除待重试的消息。请重新进群核对发送记录。' })
+    return false
+  }
+
   async sync() {
     const result = await this.request('GET', '/conversations')
     const rooms = result.conversations.map(describe)
@@ -229,22 +246,20 @@ class Hub {
       this.patch({ note: narrower ? '群消息可见范围已变化，请重新进入。' : '群成员资格已变化，已清除历史。' })
     }
     this.patch({ rooms, invitations, name: this.session.name, template: this.session.template || '' })
-    if (room && !narrower) {
+    if (room && !narrower && this.checkRetry(room)) {
       // Agent permissions can change without a message or room version change.
-      // Never convert an unacknowledged mention into a new plain-text post.
       const agents = mentionable(room)
-      const unavailable = id => id && !agents.some(agent => agent.id === id)
-      if (this.retry && this.retry.request.mentions.some(unavailable)) {
-        this.clearRoom()
-        this.patch({ note: '助手权限已变化，已清除待重试的消息。请重新进群核对发送记录。' })
+      if (this.ui.mention && !agents.some(agent => agent.id === this.ui.mention)) {
+        this.patch({ mention: '', note: '所选助手已不可用，已取消提及。' })
+      }
+      const previous = this.ui.room
+      if (!previous || room.version !== previous.version || room.internal !== previous.internal ||
+          guestAccess(room) !== guestAccess(previous)) {
+        // Reload past mentions under the new visibility rules.
+        await this.load(room)
       } else {
-        if (unavailable(this.ui.mention)) this.patch({ mention: '', note: '所选助手已不可用，已取消提及。' })
-        if (!this.ui.room || room.version !== this.ui.room.version || room.internal !== this.ui.room.internal) {
-          await this.load(room)
-        } else {
-          this.patch({ room, agents })
-          if (this.after !== room.seq) await this.delta(room)
-        }
+        this.patch({ room, agents })
+        if (this.after !== room.seq) await this.delta(room)
       }
     }
     const data = await this.request('GET', '/channels/pending')
@@ -339,7 +354,11 @@ class Hub {
     return this.run(async () => {
       if (!this.retry) {
         request.client_msg_id = [this.session.connection_id, Date.now(), ++this.counter].join('-')
-        this.retry = { key, request }
+        this.retry = { key, request, internal: room.internal, visibleFrom: room.visible_from, guests: guestAccess(room) }
+      } else {
+        // A manual retry can precede the next foreground poll.
+        const current = await this.request('GET', path(room.id))
+        if (!this.checkRetry(current)) return
       }
       const pending = this.retry
       try {

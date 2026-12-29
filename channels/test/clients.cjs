@@ -441,8 +441,9 @@ async function verifyGuestMentions(wx, tg, ding) {
   wx.send()
   await wait(wx, hud => hud.hasRetry)
   stage = 'revoking a guest profile clears stale selections and the unacknowledged WeChat mention'
+  wx.onHide()
   await setProfile('')
-  wx.refresh()
+  wx.onShow()
   await wait(wx, hud => !hud.room && hud.note.includes('待重试'))
   assert.equal(wx.hub.retry, null)
   assert.equal(wx.data.text, '')
@@ -450,12 +451,23 @@ async function verifyGuestMentions(wx, tg, ding) {
   assert.deepEqual((await web(TEST_ALICE, 'GET', path + '/messages')).messages, [])
   stage = 'a project can still restrict discussion to internal users'
   await setProfile('公开接待说明')
+  wx.open({ currentTarget: { dataset: { id: room.id } } })
+  await wait(wx, hud => hud.room && hud.agents.length === 1)
+  wx.input({ currentTarget: { dataset: { field: 'text' } }, detail: { value: privateDraft } })
+  wx.send()
+  await wait(wx, hud => hud.hasRetry)
+  assert.deepEqual(wx.hub.retry.request.mentions, [])
   const policy = '/projects/' + project.id + '/model-policy'
   const current = await web(TEST_ALICE, 'GET', policy)
   await web(TEST_ALICE, 'POST', policy, {
     version: current.version, models: current.models, discussion_origin: current.gateway,
     runner_origins: [], allow_guests: false,
   })
+  // An immediate retry must recheck the audience even before the next poll.
+  wx.send()
+  await wait(wx, hud => !hud.room && hud.note.includes('待重试'))
+  assert.equal(wx.hub.retry, null)
+  assert.equal(wx.data.text, '')
   await tg.locator('#agents').waitFor()
   await ding.locator('#policy').filter({ hasText: '当前账号无法发起' }).waitFor()
   assert.ok(await ding.locator('#agents').isHidden())
