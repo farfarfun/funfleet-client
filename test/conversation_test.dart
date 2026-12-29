@@ -102,6 +102,18 @@ void main() {
         return http.Response(jsonEncode({'token': 'signed-$exchanges'}), 200);
       }
       expectSync(request.headers['Authorization'], 'Bearer signed-$exchanges');
+      if (request.url.path == '/api/machines/alpha/opencode-model-variants') {
+        expectSync(request.url.queryParameters['cwd'], isNotEmpty);
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'variants': {
+              'provider/demo': ['medium', 'custom'],
+            },
+          }),
+          200,
+        );
+      }
       final alias = const {
         '/api/machines/alpha/kimi-models': 'local-alias',
         '/api/machines/alpha/agy-models': 'gemini-3.5',
@@ -1286,6 +1298,17 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text(model).last);
         await tester.pumpAndSettle();
+        if (agent == 'opencode') {
+          await tester.tap(
+            find.widgetWithText(DropdownButtonFormField<String>, '推理强度'),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('low'), findsNothing);
+          expect(find.text('custom'), findsNothing);
+          expect(find.text('medium'), findsWidgets);
+          await tester.tap(find.text('默认').last);
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         previousAgent = agent;

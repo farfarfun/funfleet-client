@@ -565,6 +565,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       'copilot' => 'Copilot',
       _ => 'Claude',
     };
+    final scope = workspaceName;
+    final catalogKey = kind == "opencode" ? "opencode:$scope" : kind;
     final agy = kind == 'antigravity';
     final route = agy ? 'agy' : kind;
     final aliasCatalog = const [
@@ -636,7 +638,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                               aliasCatalog &&
                                                   !agy &&
                                                   selected == null
-                                              ? {'cwd': workspaceName}
+                                              ? {'cwd': scope}
                                               : null,
                                         ),
                                     headers: headers,
@@ -663,6 +665,38 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                         ['low', 'medium', 'high']),
                                   ];
                                 }
+                                if (kind == 'opencode' && levels.isNotEmpty) {
+                                  final variants = await client
+                                      .get(
+                                        endpoint('fleet')
+                                            .resolve(
+                                              '/api/machines/${Uri.encodeComponent(catalogMachine)}/opencode-model-variants',
+                                            )
+                                            .replace(
+                                              queryParameters: {'cwd': scope},
+                                            ),
+                                        headers: headers,
+                                      )
+                                      .timeout(const Duration(seconds: 15));
+                                  if (variants.statusCode == 200) {
+                                    final options =
+                                        jsonDecode(
+                                              utf8.decode(variants.bodyBytes),
+                                            )['variants']
+                                            as Map;
+                                    for (final id in levels.keys.toList()) {
+                                      final advertised = options[id];
+                                      if (advertised is List) {
+                                        final supported = [
+                                          'low',
+                                          'medium',
+                                          'high',
+                                        ].where(advertised.contains);
+                                        levels[id] = ['', ...supported];
+                                      }
+                                    }
+                                  }
+                                }
                               }
                             } catch (_) {
                               // Manual model entry remains available when the runner cannot list models.
@@ -673,12 +707,12 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 modelLevels.removeWhere(
                                   (key, _) =>
                                       key.$1 == catalogMachine &&
-                                      key.$2 == kind,
+                                      key.$2 == catalogKey,
                                 );
                                 for (final entry in levels.entries) {
                                   modelLevels[(
                                         catalogMachine,
-                                        kind!,
+                                        catalogKey!,
                                         entry.key,
                                       )] =
                                       entry.value;
@@ -6118,6 +6152,9 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   List<String> get effortLevels => levelsFor(model);
 
   List<String> levelsFor(String id) {
+    if (agent == 'opencode' && machine != null && worktree == null)
+      return modelLevels[(machine!, 'opencode:$workspaceName', id)] ??
+          ['', 'low', 'medium', 'high'];
     if (agent == 'claude' && machine != null)
       return modelLevels[(machine!, 'claude', id)] ??
           ['', 'low', 'medium', 'high'];
