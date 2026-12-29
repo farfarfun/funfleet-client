@@ -88,8 +88,8 @@ List<Field> pinFields(List<Json> skills, List<Json> pins) {
 }
 
 void checkBindings(Json values, Json? current, List<Json> skills) {
-  final scope = current?['scope'] ?? values['scope'];
-  final project = current?['project_id'] ?? values['project_id'];
+  final scope = values['scope'] ?? current?['scope'];
+  final project = values['project_id'] ?? current?['project_id'];
   for (final id in List<String>.from(values['pins'] ?? [])) {
     final skill = skills.where((s) => idOf(s) == id).firstOrNull;
     if (skill == null || !availableAsset(skill)) {
@@ -106,6 +106,44 @@ void checkBindings(Json values, Json? current, List<Json> skills) {
   }
 }
 
+bool canChangeAgentScope(Json agent, String user, List<Json> projects) =>
+    agent['owner_id'] == user &&
+    agent['builtin'] != true &&
+    agent['archived'] != true &&
+    (agent['scope'] != 'project' ||
+        projects.any(
+          (p) =>
+              idOf(p) == agent['project_id'] &&
+              const ['owner', 'admin'].contains(p['role']),
+        ));
+
+String _scopeKey(Json values) => values['scope'] == 'project'
+    ? 'project:${values['project_id']}'
+    : values['scope'];
+
+bool _scopeChanged(Json current, Json values) =>
+    values['scope'] != null && _scopeKey(current) != _scopeKey(values);
+
+List<Field> _confirmAgentScope(Json current, List<Json> projects) {
+  final targets = {
+    'personal': '个人',
+    'space': '整个空间',
+    for (final project in projects) 'project:${idOf(project)}': person(project),
+  };
+  return [
+    for (final target in targets.entries)
+      if (_scopeKey(current) != target.key)
+        Field(
+          'confirm:${target.key}',
+          '我已核对人格、规则和技能，确认将角色移至「${target.value}」',
+          initial: false,
+          hint:
+              '新范围可以查看当前人格和规则。旧版本与旧记忆保留在原范围，新范围无法读取。请先让角色退出所有群聊和单聊，解除不兼容的模板和技能绑定，并更正不适合共享的内容。',
+          when: (v) => _scopeKey(v) == target.key,
+        ),
+  ];
+}
+
 /// Translate editor-only fields into the strict v2 request. In particular a
 /// Git import never uploads content on behalf of the remote repository.
 Json assetInput(
@@ -120,6 +158,13 @@ Json assetInput(
     if (current != null)
       'version': current['version']
     else ...{
+      'scope': values['scope'],
+      if (values['scope'] == 'project') 'project_id': values['project_id'],
+    },
+    if (kind == 'agents' &&
+        current != null &&
+        current['builtin'] != true &&
+        _scopeChanged(current, values)) ...{
       'scope': values['scope'],
       if (values['scope'] == 'project') 'project_id': values['project_id'],
     },
@@ -169,6 +214,9 @@ Json assetInput(
         if (template != null) ...{
           'role_id': idOf(template),
           'role_version': template['version'],
+        } else if (current?['role_id'] != null && values['detach'] == true) ...{
+          'role_id': null,
+          'role_version': null,
         },
       },
     });
@@ -201,7 +249,14 @@ Future<Json?> editAsset(
         throw const FormatException('文件超过 96 KiB。');
       content = localMarkdown(file.name, await file.readAsBytes());
     }
-    final projects = current != null
+    final editingAgent =
+        kind == 'agents' &&
+        current != null &&
+        template == null &&
+        current['builtin'] != true &&
+        current['owner_id'] == api.user &&
+        !api.guest;
+    final projects = current != null && !editingAgent
         ? <Json>[]
         : rows((await api.get('/projects'))['projects'])
               .where(
@@ -209,6 +264,8 @@ Future<Json?> editAsset(
                     const ['owner', 'admin', 'developer'].contains(p['role']),
               )
               .toList();
+    final canMove =
+        editingAgent && canChangeAgentScope(current, api.user, projects);
     if (current == null &&
         template?['scope'] == 'project' &&
         !projects.any((p) => idOf(p) == template?['project_id'])) {
@@ -228,11 +285,14 @@ Future<Json?> editAsset(
           : '新建'}${assetNames[kind]}',
       [
         Field('name', '名称', required: true, initial: current?['name'] ?? ''),
-        if (current == null) ...[
+        if (current == null || canMove) ...[
           Field(
             'scope',
             '可用范围',
-            initial: template?['scope'] == 'project' ? 'project' : 'personal',
+            initial:
+                current?['scope'] ??
+                (template?['scope'] == 'project' ? 'project' : 'personal'),
+            required: true,
             choices: {
               if (template?['scope'] != 'project') 'personal': '个人',
               if (template == null || template['scope'] == 'space')
@@ -252,10 +312,17 @@ Future<Json?> editAsset(
                     template?['project_id'] == idOf(p),
               ),
             ),
-            initial: template?['project_id'] ?? '',
+            initial: current?['project_id'] ?? template?['project_id'] ?? '',
             when: (v) => v['scope'] == 'project',
           ),
         ],
+        if (editingAgent && current['role_id'] != null)
+          const Field(
+            'detach',
+            '解除职业模板绑定',
+            initial: false,
+            hint: '保留当前人格、规则和技能，请手工核对并移除不适用的内容。',
+          ),
         if (skill) ...[
           Field(
             'description',
@@ -323,9 +390,14 @@ Future<Json?> editAsset(
               hint: '仅在允许主动发言的会话中生效。',
             ),
           ...pinFields(skills, rows(seed['skills'])),
+          if (canMove) ..._confirmAgentScope(current, projects),
         ],
       ],
-      (values) {
+      (values) async {
+        final moving = canMove && _scopeChanged(current, values);
+        if (moving && values['confirm:${_scopeKey(values)}'] != true) {
+          throw const FormatException('请核对人格、规则和技能，并确认新的可用范围。');
+        }
         if (!skill) checkBindings(values, current, skills);
         final data = assetInput(
           kind,
@@ -334,9 +406,22 @@ Future<Json?> editAsset(
           template: template,
           source: source,
         );
-        return current == null
-            ? api.post('/$kind', data)
-            : api.send(assetPath(kind, current), method: 'PATCH', body: data);
+        if (current == null) return api.post('/$kind', data);
+        try {
+          return await api.send(
+            assetPath(kind, current),
+            method: 'PATCH',
+            body: data,
+          );
+        } on TeamError catch (e) {
+          if (moving && e.status == 409) {
+            throw const FormatException('请先让角色退出所有群聊和单聊，再核对最新版本后重试。');
+          }
+          if (moving && e.status == 403) {
+            throw const FormatException('请核对原项目管理权限、新范围权限及职业模板和技能绑定。');
+          }
+          rethrow;
+        }
       },
       note: git
           ? '由 Hub 读取固定提交内的文本文件。导入后先预览，审核发布后才能加载。'
@@ -346,6 +431,10 @@ Future<Json?> editAsset(
           ? '检查并调整模板 v${template['version']} 的新配置。保存后将替换人格、规则和技能绑定，保留角色身份、头像、模型偏好和记忆。'
           : template != null
           ? '使用「${labelOf(template)}」v${template['version']}。新角色拥有自己的身份与记忆。'
+          : editingAgent && !canMove
+          ? '仅原项目的所有者或管理员可以将角色移出项目。'
+          : kind == 'agents'
+          ? '可用范围决定谁能查看角色。变更范围前需要重新核对人格、规则和技能。'
           : current == null
           ? '保存后即可在选定范围内使用。范围创建后不可更改。'
           : '保存为新版本，已绑定的使用方保留原版本。',

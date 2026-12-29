@@ -256,7 +256,7 @@ class _InboxState extends State<Inbox> {
                           ),
                           subtitle: Text(
                             '${r['pinned'] == true ? '置顶 · ' : ''}${r['kind'] == 'direct' ? '单聊' : '群聊'} · ${rows(r['members']).length} 位成员'
-                            '${r['project_id'] != null ? ' · 项目' : ''}',
+                            '${r['project_id'] != null ? ' · 项目' : ''} · ${shortId(idOf(r))}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),

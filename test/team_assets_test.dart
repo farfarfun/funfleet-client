@@ -242,6 +242,170 @@ void main() {
     expect(upgraded.containsKey('id'), isFalse);
   });
 
+  test(
+    'scope changes preserve agent identity and cannot carry incompatible pins',
+    () {
+      const current = <String, dynamic>{
+        'id': 'assistant',
+        'owner_id': 'owner',
+        'version': 4,
+        'scope': 'project',
+        'project_id': 'old',
+        'role_id': 'template',
+        'role_version': 2,
+      };
+      const projects = <Json>[
+        {'id': 'old', 'role': 'admin'},
+      ];
+      expect(canChangeAgentScope(current, 'owner', projects), isTrue);
+      expect(canChangeAgentScope(current, 'other', projects), isFalse);
+      expect(
+        canChangeAgentScope({...current, 'builtin': true}, 'owner', projects),
+        isFalse,
+      );
+      expect(
+        canChangeAgentScope(current, 'owner', [
+          {'id': 'old', 'role': 'developer'},
+        ]),
+        isFalse,
+      );
+      const values = <String, dynamic>{
+        'name': 'Reviewer',
+        'persona': 'Reviewed text',
+        'rules': 'Reviewed rules',
+        'scope': 'project',
+        'project_id': 'new',
+        'detach': true,
+        'confirm:project:new': true,
+      };
+      final moved = assetInput('agents', values, current: current);
+      expect(moved['version'], 4);
+      expect(moved['scope'], 'project');
+      expect(moved['project_id'], 'new');
+      expect(moved.containsKey('role_id'), isTrue);
+      expect(moved.containsKey('role_version'), isTrue);
+      expect(moved['role_id'], isNull);
+      expect(moved['role_version'], isNull);
+      expect(moved['persona'], 'Reviewed text');
+      expect(moved['rules'], 'Reviewed rules');
+      for (final key in ['id', 'owner_id', 'detach', 'confirm:project:new']) {
+        expect(moved.containsKey(key), isFalse);
+      }
+      expect(
+        assetInput('roles', values, current: current).containsKey('scope'),
+        isFalse,
+      );
+      final shared = assetInput('agents', {
+        ...values,
+        'scope': 'space',
+      }, current: current);
+      expect(shared['scope'], 'space');
+      expect(shared.containsKey('project_id'), isFalse);
+      final privateSkill = <String, dynamic>{
+        'id': 'secret',
+        'scope': 'project',
+        'project_id': 'old',
+        'enabled': true,
+        'published_version': 1,
+      };
+      final pinned = {
+        ...values,
+        'pins': ['secret'],
+      };
+      expect(
+        () => checkBindings(pinned, current, [privateSkill]),
+        throwsFormatException,
+      );
+      checkBindings(pinned, current, [
+        {...privateSkill, 'project_id': 'new'},
+      ]);
+    },
+  );
+
+  testWidgets(
+    'editing an agent requires explicit consent for the new audience',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 920);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final bodies = <Json>[];
+      final paths = <String>[];
+      final api = TeamApi(
+        Uri.parse('https://hub.example'),
+        MockClient((r) async {
+          paths.add('${r.method} ${r.url.path}');
+          if (r.url.path.endsWith('/projects'))
+            return http.Response('{"projects":[]}', 200);
+          if (r.url.path.endsWith('/skills'))
+            return http.Response('{"skills":[]}', 200);
+          bodies.add(jsonDecode(utf8.decode(r.bodyBytes)) as Json);
+          if (bodies.length == 1) return http.Response('{}', 409);
+          return http.Response('{"id":"a","scope":"space","version":5}', 200);
+        }),
+        onExpired: () => fail('unexpected sign-out'),
+      )..me = {'id': 'owner', 'role': 'member'};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => editAsset(
+                  context,
+                  api,
+                  'agents',
+                  current: {
+                    'id': 'a',
+                    'owner_id': 'owner',
+                    'name': 'Reviewer',
+                    'version': 4,
+                    'scope': 'personal',
+                  },
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('个人'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('整个空间').last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('旧版本与旧记忆保留在原范围'), findsOneWidget);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(bodies, isEmpty);
+      expect(find.textContaining('并确认新的可用范围'), findsOneWidget);
+      final consent = find.textContaining('我已核对人格、规则和技能');
+      await tester.ensureVisible(consent);
+      await tester.pumpAndSettle();
+      await tester.tap(consent);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(bodies, hasLength(1));
+      expect(find.textContaining('请先让角色退出所有群聊和单聊，再核对'), findsOneWidget);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(paths, [
+        'GET /api/v2/projects',
+        'GET /api/v2/skills',
+        'PATCH /api/v2/agents/a',
+        'PATCH /api/v2/agents/a',
+      ]);
+      expect(bodies.first, bodies.last);
+      expect(bodies.last['version'], 4);
+      expect(bodies.last['scope'], 'space');
+      expect(bodies.last.containsKey('project_id'), isFalse);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      api.dispose();
+    },
+  );
+
   testWidgets('legacy content requires a deliberate claim and is read-only', (
     tester,
   ) async {
