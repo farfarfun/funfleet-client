@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'common.dart';
 import 'legacy.dart';
-import 'team.dart' show signIn;
 
 Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
   final result = await editTeam(
@@ -61,9 +60,10 @@ Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
 }
 
 class Account extends StatelessWidget {
-  const Account(this.api, this.reset, {super.key});
+  const Account(this.api, this.reset, this.reauthenticate, {super.key});
   final TeamApi api;
   final void Function([String?]) reset;
+  final VoidCallback? reauthenticate;
 
   Future<void> logout(
     BuildContext context, {
@@ -173,14 +173,8 @@ class Account extends StatelessWidget {
                       child: const Text('审计记录'),
                     ),
                   TextButton(
-                    onPressed: () async {
-                      try {
-                        if (!await signIn(api, {})) throw const TeamError(503);
-                      } catch (e) {
-                        if (context.mounted) notice(context, explain(e));
-                      }
-                    },
-                    child: const Text('重新认证'),
+                    onPressed: reauthenticate,
+                    child: Text(reauthenticate == null ? '正在前往认证…' : '重新认证'),
                   ),
                   TextButton.icon(
                     icon: const Icon(Icons.logout),

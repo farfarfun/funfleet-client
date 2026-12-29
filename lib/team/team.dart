@@ -29,7 +29,8 @@ class TeamEntry extends StatefulWidget {
 }
 
 class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
-  late final origin = widget.origin ?? Uri.parse(Uri.base.origin);
+  late final entry = widget.origin ?? Uri.base;
+  late final origin = Uri.parse(entry.origin);
   late TeamApi api;
   bool personal = false, loading = true, checking = false, again = false;
   bool offline = false;
@@ -40,9 +41,13 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (Uri.base.queryParameters.containsKey('error')) {
-      loginNote = '登录未完成，请检查邀请与账号后再试。';
-    }
+    loginNote = switch (entry.queryParameters['error']) {
+      null => null,
+      'AUTH_REQUIRED' => '登录已取消或认证已失效，请重试。',
+      'UNAVAILABLE' => '认证服务暂不可用，请稍后再试。',
+      'FORBIDDEN' => '此账号未获准加入，请核对邀请或联系管理员。',
+      _ => '登录未完成，请重试。',
+    };
     api = create(null);
     boot();
   }
@@ -88,6 +93,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
       clear();
       setState(() {
         api = create(space);
+        if (space != null) loginNote = null;
         loading = true;
         failure = null;
       });
@@ -101,7 +107,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
       }
       if (current.closed) return;
       if (current.features['team'] != true) {
-        if (Uri.base.queryParameters['team'] == '1' || space != null) {
+        if (entry.queryParameters['team'] == '1' || space != null) {
           throw const TeamError(503);
         }
         setState(() => personal = true);
@@ -111,7 +117,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
           origin.origin) {
         throw const TeamError(403);
       }
-      final me = await current.get('/me');
+      final me = await current.identity();
       if (current.closed) return;
       if (me['id'] is! String ||
           me['session'] is! String ||
@@ -148,6 +154,11 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
   }
 
   Future<void> check() async {
+    // A background tab can resume before its expiry timer has fired.
+    if (api.expired) {
+      expired();
+      return;
+    }
     if (checking) {
       again = true;
       return;
@@ -155,7 +166,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
     final current = api;
     checking = true;
     try {
-      final me = await current.get('/me');
+      final me = await current.identity();
       if (current.closed) return;
       if ([
         'id',
@@ -226,7 +237,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
           ? Scaffold(body: Blank(failure!, retry: () => boot()))
           : api.me.isEmpty
           ? _Login(api, loginNote, widget.redirect)
-          : _Home(api, reset, boot, offline, check),
+          : _Home(api, reset, boot, offline, check, loginNote, widget.redirect),
     );
   }
 }
@@ -393,18 +404,44 @@ class _LoginState extends State<_Login> {
 }
 
 class _Home extends StatefulWidget {
-  const _Home(this.api, this.reset, this.switchSpace, this.offline, this.check);
+  const _Home(
+    this.api,
+    this.reset,
+    this.switchSpace,
+    this.offline,
+    this.check,
+    this.loginNote,
+    this.redirect,
+  );
   final TeamApi api;
   final void Function([String?]) reset;
   final void Function([String?]) switchSpace;
   final bool offline;
   final VoidCallback check;
+  final String? loginNote;
+  final Future<bool> Function(Uri)? redirect;
   @override
   State<_Home> createState() => _HomeState();
 }
 
 class _HomeState extends State<_Home> {
   int index = 0;
+  bool authenticating = false;
+  late String? loginNote = widget.loginNote;
+
+  Future<void> reauthenticate() async {
+    if (authenticating) return;
+    setState(() => authenticating = true);
+    final api = widget.api;
+    try {
+      if (!await signIn(api, {}, widget.redirect)) throw const TeamError(503);
+      if (mounted && !api.closed) widget.reset();
+    } catch (e) {
+      if (!mounted || api.closed) return;
+      setState(() => authenticating = false);
+      notice(context, explain(e));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -418,7 +455,7 @@ class _HomeState extends State<_Home> {
       (
         title: '账号',
         icon: Icons.account_circle_outlined,
-        page: Account(api, widget.reset),
+        page: Account(api, widget.reset, authenticating ? null : reauthenticate),
       ),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 840;
@@ -509,6 +546,17 @@ class _HomeState extends State<_Home> {
             Expanded(
               child: Column(
                 children: [
+                  if (loginNote != null)
+                    ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(loginNote!),
+                      subtitle: const Text('仍在使用原会话，认证时间未更新。'),
+                      trailing: IconButton(
+                        tooltip: '关闭提示',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => loginNote = null),
+                      ),
+                    ),
                   if (widget.offline)
                     Material(
                       color: colors.errorContainer,

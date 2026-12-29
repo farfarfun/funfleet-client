@@ -27,7 +27,7 @@ class TeamError implements Exception {
 
   @override
   String toString() => switch (code) {
-    'REAUTH_REQUIRED' || 'REAUTHENTICATE' => '此操作需要重新认证，请从账号页重新登录。',
+    'REAUTH_REQUIRED' || 'REAUTHENTICATE' => '请前往「我的账号」选择「重新认证」。',
     'INVITE_INVALID' || 'INVITE_EXPIRED' => '邀请无效、过期或已用完，请申请新邀请。',
     'BUDGET_EXHAUSTED' => '本轮预算已用完。',
     'CURSOR_EXPIRED' => '消息游标已过期，请刷新。',
@@ -67,7 +67,32 @@ class TeamApi extends ChangeNotifier {
   String get user => idOf(me);
   bool get manager => const ['owner', 'admin'].contains(me['role']);
   bool get guest => me['role'] == 'guest';
-  Timer? _refresh;
+  Timer? _refresh, _expiry;
+  DateTime? _deadline;
+  bool get expired =>
+      _deadline != null && !DateTime.now().isBefore(_deadline!);
+
+  Future<Json> identity() async {
+    final sent = DateTime.now();
+    final profile = await get('/me');
+    if (_closed) throw const TeamError(401);
+    final expires = profile['expires_at'], server = profile['server_time'];
+    if (expires is! int || (server != null && server is! int)) {
+      throw const TeamError(401);
+    }
+    // Count from request start and allow for the Hub's whole-second clock.
+    final deadline = server is int
+        ? sent.add(Duration(seconds: expires - server - 1))
+        : DateTime.fromMillisecondsSinceEpoch(expires * 1000);
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) throw const TeamError(401);
+    if (_deadline == null || deadline.isBefore(_deadline!)) {
+      _deadline = deadline;
+      _expiry?.cancel();
+      _expiry = Timer(remaining, onExpired);
+    }
+    return profile;
+  }
 
   void refresh() {
     if (_closed || _refresh != null) return;
@@ -78,7 +103,7 @@ class TeamApi extends ChangeNotifier {
   }
 
   http.Request _request(String method, String path, [Json? body]) {
-    if (_closed) throw const TeamError(401);
+    if (_closed || expired) throw const TeamError(401);
     final url = origin.resolve('/api/v2$path');
     if (url.origin != origin.origin || !url.path.startsWith('/api/v2/')) {
       throw const FormatException();
@@ -109,7 +134,7 @@ class TeamApi extends ChangeNotifier {
           .send(_request(method, path, body))
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 20));
-      if (_closed) throw const TeamError(401);
+      if (_closed || expired) throw const TeamError(401);
       final status = response.statusCode;
       if (status == 401 && me.isNotEmpty) onExpired();
       Json? data;
@@ -141,7 +166,7 @@ class TeamApi extends ChangeNotifier {
     final response = await client
         .send(request)
         .timeout(const Duration(seconds: 15));
-    if (_closed) return;
+    if (_closed || expired) return;
     if (response.statusCode == 401) onExpired();
     if (response.statusCode != 200) throw TeamError(response.statusCode);
     invalidate(); // also catch changes made during reconnect
@@ -150,7 +175,7 @@ class TeamApi extends ChangeNotifier {
             .transform(utf8.decoder)
             .transform(const LineSplitter())
             .timeout(const Duration(seconds: 50))) {
-      if (_closed) return;
+      if (_closed || expired) return;
       if (line.startsWith('data:') || line == 'event: refresh') invalidate();
     }
   }
@@ -159,6 +184,7 @@ class TeamApi extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _refresh?.cancel();
+    _expiry?.cancel();
     client.close();
     super.dispose();
   }

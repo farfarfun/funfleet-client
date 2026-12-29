@@ -116,9 +116,138 @@ void main() {
     );
   });
 
-  testWidgets('revocation dismisses private project dialogs and clears names', (
+  test('invalid or expired identity cannot start a session', () async {
+    for (final profile in <Json>[
+      {},
+      {'expires_at': 100, 'server_time': 'invalid'},
+      {'expires_at': 100, 'server_time': 100},
+      {'expires_at': 101, 'server_time': 100},
+      {'expires_at': 100},
+    ]) {
+      final api = TeamApi(
+        origin,
+        MockClient((_) async => json(profile)),
+        onExpired: () => fail('no session yet'),
+      );
+      await expectLater(
+        api.identity(),
+        throwsA(isA<TeamError>().having((e) => e.status, 'status', 401)),
+      );
+      api.dispose();
+    }
+  });
+
+  testWidgets('callback errors are translated and never reflected', (
     tester,
   ) async {
+    await http.runWithClient(
+      () async {
+        for (final (code, message) in [
+          ('AUTH_REQUIRED', '登录已取消或认证已失效，请重试。'),
+          ('FORBIDDEN', '此账号未获准加入，请核对邀请或联系管理员。'),
+          ('UNAVAILABLE', '认证服务暂不可用，请稍后再试。'),
+          ('untrusted data', '登录未完成，请重试。'),
+        ]) {
+          await tester.pumpWidget(
+            TeamEntry(
+              key: ValueKey(code),
+              origin: origin.replace(queryParameters: {'error': code}),
+              personal: const SizedBox(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(message), findsOneWidget);
+          expect(find.textContaining(code), findsNothing);
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+      () => MockClient((r) async {
+        if (r.url.path == '/api/v2/capabilities') {
+          return json({'team': true, 'origin': origin.origin});
+        }
+        return json({}, 401);
+      }),
+    );
+  });
+
+  testWidgets('failed reauthentication keeps the previous session usable', (
+    tester,
+  ) async {
+    final answer = Completer<http.Response>();
+    final starts = <http.Request>[];
+    final redirects = <Uri>[];
+    final provider = Uri.parse('https://id.farfarfun.com/login/oauth/authorize');
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(
+          TeamEntry(
+            origin: origin.replace(queryParameters: {'error': 'AUTH_REQUIRED'}),
+            personal: const SizedBox(),
+            redirect: (uri) async {
+              redirects.add(uri);
+              return true;
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('仍在使用原会话，认证时间未更新。'), findsOneWidget);
+        await tester.tap(find.byTooltip('关闭提示'));
+        await tester.pumpAndSettle();
+        expect(find.text('仍在使用原会话，认证时间未更新。'), findsNothing);
+        await tester.tap(find.byTooltip('我的账号'));
+        await tester.pumpAndSettle();
+        expect(find.text('原账号'), findsOneWidget);
+        await tester.ensureVisible(find.text('重新认证'));
+        await tester.tap(find.text('重新认证'));
+        await tester.pump();
+        final busy = find.widgetWithText(TextButton, '正在前往认证…');
+        expect(tester.widget<TextButton>(busy).onPressed, isNull);
+        expect(starts, hasLength(1));
+        expect(starts.single.headers['X-FunFleet-Session'], 'old');
+        expect(jsonDecode(starts.single.body), isEmpty);
+        answer.complete(json({'url': provider.toString()}));
+        await tester.pumpAndSettle();
+        expect(redirects, [provider]);
+        expect(find.text('登录团队空间'), findsOneWidget);
+        expect(find.text('原账号', skipOffstage: false), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+      () => MockClient((r) async {
+        switch (r.url.path) {
+          case '/api/v2/capabilities':
+            return json({'team': true, 'origin': origin.origin});
+          case '/api/v2/me':
+            return json({
+              'id': 'u',
+              'name': '原账号',
+              'space': 'default',
+              'role': 'member',
+              'session': 'old',
+              'server_time': 100,
+              'expires_at': 1000,
+            });
+          case '/api/v2/events':
+            return json({}, 503);
+          case '/api/v2/conversations':
+            return json({'conversations': []});
+          case '/api/v2/devices':
+            return json({'devices': []});
+          case '/api/v2/invitations':
+            return json({'invitations': []});
+          case '/api/v2/auth/oidc/start':
+            starts.add(r);
+            return answer.future;
+          default:
+            fail(r.url.path);
+        }
+      }),
+    );
+  });
+
+  Future<void> checkSessionEnd(
+    WidgetTester tester, {
+    required bool offline,
+  }) async {
     var revoked = false;
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1200, 900);
@@ -139,15 +268,20 @@ void main() {
         await tester.enterText(find.byType(TextFormField), '未提交草稿');
         revoked = true;
         await tester.pump(const Duration(seconds: 16));
+        if (offline) {
+          expect(find.text('未提交草稿'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 6));
+        }
         await tester.pumpAndSettle();
         expect(find.text('登录团队空间'), findsOneWidget);
+        expect(find.text('登录已失效，请重新登录。'), findsOneWidget);
         expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
         expect(find.text('私有项目', skipOffstage: false), findsNothing);
         expect(find.text('未提交草稿', skipOffstage: false), findsNothing);
         await tester.pumpWidget(const SizedBox());
       },
       () => MockClient((r) async {
-        if (revoked) return json({}, 401);
+        if (revoked) return json({}, offline ? 503 : 401);
         switch (r.url.path) {
           case '/api/v2/capabilities':
             return json({'team': true, 'origin': origin.origin});
@@ -158,6 +292,10 @@ void main() {
               'space': 'default',
               'role': 'owner',
               'session': 'session',
+              if (offline) 'server_time': 100,
+              'expires_at': offline
+                  ? 121
+                  : DateTime.now().millisecondsSinceEpoch ~/ 1000 + 900,
             });
           case '/api/v2/events':
             return json({}, 503);
@@ -174,7 +312,17 @@ void main() {
         }
       }),
     );
-  });
+  }
+
+  testWidgets(
+    'revocation dismisses private project dialogs and clears names',
+    (tester) => checkSessionEnd(tester, offline: false),
+  );
+
+  testWidgets(
+    'expiry clears private drafts offline despite clock skew',
+    (tester) => checkSessionEnd(tester, offline: true),
+  );
 
   testWidgets(
     'a readable project downgrade dismisses the open runner credential',
