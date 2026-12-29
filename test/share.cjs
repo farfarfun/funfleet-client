@@ -139,7 +139,6 @@ const {chromium} = require('playwright-core');
     assert.notEqual(active[0][0],active[1][0]);
     assert.ok(active.every(([,body]) => body==='已结束任务 2'));
     await other.evaluate(() => window.funfleetClearNotifications());
-    await other.close();
     assert.equal((await visibleNotices()).length,1);
     await page.evaluate(async () => {
       window.funfleetNotify(3,0);
@@ -148,7 +147,52 @@ const {chromium} = require('playwright-core');
       delete document.hidden;
     });
     assert.deepEqual(await visibleNotices(),[]);
+    await page.bringToFront();
     const cdp = await page.context().newCDPSession(page);
+    const versions = new Map(), errors = [];
+    let registrationId;
+    cdp.on('ServiceWorker.workerRegistrationUpdated', ({registrations}) => {
+      for (const registration of registrations) {
+        if (registration.scopeURL !== origin + '/') continue;
+        if (!registration.isDeleted) registrationId = registration.registrationId;
+        else if (registration.registrationId === registrationId) registrationId = undefined;
+      }
+    });
+    cdp.on('ServiceWorker.workerVersionUpdated', event => {
+      for (const version of event.versions) versions.set(version.versionId, version);
+    });
+    cdp.on('ServiceWorker.workerErrorReported', event => errors.push(event.errorMessage));
+    const running = () => [...versions.values()].some(v =>
+      v.registrationId === registrationId && v.scriptURL === origin + '/share-worker.js' &&
+      v.status === 'activated' && v.runningStatus === 'running');
+    const diagnostic = () => JSON.stringify({registrationId, versions: [...versions.values()], errors});
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.startWorker', {scopeURL: origin + '/'});
+    for (let i = 0; i < 100 && !running(); i++) await page.waitForTimeout(50);
+    assert.ok(running(), diagnostic());
+    // Capture the first real notification snapshot before Chromium can dismiss it.
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      const controller = navigator.serviceWorker.controller;
+      if (Notification.permission !== 'granted' || registration.active !== controller ||
+          registration.active?.state !== 'activated') {
+        throw Error(JSON.stringify({permission: Notification.permission, controller: controller?.scriptURL,
+          active: registration.active?.scriptURL, state: registration.active?.state}));
+      }
+      window.pushSnapshot = (async () => {
+        const deadline = performance.now() + 10000;
+        do {
+          const notices = await registration.getNotifications();
+          if (notices.length) return notices.map(n => [n.tag, n.body]);
+          await new Promise(resolve => setTimeout(resolve, 5));
+        } while (performance.now() < deadline);
+        return [];
+      })();
+    });
+    await cdp.send('ServiceWorker.deliverPushMessage', {origin, registrationId, data: 'private text must be ignored'});
+    const pushed = await page.evaluate(() => window.pushSnapshot);
+    assert.deepEqual(pushed, [['funfleet-activity:push', '有新的任务动态，请打开控制台查看。']], diagnostic());
+    await other.close();
     await page.evaluate(async () => {
       const call=window.funfleetWebPush;
       let current=null;
@@ -167,20 +211,6 @@ const {chromium} = require('playwright-core');
       await call('unsubscribe',data.endpoint);
       if(await call('status'))throw Error('not cleared');
     });
-    let registrationId;
-    cdp.on('ServiceWorker.workerRegistrationUpdated',({registrations})=>{
-      registrationId=registrations.find(r=>r.scopeURL===origin+'/' && !r.isDeleted)?.registrationId || registrationId;
-    });
-    await cdp.send('ServiceWorker.enable');
-    for(let i=0;i<50 && !registrationId;i++)await page.waitForTimeout(100);
-    assert.ok(registrationId);
-    await cdp.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:'private text must be ignored'});
-    let pushed=await visibleNotices();
-    for(let i=0;i<100 && !pushed.length;i++){
-      await page.waitForTimeout(100);
-      pushed=await visibleNotices();
-    }
-    assert.deepEqual(pushed,[['funfleet-activity:push','有新的任务动态，请打开控制台查看。']]);
     const {installabilityErrors} = await cdp.send('Page.getInstallabilityErrors');
     assert.deepEqual(installabilityErrors, []);
     const msg = '智舰 + test # a&b';
