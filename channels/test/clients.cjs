@@ -242,15 +242,14 @@ async function verifyFlutter(browser, task, reference) {
   assert.deepEqual(await web(TEST_ALICE, 'POST', task.slice('/api/v2'.length) + '/publish',
     { id: preview.id, version: preview.version }), published)
   transcript.push(summary)
-  const twin = await web(TEST_ALICE, 'GET', twinPath)
-  await web(TEST_ALICE, 'PATCH', twinPath, { name: '未选择的会话', version: twin.version })
   await page.reload()
   await page.locator('flt-semantics-placeholder').evaluate(el => el.click())
-  stage = 'Flutter Web opens the shared room'
+  stage = 'Flutter Web opens the shared room by ID'
+  await label(TWIN_ID.slice(0, 8)).waitFor()
   const [response] = await Promise.all([
     page.waitForResponse(res => new URL(res.url()).pathname === '/api/v2/conversations/' + ROOM_ID + '/messages'
       && res.request().method() === 'GET'),
-    label('四端联调').click(),
+    label(ROOM_ID.slice(0, 8)).click(),
   ])
   assert.ok(response.ok())
   const { messages } = await response.json()
