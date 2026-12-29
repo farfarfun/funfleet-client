@@ -9,7 +9,9 @@ import 'discussion.dart';
 import 'files.dart';
 import 'history.dart';
 import 'memory.dart';
+import 'proposals.dart';
 import 'rooms.dart';
+import 'tasks.dart';
 
 class Chat extends StatefulWidget {
   const Chat(this.api, this.initial, {super.key});
@@ -99,7 +101,13 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       final next = await api.get(path);
       if (!valid) return;
       history.verify(next);
-      final changed = next['version'] != room['version'];
+      if (room['internal'] == true && next['internal'] != true) {
+        revoke();
+        return;
+      }
+      final changed =
+          next['version'] != room['version'] ||
+          next['internal'] != room['internal'];
       if (history.cursor == null || changed) {
         history.snapshot(await api.get('$path/messages?limit=50'));
       } else if (older && history.more) {
@@ -386,6 +394,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
               api.send('$url?version=${message['version']}', method: 'DELETE'),
           action: '撤回',
         );
+      case 'propose':
+        await proposeTask(context, api, room, message, history.latest);
       case 'memory':
         await recordMemory(context, api, room: room, source: message);
       case 'discussion':
@@ -401,14 +411,20 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     final mine = own ? colors.primaryContainer : colors.surface;
     final menu = <String, String>{
       if (!locked && m['task_id'] == null) 'reply': '回复',
-      if (own && canDiscuss && room['mode'] != 'mention')
+      if (taskSource(m) &&
+          !api.guest &&
+          room['internal'] == true &&
+          room['allow_model'] == true)
+        'propose': '生成任务建议',
+      if (own && taskSource(m) && canDiscuss && room['mode'] != 'mention')
         'discussion': '发起${modes[room['mode']]}讨论',
       if (!api.guest &&
           m['task_id'] == null &&
           members.any((m) => m['kind'] == 'agent'))
         'memory': '记录为记忆',
       if (own && m['task_id'] == null) 'edit': '编辑',
-      if (own || room['owner_id'] == api.user) 'withdraw': '撤回',
+      if (taskSource(m) && (own || room['owner_id'] == api.user))
+        'withdraw': '撤回',
     };
     return Align(
       alignment: own ? Alignment.centerRight : Alignment.centerLeft,
@@ -471,7 +487,15 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                       .join(' · '),
                   style: TextStyle(color: colors.primary),
                 ),
-              if (m['text'] != '')
+              if (m['task_id'] != null && room['internal'] == true)
+                OutlinedButton.icon(
+                  onPressed: () => openTask(context, api, m['task_id']),
+                  icon: const Icon(Icons.task_alt),
+                  label: Text(
+                    '任务 · ${taskStates[m['task_state']] ?? '查看详情'} · ${shortId(m['task_id'])}',
+                  ),
+                )
+              else if (m['text'] != '' && m['task_id'] == null)
                 SelectableText(
                   m['text'],
                   style: const TextStyle(fontSize: 16, height: 1.5),

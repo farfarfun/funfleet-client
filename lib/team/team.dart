@@ -9,6 +9,7 @@ import 'catalog.dart';
 import 'common.dart';
 import 'projects.dart';
 import 'rooms.dart';
+import 'tasks.dart';
 
 /// The native clients and old Hubs keep their existing personal console.
 class TeamEntry extends StatefulWidget {
@@ -409,6 +410,7 @@ class _HomeState extends State<_Home> {
     final api = widget.api;
     final pages = <({String title, IconData icon, Widget page})>[
       (title: '消息', icon: Icons.forum_outlined, page: Inbox(api)),
+      (title: '任务', icon: Icons.task_alt, page: Tasks(api)),
       (title: '项目', icon: Icons.folder_outlined, page: Projects(api)),
       (title: 'AI 与技能', icon: Icons.smart_toy_outlined, page: Catalog(api)),
       (
