@@ -1,14 +1,29 @@
 'use strict'
 // Exercise the shipped clients against the Actions Hub. Platform SDKs stay offline.
 const assert = require('node:assert/strict')
+const { createInterface } = require('node:readline')
 const { setTimeout: delay } = require('node:timers/promises')
 const { chromium } = require('playwright-core')
-const { TEAM_URL, TEST_ALICE, TEST_BOB, TEST_TG_GRANT, ROOM_ID } = process.env
+const enterField = require(process.cwd() + '/test/browser-input.cjs')
+const { TEAM_URL, TEST_ALICE, TEST_BOB, TEST_TG_GRANT, ROOM_ID, TWIN_ID } = process.env
 const origin = new URL(TEAM_URL).origin
 assert.equal(new URL(origin).hostname, '127.0.0.1')
-assert.ok(TEST_ALICE && TEST_BOB && TEST_TG_GRANT && ROOM_ID)
+assert.ok(TEST_ALICE && TEST_BOB && TEST_TG_GRANT && ROOM_ID && TWIN_ID && ROOM_ID !== TWIN_ID)
 const transcript = ['积分 <b>按原样显示</b>', '钉钉引用回复', '微信确认，回执丢失后重试']
+const summary = '核准退款规则，积分和现金分别原路退回。'
+const roomPath = '/conversations/' + ROOM_ID
+const twinPath = '/conversations/' + TWIN_ID
+const input = createInterface({ input: process.stdin })
+const replies = input[Symbol.asyncIterator]()
 let stage = 'start'
+
+async function fixture(step) {
+  stage = 'fixture ' + step
+  process.stdout.write(step + '\n')
+  const reply = await replies.next()
+  assert.ok(!reply.done)
+  return JSON.parse(reply.value)
+}
 
 async function web(cookie, method, path, body) {
   const response = await fetch(origin + '/api/v2' + path, {
@@ -51,8 +66,11 @@ async function mini(browser, telegram) {
   await approve(telegram ? TEST_ALICE : TEST_BOB, code, app)
   stage = 'confirm ' + provider
   await page.getByRole('button', { name: '确认是我' }).click()
-  await page.locator('#rooms button').filter({ hasText: '四端联调' }).click()
+  const rooms = page.locator('#rooms button').filter({ hasText: '四端联调' })
+  await rooms.filter({ hasText: TWIN_ID }).waitFor()
+  await rooms.filter({ hasText: ROOM_ID }).click()
   await page.locator('#text').waitFor()
+  assert.ok((await page.locator('#policy').textContent()).includes(ROOM_ID))
   stage = 'send ' + provider
   if (!telegram) await page.getByRole('button', { name: '引用回复' }).click()
   const text = transcript[telegram ? 0 : 1]
@@ -60,6 +78,26 @@ async function mini(browser, telegram) {
   await page.locator('#send').click()
   await page.locator('#messages .body').filter({ hasText: text }).waitFor()
   return page
+}
+
+async function choose(page, text, provider) {
+  stage = provider + ' previews a same-name room without posting'
+  const panel = page.locator('#pending section').filter({ hasText: text })
+  const rooms = panel.getByRole('button').filter({ hasText: '四端联调' })
+  await rooms.filter({ hasText: TWIN_ID }).click()
+  await panel.locator('.room-id').filter({ hasText: TWIN_ID }).waitFor()
+  await panel.getByRole('button', { name: '重新选群' }).click()
+  const other = await web(TEST_ALICE, 'GET', twinPath + '/messages')
+  assert.deepEqual(other.messages, [])
+  stage = provider + ' confirms the intended room and original text'
+  await rooms.filter({ hasText: ROOM_ID }).click()
+  await panel.getByRole('button', { name: '确认发送' }).waitFor()
+  assert.ok((await panel.locator('.room-id').textContent()).includes(ROOM_ID))
+  assert.equal(await panel.locator('.body').textContent(), text)
+  assert.ok(!(await web(TEST_ALICE, 'GET', roomPath + '/messages')).messages.some(m => m.text === text))
+  await panel.getByRole('button', { name: '确认发送' }).click()
+  await panel.waitFor({ state: 'detached' })
+  await page.locator('#messages .body').filter({ hasText: text }).waitFor()
 }
 
 function wechat(invite) {
@@ -73,11 +111,16 @@ function wechat(invite) {
       Object.assign(page.data, structuredClone(data))
     }
   }
-  let lost = false
+  let lost = false, grants = 0
+  const decisions = ['reject', 'accept']
   global.wx = {
     hideShareMenu() {},
-    login: options => options.success({ code: 'wx-browser' }),
-    requestSubscribeMessage: options => options.success({ [options.tmplIds[0]]: 'reject' }),
+    login: options => options.success({ code: 'wx-browser-' + ++grants }),
+    requestSubscribeMessage(options) {
+      assert.deepEqual(options.tmplIds, ['notice-safe'])
+      assert.ok(decisions.length)
+      options.success({ [options.tmplIds[0]]: decisions.shift() })
+    },
     async request(options) {
       const url = new URL(options.url)
       assert.equal(url.origin, app.globalData.origin)
@@ -107,9 +150,59 @@ async function wait(page, ready) {
   }
 }
 
-async function verifyFlutter(browser, ids) {
+async function verifyNotice(wx, tg, ding) {
+  stage = 'WeChat accepts a one-shot reminder'
+  wx.notice()
+  await wait(wx, hud => hud.notice)
+  assert.equal(wx.data.hud.notice.room_name, '四端联调')
+  wx.permit()
+  await wait(wx, hud => !hud.notice && hud.note.includes('已申请一次提醒'))
+  const device = await wx.hub.request('GET', '/me')
+  wx.onHide()
+  const texts = await fixture('webhooks')
+  await choose(tg, texts[0], 'Telegram')
+  await choose(ding, texts[1], 'DingTalk')
+  transcript.push(...texts)
+  const notice = await fixture('notice')
+  assert.equal(notice.page, 'pages/index/index')
+  stage = 'opening the reminder revalidates an expired WeChat login'
+  await web(TEST_BOB, 'POST', '/auth/logout', { session: device.session })
+  wx.onShow()
+  await wait(wx, hud => !hud.signed && hud.error.includes('登录已过期'))
+  assert.equal(wx.hub.session, null)
+  assert.equal(wx.data.hud.messages.length, 0)
+  assert.equal(wx.data.hud.rooms.length, 0)
+  wx.pair()
+  await wait(wx, hud => hud.code)
+  await approve(TEST_BOB, wx.data.hud.code, 'wx')
+  wx.refresh()
+  await wait(wx, hud => hud.approval)
+  assert.equal(wx.data.hud.approval.user_id, device.id)
+  wx.finish({ currentTarget: { dataset: { action: 'confirm' } } })
+  stage = 'return to the original room only after fresh pairing'
+  await wait(wx, hud => hud.signed && hud.rooms.some(room => room.id === ROOM_ID))
+  assert.equal(wx.data.hud.room, null)
+  assert.ok(wx.data.hud.rooms.some(room => room.id === TWIN_ID))
+  wx.open({ currentTarget: { dataset: { id: ROOM_ID } } })
+  await wait(wx, hud => hud.room && hud.room.id === ROOM_ID && hud.messages.length === transcript.length)
+  assert.deepEqual(wx.data.hud.messages.map(m => m.text), transcript)
+}
+
+async function flutterText(page, text) {
+  // Read Flutter's accessible shadow tree including read-only SelectableText fields.
+  const fields = page.locator('flt-semantics,flt-semantics-value,input,textarea')
+  const deadline = Date.now() + 16000
+  while (!await fields.evaluateAll((elements, expected) => elements.some(el =>
+    el.getClientRects().length && [el.textContent, el.value, el.getAttribute('aria-label'),
+      el.getAttribute('aria-valuetext')].some(value => value && value.includes(expected))), text)) {
+    if (Date.now() > deadline) throw new Error('message not displayed')
+    await delay(100)
+  }
+}
+
+async function verifyFlutter(browser, task, reference) {
   stage = 'restore Flutter Web session'
-  const page = await browser.newPage({ viewport: { width: 1320, height: 1320 }, serviceWorkers: 'block' })
+  const page = await browser.newPage({ viewport: { width: 1320, height: 2300 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(22000)
   const [name, value] = TEST_ALICE.split('=')
   await page.context().addCookies([{ name, value, url: origin + '/', httpOnly: true, sameSite: 'Lax' }])
@@ -118,6 +211,41 @@ async function verifyFlutter(browser, ids) {
   await page.goto(origin + '/?team=1')
   await page.locator('flt-semantics-placeholder').evaluate(el => el.click())
   const label = text => page.getByText(text).or(page.locator('[aria-label*="' + text + '"]')).first()
+  const button = name => page.getByRole('button', { name, exact: true, disabled: false }).first()
+  const submit = async (name, route) => {
+    stage = 'Flutter Web ' + name
+    const [response] = await Promise.all([
+      page.waitForResponse(res => new URL(res.url()).pathname === task + route && res.request().method() === 'POST'),
+      button(name).click(),
+    ])
+    assert.ok(response.ok())
+    return response.json()
+  }
+  stage = 'Flutter Web reviews the private task result'
+  await button('任务').click()
+  await label('Review the approved scope').click()
+  await flutterText(page, 'internal output /srv/private')
+  stage = 'Flutter Web selects the intended same-name destination'
+  await button('审阅并发布摘要').click()
+  await label('接收群').click()
+  await label('四端联调 · ' + ROOM_ID.slice(0, 8)).click()
+  await enterField(page, page.getByLabel('审阅后的摘要').last(), summary)
+  const preview = await submit('预览发布', '/preview')
+  assert.equal(preview.room, ROOM_ID)
+  assert.equal(preview.summary, summary)
+  await flutterText(page, ROOM_ID)
+  assert.equal((await web(TEST_ALICE, 'GET', roomPath + '/messages')).messages.length, transcript.length)
+  const published = await submit('确认发布', '/publish')
+  assert.equal(published.task_id, null)
+  assert.equal(published.author_kind, 'system')
+  assert.equal(published.text, summary)
+  assert.deepEqual(await web(TEST_ALICE, 'POST', task.slice('/api/v2'.length) + '/publish',
+    { id: preview.id, version: preview.version }), published)
+  transcript.push(summary)
+  const twin = await web(TEST_ALICE, 'GET', twinPath)
+  await web(TEST_ALICE, 'PATCH', twinPath, { name: '未选择的会话', version: twin.version })
+  await page.reload()
+  await page.locator('flt-semantics-placeholder').evaluate(el => el.click())
   stage = 'Flutter Web opens the shared room'
   const [response] = await Promise.all([
     page.waitForResponse(res => new URL(res.url()).pathname === '/api/v2/conversations/' + ROOM_ID + '/messages'
@@ -126,26 +254,47 @@ async function verifyFlutter(browser, ids) {
   ])
   assert.ok(response.ok())
   const { messages } = await response.json()
-  assert.deepEqual(messages.map(m => m.id), ids)
+  assert.deepEqual(messages.map(m => m.id), [...reference.map(m => m.id), published.id])
   assert.deepEqual(messages.map(m => m.text), transcript)
-  assert.deepEqual(messages.map(m => m.author_name), ['alice', 'bob', 'bob'])
+  assert.deepEqual(messages.map(m => m.author_name), ['alice', 'bob', 'bob', 'alice', 'bob', 'alice', '老王', 'alice'])
   assert.equal(messages[1].reply_to, messages[0].id)
+  assert.ok(!JSON.stringify(messages).includes('/srv/private'))
   for (const message of messages) {
     stage = 'Flutter Web message actions #' + message.seq
     await page.getByRole('button', { name: new RegExp('^消息操作 ' + message.seq) }).first().waitFor()
-    // Playwright locators include Flutter's open shadow tree. SelectableText
-    // can be a read-only field in that tree, with the text in its value.
     stage = 'Flutter Web visible text #' + message.seq
-    const fields = page.locator('flt-semantics,flt-semantics-value,input,textarea')
-    const deadline = Date.now() + 12000
-    while (!await fields.evaluateAll((elements, text) => elements.some(el =>
-      el.getClientRects().length && [el.textContent, el.value, el.getAttribute('aria-label'),
-        el.getAttribute('aria-valuetext')].some(value => value && value.includes(text))), message.text)) {
-      if (Date.now() > deadline) throw new Error('message not displayed')
-      await delay(100)
-    }
+    await flutterText(page, message.text)
   }
   await page.close()
+  return messages
+}
+
+async function verifyPublication(browser, wx, tg, ding) {
+  stage = 'Telegram asks the selected group assistant for a summary'
+  const prompt = '老王，请总结已经确认的退款规则'
+  await tg.locator('#agents').selectOption({ label: '@ 老王' })
+  await tg.locator('#text').fill(prompt)
+  await tg.locator('#send').click()
+  await tg.locator('#messages .body').filter({ hasText: prompt }).waitFor()
+  const task = await fixture('task')
+  transcript.push(prompt, 'Reply once @codex')
+  wx.refresh()
+  await wait(wx, hud => hud.messages.length === transcript.length)
+  const messages = await verifyFlutter(browser, task, wx.data.hud.messages)
+  stage = 'compare the approved publication across all four clients'
+  wx.refresh()
+  await wait(wx, hud => hud.messages.length === messages.length)
+  assert.deepEqual(wx.data.hud.messages, messages)
+  assert.equal(wx.data.hud.room.id, ROOM_ID)
+  for (const page of [tg, ding]) {
+    await page.locator('#messages .body').filter({ hasText: summary }).waitFor()
+    assert.deepEqual(await page.locator('#messages .body').allTextContents(), transcript)
+    assert.deepEqual(await page.locator('#messages section').evaluateAll(items => items.map(i => i.dataset.id)),
+      messages.map(m => m.id))
+    assert.deepEqual(await page.locator('#messages .row small').allTextContents(), messages.map(m => '#' + m.seq))
+    assert.deepEqual(await page.locator('#messages strong').allTextContents(),
+      ['alice', 'bob', 'bob', 'alice', 'bob', 'alice', '老王 · AI', 'alice · 已审阅摘要'])
+  }
 }
 
 async function verify(browser) {
@@ -223,15 +372,16 @@ async function verify(browser) {
       assert.deepEqual(await page.locator('#messages strong').allTextContents(), ['alice', 'bob', 'bob'])
       assert.ok(await page.evaluate(() => !localStorage.length && !sessionStorage.length))
     }
-    await verifyFlutter(browser, ids)
+    await verifyNotice(wx, tg, ding)
+    await verifyPublication(browser, wx, tg, ding)
     stage = 'conceal a paused channel and recheck before resume'
     await web(TEST_ALICE, 'POST', '/channels/admin', { app: 'ding', paused: true })
     await ding.locator('#chat').waitFor({ state: 'hidden' })
     assert.equal(await ding.locator('#messages .body').count(), 0)
     assert.ok(await ding.locator('#logout').isVisible())
-    assert.equal(await tg.locator('#messages .body').count(), 3)
+    assert.equal(await tg.locator('#messages .body').count(), transcript.length)
     await web(TEST_ALICE, 'POST', '/channels/admin', { app: 'ding', paused: false })
-    await ding.locator('#messages .body').nth(2).waitFor()
+    await ding.locator('#messages .body').filter({ hasText: summary }).waitFor()
     assert.deepEqual(await ding.locator('#messages .body').allTextContents(), transcript)
     stage = 'discard privileged history on project role change'
     const room = await web(TEST_ALICE, 'GET', '/conversations/' + ROOM_ID)
@@ -243,10 +393,14 @@ async function verify(browser) {
     assert.equal(wx.data.hud.messages.length, 0)
     await ding.locator('#chat').waitFor({ state: 'hidden' })
     assert.equal(await ding.locator('#messages .body').count(), 0)
+    const visible = (await web(TEST_BOB, 'GET', roomPath + '/messages')).messages
+    assert.equal(visible.at(-1).text, summary)
     wx.open({ currentTarget: { dataset: { id: ROOM_ID } } })
-    await wait(wx, hud => hud.room && !hud.room.internal && hud.messages.length === 3)
-    await ding.locator('#rooms button').filter({ hasText: '四端联调' }).click()
-    await ding.locator('#messages .body').nth(2).waitFor()
+    await wait(wx, hud => hud.room && !hud.room.internal && hud.messages.length === visible.length)
+    assert.deepEqual(wx.data.hud.messages, visible)
+    await ding.locator('#rooms button').filter({ hasText: ROOM_ID }).click()
+    await ding.locator('#messages .body').filter({ hasText: summary }).waitFor()
+    assert.deepEqual(await ding.locator('#messages .body').allTextContents(), visible.map(m => m.text))
     stage = 'remove member during background'
     wx.onHide()
     await web(TEST_ALICE, 'DELETE', '/conversations/' + ROOM_ID + '/members/user/' + bob.id + '?version=' + room.version)
@@ -266,7 +420,6 @@ async function verify(browser) {
   } finally {
     wx.onUnload()
   }
-  console.log('Verified one room across Flutter Web, Telegram, DingTalk and WeChat page logic, retry, revocation and logout')
 }
 
 ;(async () => {
@@ -277,4 +430,4 @@ async function verify(browser) {
   // Never put platform grants or session information in Actions logs.
   console.error('Isolated channel client check failed at', stage, error.name)
   process.exitCode = 1
-})
+}).finally(() => input.close())

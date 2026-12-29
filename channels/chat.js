@@ -65,6 +65,11 @@ function action(name, fn, style) {
   return button
 }
 function card() { return node('section', null, 'card') }
+function roomIdentity(room) {
+  const label = node('span', room.name)
+  label.append(node('small', '会话 ID · ' + room.id, 'room-id'))
+  return label
+}
 const chat = new window.FunFleetHub(params.get('app') || '', transport, render, params.get('invite'))
 const previous = {}
 function changed(name, value) {
@@ -98,13 +103,18 @@ function choices(ui) {
     const panel = card()
     const selected = ui.selected && ui.selected.draft === draft.id ? ui.selected : null
     if (selected) {
-      panel.append(node('h2', '发送到「' + selected.room_name + '」？'), node('div', selected.text, 'body'),
+      panel.append(node('h2', '发送到「' + selected.room_name + '」？'),
+        node('small', '会话 ID · ' + selected.room_id, 'room-id'), node('div', selected.text, 'body'),
         action('确认发送', () => chat.confirm(), 'primary'),
         action('重新选群', () => chat.patch({ selected: null })))
     } else {
       panel.append(node('h2', '来自 ' + draft.app + ' · 尚未发送'), node('div', draft.text, 'body'),
         node('small', '请选择目标群并核对内容'), node('br'))
-      for (const room of draft.rooms) panel.append(action(room.name, () => chat.choose(draft.id, room.id)))
+      for (const room of draft.rooms) {
+        const choice = action(null, () => chat.choose(draft.id, room.id), 'choose-room')
+        choice.append(roomIdentity(room))
+        panel.append(choice)
+      }
     }
     box.append(panel)
   }
@@ -122,7 +132,8 @@ function transcript(ui) {
     const item = card()
     item.dataset.id = m.id
     const heading = node('div', null, 'row')
-    heading.append(node('strong', m.author_name + (m.author_kind === 'agent' ? ' · AI' : '')), node('small', '#' + m.seq))
+    const kind = m.author_kind === 'agent' ? ' · AI' : m.kind === 'summary' ? ' · 已审阅摘要' : ''
+    heading.append(node('strong', m.author_name + kind), node('small', '#' + m.seq))
     item.append(heading)
     if (m.topic) item.append(node('small', '话题 · ' + m.topic))
     if (m.reply_to) {
@@ -153,7 +164,8 @@ function render(ui) {
     section.replaceChildren()
     if (ui.invitation) {
       const i = ui.invitation
-      section.append(node('h2', '邀请加入「' + i.name + '」'), node('p', '可见起点 #' + i.visible_from +
+      section.append(node('h2', '邀请加入「' + i.name + '」'), node('small', '会话 ID · ' + i.id, 'room-id'),
+        node('p', '可见起点 #' + i.visible_from +
         ' · AI 讨论' + (i.allow_model ? '已允许' : '关闭') + ' · 外发' + i.policy),
       action('确认加入', () => chat.accept(), 'primary'))
     }
@@ -165,7 +177,8 @@ function render(ui) {
     rooms.replaceChildren()
     if (!ui.rooms.length) rooms.append(node('p', '暂无可见会话，请联系群主获取邀请。'))
     for (const room of ui.rooms) {
-      const button = action(room.name, () => chat.open(room.id), 'card')
+      const button = action(null, () => chat.open(room.id), 'card')
+      button.append(roomIdentity(room))
       button.append(node('small', room.unread ? room.unread + ' 条未读' : '已读', 'tag'))
       rooms.append(button)
     }
@@ -173,6 +186,7 @@ function render(ui) {
   if (changed('room', ui.room && ui.room.id)) byId('composer').reset()
   byId('title').textContent = ui.room ? ui.room.name : ''
   byId('policy').textContent = ui.room ? '外发' + ui.room.policy + ' · AI 讨论' + (ui.room.allow_model ? '已允许' : '关闭') : ''
+  if (ui.room) byId('policy').append(node('small', '会话 ID · ' + ui.room.id, 'room-id'))
   byId('older').hidden = !ui.more
   if (changed('agents', ui.agents)) {
     const select = byId('agents')

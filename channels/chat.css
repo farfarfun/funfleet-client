@@ -52,7 +52,9 @@ button:focus-visible, input:focus, textarea:focus, select:focus { outline: 3px s
 #status.error { color: #993719; }
 #challenge code { display: block; text-align: center; font-size: clamp(17px, 5vw, 25px); letter-spacing: 1px; padding: 15px 0; }
 #rooms button { display: flex; width: 100%; gap: 12px; align-items: center; justify-content: space-between; text-align: left; }
-#rooms small { white-space: nowrap; }
+#rooms .tag { white-space: nowrap; }
+.room-id { display: block; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+#pending .choose-room { width: 100%; text-align: left; }
 #messages .body, #pending .body { white-space: pre-wrap; margin: 10px 0; }
 #messages strong { color: var(--accent); }
 #composer { position: sticky; bottom: 0; box-shadow: 0 -10px 30px #16353009; }
