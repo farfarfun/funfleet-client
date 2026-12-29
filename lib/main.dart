@@ -6079,6 +6079,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                       SelectableText("输出\n${tool['output']}"),
                                   ],
                                 ),
+                            for (final link in m["displayLinks"] ?? const [])
+                              AgentLink(link),
                             if (!concise ||
                                 (m['state'] != 'running' &&
                                     m['state'] != 'queued')) ...[

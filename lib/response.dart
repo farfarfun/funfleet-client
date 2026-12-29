@@ -4,6 +4,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
+import "package:url_launcher/url_launcher.dart";
 
 class _Formula extends md.InlineSyntax {
   _Formula() : super(r'\$\$([\s\S]{1,4096}?)\$\$|\$([^\s$][^\n$]{0,1023})\$');
@@ -82,4 +83,59 @@ class Answer extends StatelessWidget {
       }
     },
   );
+}
+
+class AgentLink extends StatelessWidget {
+  const AgentLink(this.link, {super.key});
+  final Map link;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(link['href'] as String? ?? '');
+    if (uri == null ||
+        !['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty)
+      return const SizedBox.shrink();
+    return ListTile(
+      leading: const Icon(Icons.link),
+      title: Text(
+        link['title'] ?? uri.host,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(uri.origin),
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('打开 Agent 提供的链接？'),
+          content: SelectableText(uri.toString()),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(dialog);
+                try {
+                  if (await launchUrl(
+                    uri,
+                    mode: LaunchMode.externalApplication,
+                  ))
+                    return;
+                } catch (_) {}
+                if (context.mounted)
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('无法打开链接，请手动复制地址。')),
+                  );
+              },
+              child: const Text('打开链接'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

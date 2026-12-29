@@ -4,6 +4,31 @@ import 'package:funfleet_client/response.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('link cards show the actual origin and require confirmation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              AgentLink({'href': 'https://example.org/docs', 'title': 'Docs'}),
+              AgentLink({'href': 'javascript:alert(1)', 'title': 'unsafe'}),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('unsafe'), findsNothing);
+    expect(find.text('https://example.org'), findsOneWidget);
+    await tester.tap(find.text('Docs'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectableText), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('render only valid bounded local PNG answers', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
