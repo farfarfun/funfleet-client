@@ -165,7 +165,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         revoke();
         return;
       }
-      setState(() => error = explain(e));
+      setState(() {
+        error = explain(e);
+        discussions = [];
+      });
     } finally {
       loading = false;
       if (again && valid) {
@@ -352,6 +355,27 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     });
   }
 
+  void offerContinuation(Json item) {
+    if (!valid || ModalRoute.of(context)?.isCurrent != true) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${discussionTopic(item)} 已请求停止。结束后可重新提及 AI 发起讨论。'),
+          action: SnackBarAction(
+            label: '继续此话题',
+            onPressed: () {
+              if (!valid || locked) return;
+              setState(() {
+                if (topic != item['topic']) reply = null;
+                topic = item['topic'];
+              });
+            },
+          ),
+        ),
+      );
+  }
+
   Future<void> browse(Json filters) {
     final selected = filters['topic'] ?? '';
     return openPage(
@@ -501,6 +525,11 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                 TextButton(
                   onPressed: () => browse({'topic': m['topic']}),
                   child: Text('# ${m['topic']}'),
+                ),
+              if (m['discussion_id'] != null && m['author_kind'] == 'user')
+                Text(
+                  '讨论补充 · ${shortId(m['discussion_id'])}',
+                  style: Theme.of(context).textTheme.labelMedium,
                 ),
               if (m['reply_to'] != null)
                 TextButton.icon(
@@ -721,13 +750,56 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     );
   }
 
+  Widget discussion(Json item) {
+    final preview = item['preview'] as String?;
+    return Padding(
+      key: ValueKey(idOf(item)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'AI · ${discussionTopic(item)} · ${discussionStatus(item)}',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              if (item['budget'] != null)
+                Text(
+                  discussionProgress(item),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              if (canInterject(api, room, item))
+                TextButton(
+                  onPressed: locked
+                      ? null
+                      : () => interject(context, api, room, item),
+                  child: const Text('补充发言'),
+                ),
+              StopDiscussion(
+                api,
+                room,
+                item,
+                onStopped: () => offerContinuation(item),
+              ),
+            ],
+          ),
+          if (preview != null && preview.isNotEmpty)
+            Text(preview, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (revoked) return const SizedBox.shrink();
     final items = history.latest;
-    final activeDiscussion = discussions
-        .where((d) => activeStatuses.contains(d['status']))
-        .firstOrNull;
+    final activeDiscussions = discussions.where(
+      (d) => activeStatuses.contains(d['status']),
+    );
     return LayoutBuilder(
       builder: (context, box) => Column(
         children: [
@@ -782,16 +854,14 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                         child: const Text('重试'),
                       ),
                     ),
-                  if (activeDiscussion != null)
-                    ListTile(
-                      title: Text('AI · ${discussionStatus(activeDiscussion)}'),
-                      subtitle: Text(
-                        activeDiscussion['preview'] ?? '正在讨论，仅完整回复会加入历史。',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: StopDiscussion(api, room, activeDiscussion),
-                    ),
+                  for (final item in activeDiscussions.where(
+                    (d) => d['topic'] == topic,
+                  ))
+                    discussion(item),
+                  for (final item in activeDiscussions.where(
+                    (d) => d['topic'] != topic,
+                  ))
+                    discussion(item),
                 ],
               ),
             ),

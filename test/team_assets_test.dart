@@ -104,17 +104,22 @@ void main() {
       {
         'skills': [
           {'id': 'shared', 'name': '复核', 'policy': 'manual'},
+          {'id': 'mixed', 'name': '审阅', 'policy': 'always'},
+          {'id': 'always', 'name': '常驻', 'policy': 'always'},
           {'id': 'first', 'policy': 'manual'},
         ],
       },
       {
         'skills': [
           {'id': 'shared', 'name': '复核', 'policy': 'demand'},
+          {'id': 'mixed', 'name': '审阅', 'policy': 'manual'},
+          {'id': 'always', 'name': '常驻', 'policy': 'always'},
           {'id': 'second', 'policy': 'manual'},
         ],
       },
     ];
-    expect(commonSkills(responses).keys, ['shared']);
+    expect(commonSkills(responses).keys, ['shared', 'mixed']);
+    expect(commonSkills(responses.reversed.toList()).keys, ['shared', 'mixed']);
     expect(commonSkills([]), isEmpty);
   });
 

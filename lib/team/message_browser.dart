@@ -145,8 +145,13 @@ class MessageExcerpt extends StatelessWidget {
             ),
         ],
       ],
-      note:
-          '${dateOf(item['created'])} · v${item['version']}${topic == '' ? '' : ' · # $topic'}',
+      note: [
+        dateOf(item['created']),
+        'v${item['version']}',
+        if (topic != '') '# $topic',
+        if (!withdrawn && item['discussion_id'] != null)
+          '讨论补充 · ${shortId(item['discussion_id'])}',
+      ].join(' · '),
       actions: [
         if (!withdrawn && task == null && onReply != null)
           TextButton.icon(

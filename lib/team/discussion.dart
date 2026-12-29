@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import 'api.dart';
 import 'asset_editor.dart';
@@ -16,8 +19,53 @@ String discussionStatus(Json d) =>
       'done': '已完成',
       'failed': '失败',
       'stopped': '已停止',
+      'interrupted': '已中断',
     }[d['status']] ??
     d['status'];
+
+String discussionTopic(Json d) =>
+    (d['topic'] ?? '') == '' ? '主讨论' : '# ${d['topic']}';
+
+String discussionProgress(Json d) =>
+    '${d['calls']}/${d['max_calls']} 次 · ${d['tokens']}/${d['budget']} Token';
+
+String discussionReason(String reason) =>
+    const {
+      'TIMEOUT': '已超过讨论时限。',
+      'BUDGET_EXHAUSTED': '剩余 Token 或调用次数不足。',
+      'SKILL_UNAVAILABLE': '技能不可用，请核对绑定版本和可见范围。',
+      'INVALID_PROPOSAL': '主持人提议的发言名单无效。',
+      'HUB_RESTART': '服务重启，讨论已中断。',
+      'AUTHORIZATION_CHANGED': '身份、权限或讨论资料已变化。',
+      'AUDIENCE_CHANGED': '讨论成员或可见范围已变化。',
+      'CONFIGURATION_CHANGED': '角色或技能配置已变化。',
+      'MEMORY_CHANGED': '关联记忆已变化。',
+      'SOURCE_CHANGED': '来源消息已变化。',
+      'NO_MATCH': '没有符合条件的主动发言角色。',
+      'STOPPED': '发起者或群主已要求停止。',
+      'MODEL_NOT_ALLOWED': '此模型未获授权。',
+      'MODEL_DISABLED': '模型网关未开启。',
+      'MODEL_UNAVAILABLE': '模型暂时不可用。',
+      'UNSAFE_OUTPUT': '模型返回内容未通过安全检查。',
+      'INCOMPLETE': '模型回复不完整，未写入历史。',
+      'METERING_UNAVAILABLE': '无法确认本次模型用量。',
+      'OUTPUT_TOO_LARGE': '模型输出超过限制。',
+    }[reason] ??
+    reason;
+
+String _skillDescription(Json skill) =>
+    '${skill['name']} · v${skill['version']} · ${skillSources[skill['source']] ?? skill['source']} · ${skillPolicies[skill['policy']]} · ${skill['loaded'] == true ? '已加载' : '未选用'}';
+
+String _turnDescription(Json turn) {
+  final skills = rows(turn['skills']);
+  const roles = {'speak': '发言', 'invite': '主持人提议', 'summary': '总结'};
+  return [
+    '${roles[turn['role']] ?? turn['role']} · ${discussionStatus(turn)} · ${turn['model']}',
+    '预留 ${turn['reserved']} Token${turn['used'] == null ? '' : ' · 实际使用 ${turn['used']} Token'}',
+    if (skills.isEmpty) '未加载技能。',
+    for (final skill in skills) _skillDescription(skill),
+  ].join('\n');
+}
 
 List<Field> _limits([Json? current]) => [
   Field(
@@ -63,30 +111,113 @@ Future<void> startDiscussion(
   );
 }
 
-class StopDiscussion extends StatelessWidget {
-  const StopDiscussion(this.api, this.room, this.item, {super.key});
+bool canInterject(TeamApi api, Json room, Json item) =>
+    item['can_interject'] == true &&
+    !api.guest &&
+    (room['project_id'] == null || room['internal'] == true) &&
+    (item['status'] == 'queued' || item['status'] == 'running');
+
+Future<void> interject(
+  BuildContext context,
+  TeamApi api,
+  Json room,
+  Json item,
+) async {
+  final key = const Uuid().v4();
+  String? uncertain;
+  await editTeam(
+    context,
+    api,
+    '补充发言 · ${discussionTopic(item)}',
+    const [
+      Field(
+        'text',
+        '补充内容',
+        required: true,
+        lines: 3,
+        hint: '仅限纯文字，最多 2,048 字节。',
+      ),
+    ],
+    (values) async {
+      final text = (values['text'] as String).trim();
+      if (utf8.encode(text).length > 2048) {
+        throw const FormatException('补充内容超过 2,048 字节，请缩短。');
+      }
+      if (uncertain != null && text != uncertain) {
+        throw const FormatException('上次提交结果未确认，请先核对群消息或按原文重试。');
+      }
+      try {
+        return await api.post('${roomPath(room)}/messages', {
+          'client_msg_id': key,
+          'generation': room['generation'],
+          'discussion_id': idOf(item),
+          'discussion_generation': item['generation'],
+          'topic': item['topic'],
+          'text': text,
+        });
+      } on TeamError catch (e) {
+        if (e.uncertain) uncertain = text;
+        if (e.status == 409) {
+          api.refresh();
+          throw const FormatException('讨论已变化或没有后续发言，请返回会话核对。');
+        }
+        rethrow;
+      }
+    },
+    note: '补充内容会发送到当前话题，并从下一步开始供 AI 参考。普通消息不会加入本轮。若要改变目标，请先停止并重新发起讨论。',
+    action: '发送补充',
+  );
+}
+
+class StopDiscussion extends StatefulWidget {
+  const StopDiscussion(
+    this.api,
+    this.room,
+    this.item, {
+    super.key,
+    this.onStopped,
+  });
   final TeamApi api;
   final Json room, item;
+  final VoidCallback? onStopped;
+  @override
+  State<StopDiscussion> createState() => _StopDiscussionState();
+}
+
+class _StopDiscussionState extends State<StopDiscussion> {
+  bool busy = false;
+
+  Future<void> stop() async {
+    if (busy) return;
+    setState(() => busy = true);
+    final api = widget.api, item = widget.item;
+    final onStopped = widget.onStopped;
+    try {
+      await api.post('/discussions/${segment(idOf(item))}/stop', {
+        'generation': item['generation'],
+      });
+      if (!api.closed) onStopped?.call();
+    } catch (e) {
+      if (mounted) {
+        setState(() => busy = false);
+        notice(context, explain(e));
+      }
+    } finally {
+      api.refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final api = widget.api, item = widget.item, room = widget.room;
     if (!activeStatuses.contains(item['status']) ||
         item['initiator'] != api.user && room['owner_id'] != api.user) {
       return const SizedBox.shrink();
     }
+    final stopping = busy || item['status'] == 'stopping';
     return TextButton(
-      onPressed: item['status'] == 'stopping'
-          ? null
-          : () async {
-              try {
-                await api.post('/discussions/${segment(idOf(item))}/stop', {
-                  'generation': item['generation'],
-                });
-                api.refresh();
-              } catch (e) {
-                if (context.mounted) notice(context, explain(e));
-              }
-            },
-      child: const Text('停止讨论'),
+      onPressed: stopping ? null : stop,
+      child: Text(stopping ? '停止中' : '停止讨论'),
     );
   }
 }
@@ -100,29 +231,33 @@ class DiscussionList extends StatelessWidget {
     BuildContext context,
   ) => TeamQuery(api, () => api.get('${roomPath(room)}/discussions'), (data) {
     final items = rows(data['discussions']);
+    final names = options(
+      rows(room['members']).where((m) => m['kind'] == 'agent'),
+    );
     return TeamList([
       if (api.features['discussion'] != true)
         const Section('模型网关未开放', [], note: '当前可以正常与真人讨论。'),
       if (items.isEmpty) const Blank('尚无讨论。开启 AI 后可按身份提及助手。'),
       for (final d in items)
         Section(
-          '${modes[d['mode']]} · ${discussionStatus(d)}',
+          '${discussionTopic(d)} · ${modes[d['mode']]} · ${discussionStatus(d)}',
           [
-            if (d['preview'] != null)
+            if ((d['preview'] ?? '') != '')
               ListTile(title: const Text('实时预览'), subtitle: Text(d['preview'])),
             for (final turn in rows(d['turns']))
               ListTile(
-                title: Text('${turn['agent_id']} · v${turn['version']}'),
-                subtitle: Text(
-                  '${turn['status']} · ${turn['model'] ?? ''}\n'
-                  '技能 · ${rows(turn['skills']).map((s) => "${s['name']} v${s['version']}").join('、')}',
+                title: Text(
+                  '${names[turn['agent_id']] ?? turn['agent_id']} · v${turn['version']}',
                 ),
+                subtitle: Text(_turnDescription(turn)),
               ),
           ],
-          note:
-              '${d['topic'] == '' ? '主讨论' : d['topic']} · ${d['calls']}/${d['max_calls']} 次 · ${d['tokens']}/${d['budget']} Token\n'
-              '截止 ${dateOf(d['deadline'])}${d['reason'] == null ? '' : ' · ${d['reason']}'}',
-          actions: [StopDiscussion(api, room, d)],
+          note: [
+            discussionProgress(d),
+            '截止 ${dateOf(d['deadline'])}',
+            if (d['reason'] != null) discussionReason(d['reason']),
+          ].join('\n'),
+          actions: [StopDiscussion(api, room, d, key: ValueKey(idOf(d)))],
         ),
     ]);
   });
@@ -130,18 +265,17 @@ class DiscussionList extends StatelessWidget {
 
 Map<String, String> commonSkills(List<Json> responses) {
   if (responses.isEmpty) return {};
-  final usable = rows(responses.first['skills']).where(
-    (skill) =>
-        skill['policy'] != 'always' &&
-        responses
-            .skip(1)
-            .every(
-              (agent) => rows(
-                agent['skills'],
-              ).any((item) => idOf(item) == idOf(skill)),
-            ),
+  final policies = [
+    for (final agent in responses)
+      {for (final skill in rows(agent['skills'])) idOf(skill): skill['policy']},
+  ];
+  return options(
+    rows(responses.first['skills']).where((skill) {
+      final id = idOf(skill);
+      return policies.every((p) => p.containsKey(id)) &&
+          policies.any((p) => p[id] != 'always');
+    }),
   );
-  return options(usable);
 }
 
 Future<Json?> previewContext(
@@ -199,8 +333,7 @@ Future<Json?> previewContext(
       details.addAll([
         '${labelOf(agents[i])} · v${entry['version']} · 从第 ${entry['visible_from']} 条可见',
         if (skills.isEmpty) '没有可加载的技能。',
-        for (final skill in skills)
-          '${skill['name']} · v${skill['version']} · ${skillSources[skill['source']] ?? skill['source']} · ${skillPolicies[skill['policy']]} · ${skill['loaded'] == true ? '已加载' : '未选用'}',
+        for (final skill in skills) _skillDescription(skill),
         '命中 ${(entry['memory_ids'] as List?)?.length ?? 0} 条可见记忆。\n',
       ]);
     }
