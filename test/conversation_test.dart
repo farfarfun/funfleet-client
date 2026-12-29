@@ -1520,6 +1520,17 @@ void main() {
         global = jsonDecode(request.body)['mode'] == 'global';
         return http.Response('{"ok":true}', 200);
       }
+      if (request.url.path ==
+          '/api/sessions/root/external-refs/primary/status') {
+        expectSync(request.method, 'POST');
+        expectSync(jsonDecode(request.body), {
+          'expected': 'https://github.com/owner/repo/pull/8',
+        });
+        return http.Response(
+          '{"state":"merged","checks":{"sampled":3,"total":3,"failed":1,"pending":0}}',
+          200,
+        );
+      }
       if (request.url.path == '/api/sessions/root/external-refs/primary') {
         expectSync(request.method, 'PUT');
         expectSync(jsonDecode(request.body), {
@@ -1593,6 +1604,7 @@ void main() {
           'translationAvailable': true,
           'translateInputByDefault': false,
           'titleSuggestionAvailable': true,
+          'owner': true,
           'serviceTier': tier,
           'machines': [
             {
@@ -1715,6 +1727,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Agent 关联的 GitHub PR'), findsOneWidget);
       expect(find.byType(SelectableText), findsWidgets);
+      await tester.tap(find.text('使用 Hub 凭据查询 GitHub 状态'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已读取 3/3 项检查，失败 1 项'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, '关闭'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));

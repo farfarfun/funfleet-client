@@ -3206,7 +3206,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
             )
             .timeout(const Duration(seconds: 15));
         if (!current()) return;
-        if (response.statusCode == 200) return refresh();
+        if (response.statusCode == 200) {
+          await refresh();
+          return;
+        }
         if (response.statusCode == 409) {
           error = 'PR 关联已变化，请刷新后重试。';
         }
@@ -4963,6 +4966,57 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> showPrStatus(String id, String expected) async {
+    final uri = endpoint('fleet').resolve(
+      '/api/sessions/${Uri.encodeComponent(id)}/external-refs/primary/status',
+    );
+    final scope = readPrefix;
+    final auth = headers;
+    Future<String> load() async {
+      final result = await client
+          .post(uri, headers: auth, body: jsonEncode({'expected': expected}))
+          .timeout(const Duration(seconds: 20));
+      if (!mounted ||
+          !connected ||
+          scope != readPrefix ||
+          headers['Authorization'] != auth['Authorization'])
+        return '连接已变化';
+      if (result.statusCode == 412) return '请先在 Hub 设置中保存 GitHub 凭据。';
+      if (result.statusCode == 409) return '关联或凭据已更改，请刷新后重试。';
+      if (result.statusCode != 200) return '无法读取，请检查关联设置、凭据和仓库权限。';
+      final data = jsonDecode(result.body);
+      final state = switch (data['state']) {
+        'open' => '开放中',
+        'draft' => '草稿',
+        'merged' => '已合并',
+        'closed' => '已关闭',
+        _ => '状态未知',
+      };
+      final checks = data['checks'];
+      if (checks == null) return '$state\n无法读取检查结果。';
+      return "$state\n已读取 ${checks['sampled']}/${checks['total']} 项检查，失败 ${checks['failed']} 项，未完成 ${checks['pending']} 项。";
+    }
+
+    final status = load();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('GitHub PR 状态'),
+        content: FutureBuilder<String>(
+          future: status,
+          builder: (context, snapshot) =>
+              Text(snapshot.data ?? (snapshot.hasError ? '查询失败' : '查询中…')),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> showUsage() async {
     Future<Map> load(String path) async {
       final response = await client
@@ -5491,6 +5545,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 ),
                                 content: SelectableText(ref['url']),
                                 actions: [
+                                  if (owner)
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.pop(context);
+                                        showPrStatus(s['thread'], ref['url']);
+                                      },
+                                      child: const Text(
+                                        '使用 Hub 凭据查询 GitHub 状态',
+                                      ),
+                                    ),
                                   TextButton(
                                     onPressed: () => Navigator.pop(context),
                                     child: const Text('关闭'),
