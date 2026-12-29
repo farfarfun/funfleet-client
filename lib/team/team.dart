@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'catalog.dart';
+import 'channels.dart';
 import 'common.dart';
 import 'projects.dart';
 import 'rooms.dart';
@@ -413,6 +414,7 @@ class _HomeState extends State<_Home> {
       (title: '任务', icon: Icons.task_alt, page: Tasks(api)),
       (title: '项目', icon: Icons.folder_outlined, page: Projects(api)),
       (title: 'AI 与技能', icon: Icons.smart_toy_outlined, page: Catalog(api)),
+      (title: '渠道', icon: Icons.hub_outlined, page: Channels(api)),
       (
         title: '账号',
         icon: Icons.account_circle_outlined,
