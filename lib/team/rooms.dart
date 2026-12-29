@@ -12,17 +12,24 @@ String modelPolicy(Json room) =>
     room['allow_model'] == true ? '允许模型使用群内可见内容' : '禁止发送给模型';
 String externalPolicy(Json room) => externalPolicies[room['external']] ?? '关闭';
 
+String roomProject(Json room) {
+  if (!isProjectRoom(room)) return '独立会话';
+  if (room['project_name'] is String) return '项目 · ${room['project_name']}';
+  return room['project_id'] == null ? '项目群' : '项目 · ${room['project_id']}';
+}
+
+String invitationDetails(Json invitation) => [
+  if (invitation['inviter'] is Json) '邀请人 · ${person(invitation['inviter'])}',
+  roomProject(invitation),
+  '从入群后的第 ${invitation['visible_from']} 条记录开始可见。',
+  modelPolicy(invitation),
+  '外部渠道 · ${externalPolicy(invitation)}',
+  '有效期至 ${dateOf(invitation['expires'])}',
+].join('\n');
+
 Future<List<Json>> candidates(TeamApi api, {Json? room}) async {
   final members = rows(room?['members']);
-  final people = room?['project_id'] != null
-      ? rows(
-          (await api.get(
-            '/projects/${segment(room!['project_id'])}',
-          ))['members'],
-        )
-      : api.manager
-      ? rows((await api.get('/members'))['members'])
-      : <Json>[];
+  final people = await conversationContacts(api);
   final agents = rows((await api.get('/agents'))['agents']);
   bool eligible(Json m) =>
       idOf(m) != api.user &&
@@ -36,18 +43,28 @@ Future<List<Json>> candidates(TeamApi api, {Json? room}) async {
   ];
 }
 
-Map<String, String> memberChoices(List<Json> people, Json form) {
-  bool allowed(Json m) =>
-      m['kind'] == 'user' ||
-      switch (m['scope']) {
-        'space' => true,
-        'personal' => form['kind'] == 'direct',
-        'project' =>
-          form['kind'] == 'group' &&
-              m['project_id'] != null &&
-              m['project_id'] == form['project_id'],
-        _ => false,
-      };
+Map<String, String> memberChoices(
+  List<Json> people,
+  Json form, {
+  bool invitations = true,
+}) {
+  final project = form['project_id'];
+  bool allowed(Json m) {
+    if (m['kind'] == 'user') {
+      if (form['kind'] == 'direct') return true;
+      return invitations &&
+          (project == null ||
+              project == '' ||
+              (m['projects'] is List && m['projects'].contains(project)));
+    }
+    return switch (m['scope']) {
+      'space' => true,
+      'personal' => form['kind'] == 'direct',
+      'project' =>
+        form['kind'] == 'group' && project != null && m['project_id'] == project,
+      _ => false,
+    };
+  }
   return {
     for (final m in people.where(allowed))
       '${m['kind']}:${idOf(m)}':
@@ -62,6 +79,38 @@ Json memberRef(String value) {
       : {'kind': value.substring(0, split), 'id': value.substring(split + 1)};
 }
 
+Json roomInput(Json form, String user) {
+  final direct = form['kind'] == 'direct';
+  final selected = <String>{
+    ...List<String>.from(form['members'] ?? []),
+    if ((form['user'] ?? '') != '') 'user:${form['user']}',
+  };
+  if (selected.contains('user:$user')) {
+    throw const FormatException('无需重复添加自己。');
+  }
+  if (direct && selected.length != 1) {
+    throw const FormatException('单聊需要且只能指定一位成员。');
+  }
+  final participants = selected.map(memberRef).toList();
+  final invitees = [
+    if (!direct)
+      for (final m in participants)
+        if (m['kind'] == 'user') idOf(m),
+  ];
+  return {
+    'kind': form['kind'],
+    'name': form['name'],
+    'allow_model': form['allow_model'],
+    if (!direct && (form['project_id'] ?? '') != '')
+      'project_id': form['project_id'],
+    'members': [
+      for (final m in participants)
+        if (direct || m['kind'] == 'agent') m,
+    ],
+    if (invitees.isNotEmpty) 'invitees': invitees,
+  };
+}
+
 class Inbox extends StatefulWidget {
   const Inbox(this.api, {super.key});
   final TeamApi api;
@@ -73,7 +122,7 @@ class _InboxState extends State<Inbox> {
   TeamApi get api => widget.api;
   bool working = false;
   String filter = '';
-  Future<void> create() async {
+  Future<void> create(bool invitations) async {
     if (working) return;
     setState(() => working = true);
     try {
@@ -103,12 +152,24 @@ class _InboxState extends State<Inbox> {
           if (people.isNotEmpty)
             Field(
               'members',
-              '添加成员',
+              '选择成员',
               multiple: true,
-              choicesFor: (v) => memberChoices(people, v),
-              hint: '单聊选择一人。群聊可稍后邀请。',
+              choicesFor: (v) =>
+                  memberChoices(people, v, invitations: invitations),
+              searchText: {
+                for (final m in people) '${m['kind']}:${idOf(m)}': idOf(m),
+              },
+              searchLabel: '按名称或完整 ID 搜索成员',
+              hint: invitations
+                  ? '单聊选择一位成员。群聊中的 AI 直接加入，真人需确认邀请。'
+                  : '单聊选择一位成员。群聊创建后可使用群邀请码邀请真人。',
             ),
-          const Field('user', '补充用户 ID', hint: '填写同空间成员的完整 ID，可留空。'),
+          Field(
+            'user',
+            '补充用户 ID',
+            when: (v) => invitations || v['kind'] == 'direct',
+            hint: '可填同空间成员的完整 ID。项目外用户接受邀请后仅以群访客身份加入。',
+          ),
           const Field(
             'allow_model',
             '允许使用 AI 讨论',
@@ -116,21 +177,7 @@ class _InboxState extends State<Inbox> {
             hint: '仅在授权后将共享内容发送给模型。',
           ),
         ],
-        (v) {
-          final ids = <String>{
-            ...List<String>.from(v['members'] ?? []),
-            if (v['user'] != '') 'user:${v['user']}',
-          };
-          if (v['kind'] == 'direct' && ids.length != 1)
-            throw const FormatException('单聊需要且只能指定一位成员。');
-          return api.post('/conversations', {
-            'kind': v['kind'],
-            'name': v['name'],
-            'allow_model': v['allow_model'],
-            if ((v['project_id'] ?? '') != '') 'project_id': v['project_id'],
-            'members': ids.map(memberRef).toList(),
-          });
-        },
+        (v) => api.post('/conversations', roomInput(v, api.user)),
         action: '创建',
       );
       if (room != null && mounted) openRoom(room);
@@ -159,7 +206,7 @@ class _InboxState extends State<Inbox> {
       context,
       api,
       '加入「${labelOf(preview)}」？',
-      '从入群后的第 ${preview['visible_from']} 条记录开始可见。\n${modelPolicy(preview)}\n外部渠道 · ${externalPolicy(preview)}\n有效期至 ${dateOf(preview['expires'])}',
+      invitationDetails(preview),
       () => api.post('/conversations/invites/accept', {
         'token': preview['token'],
       }),
@@ -169,12 +216,63 @@ class _InboxState extends State<Inbox> {
     if (mounted && room != null) openRoom(room);
   }
 
+  Future<void> respond(Json invitation, bool accept) async {
+    final result = await confirmTeam(
+      context,
+      api,
+      '${accept ? '加入' : '拒绝加入'}「${labelOf(invitation)}」？',
+      invitationDetails(invitation),
+      () => api.post('/conversations/invites/respond', {
+        'invitation_id': invitation['invitation_id'],
+        'accept': accept,
+      }),
+      action: accept ? '加入群聊' : '确认拒绝',
+      danger: !accept,
+    );
+    if (mounted && result != null && accept) openRoom(result);
+  }
+
+  Widget pendingInvite(Json invitation) => Card(
+    key: ValueKey(invitation['invitation_id']),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '邀请你加入「${labelOf(invitation)}」',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Text('${person(invitation['inviter'])} · ${roomProject(invitation)}'),
+          Text('有效期至 ${dateOf(invitation['expires'])}'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton(
+                onPressed: () => respond(invitation, true),
+                child: const Text('查看并加入'),
+              ),
+              TextButton(
+                onPressed: () => respond(invitation, false),
+                child: const Text('拒绝邀请'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   void openRoom(Json room) => openPage(context, labelOf(room), Chat(api, room));
 
   @override
   Widget build(
     BuildContext context,
   ) => TeamQuery(api, () => api.get('/conversations'), (data) {
+    final pending = rows(data['invitations'])
+        .where((r) => labelOf(r).toLowerCase().contains(filter.toLowerCase()))
+        .toList();
     final rooms = rows(data['conversations'])
         .where((r) => labelOf(r).toLowerCase().contains(filter.toLowerCase()))
         .toList();
@@ -208,7 +306,9 @@ class _InboxState extends State<Inbox> {
                       ),
                       if (!api.guest)
                         FilledButton.icon(
-                          onPressed: working ? null : create,
+                          onPressed: working
+                              ? null
+                              : () => create(data['invitations'] is List),
                           icon: const Icon(Icons.add_comment_outlined),
                           label: const Text('新建会话'),
                         ),
@@ -227,15 +327,18 @@ class _InboxState extends State<Inbox> {
             ),
             if (working) const LinearProgressIndicator(),
             Expanded(
-              child: rooms.isEmpty
+              child: rooms.isEmpty && pending.isEmpty
                   ? Blank(
                       filter.isEmpty ? '还没有会话。加入群聊或发起第一场讨论。' : '没有匹配的会话。',
                       icon: Icons.forum_outlined,
                     )
                   : ListView.builder(
-                      itemCount: rooms.length,
+                      itemCount: pending.length + rooms.length,
                       itemBuilder: (_, index) {
-                        final r = rooms[index];
+                        if (index < pending.length) {
+                          return pendingInvite(pending[index]);
+                        }
+                        final r = rooms[index - pending.length];
                         final unread = r['unread'] as int? ?? 0;
                         return ListTile(
                           key: ValueKey(idOf(r)),
@@ -256,7 +359,7 @@ class _InboxState extends State<Inbox> {
                           ),
                           subtitle: Text(
                             '${r['pinned'] == true ? '置顶 · ' : ''}${r['kind'] == 'direct' ? '单聊' : '群聊'} · ${rows(r['members']).length} 位成员'
-                            '${r['project_id'] != null ? ' · 项目' : ''} · ${shortId(idOf(r))}',
+                            '${isProjectRoom(r) ? ' · ${roomProject(r)}' : ''} · ${shortId(idOf(r))}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -283,36 +386,138 @@ class RoomSettings extends StatelessWidget {
 
   Future<void> add(BuildContext context, Json current) async {
     try {
+      final invites = current.containsKey('project_bound');
       final choices = memberChoices(
         await candidates(api, room: current),
         current,
+        invitations: invites,
       );
       if (!context.mounted) return;
-      await editTeam(
+      if (!invites && choices.isEmpty) {
+        notice(context, '请使用群邀请码邀请成员。');
+        return;
+      }
+      final data = await editTeam(
         context,
         api,
         '添加会话成员',
         [
           if (choices.isNotEmpty)
-            Field('member', '选择已有成员', choices: {'': '按用户 ID 添加', ...choices}),
-          Field(
-            'user',
-            '用户 ID',
-            required: true,
-            when: (v) => (v['member'] ?? '') == '',
-          ),
+            Field(
+              'member',
+              '选择已有成员',
+              required: !invites,
+              choices: {if (invites) '': '按用户 ID 邀请', ...choices},
+            ),
+          if (invites)
+            Field(
+              'user',
+              '用户 ID',
+              required: true,
+              when: (v) => (v['member'] ?? '') == '',
+              hint: isProjectRoom(current)
+                  ? '项目外用户接受邀请后仅以群访客身份加入。'
+                  : '请输入同一空间的完整用户 ID。',
+            ),
         ],
-        (v) => api.post('$path/members', {
-          'version': current['version'],
-          ...memberRef(v['user'] == null ? v['member'] : 'user:${v['user']}'),
-        }),
-        note: '新增成员从加入时开始阅读。添加 AI 前请核对模型和外发权限。',
-        action: '添加',
+        (v) {
+          final target = memberRef(
+            v['user'] == null ? v['member'] : 'user:${v['user']}',
+          );
+          if (target['kind'] == 'user') {
+            if (rows(current['members']).any((m) => idOf(m) == idOf(target))) {
+              throw const FormatException('该用户已经在群内。');
+            }
+            return api.post('$path/invites', {
+              'version': current['version'],
+              'user': idOf(target),
+            });
+          }
+          return api.post('$path/members', {
+            'version': current['version'],
+            ...target,
+          });
+        },
+        note: invites
+            ? '真人接受邀请后入群，AI 直接加入。新成员仅能阅读加入后的记录。'
+            : '真人请使用群邀请码加入。此处仅能添加 AI。',
+        action: '确认',
       );
+      if (data != null && context.mounted) {
+        notice(context, data['members'] is List ? '已添加 AI。' : '邀请已发出，等待对方确认。');
+      }
     } catch (e) {
       if (context.mounted) notice(context, explain(e));
     }
   }
+
+  Future<void> transfer(BuildContext context, Json current) async {
+    final eligible = rows(current['members']).where(
+      (m) =>
+          m['kind'] == 'user' &&
+          idOf(m) != api.user &&
+          m['guest'] != true &&
+          m['eligible_owner'] == true,
+    );
+    if (eligible.isEmpty) {
+      notice(
+        context,
+        isProjectRoom(current)
+            ? '请先邀请项目所有者或管理员入群。'
+            : '请先邀请一位正式用户入群。',
+      );
+      return;
+    }
+    final result = await editTeam(
+      context,
+      api,
+      '转让群主',
+      [Field('user', '新群主', choices: options(eligible), required: true)],
+      (v) => api.post('$path/transfer', {
+        'version': current['version'],
+        'user': v['user'],
+      }),
+      note: '转让后你将作为普通群成员留在群内，可随时退出。新群主将管理成员、讨论策略和外发渠道。',
+      action: '确认转让',
+      danger: true,
+    );
+    if (result != null && context.mounted) notice(context, '已转让群主。');
+  }
+
+  Widget sentInvitations(BuildContext context, Json current) => TeamQuery(
+    api,
+    () => api.get('$path/invites'),
+    (data) {
+      final invites = rows(data['invitations']);
+      if (invites.isEmpty) return const SizedBox.shrink();
+      return Section('待确认的邀请', [
+        for (final invitation in invites)
+          ListTile(
+            title: Text(
+              invitation['user'] == null
+                  ? '一次性群邀请码'
+                  : '${invitation['name'] ?? '用户'} · ${shortId(invitation['user'])}',
+            ),
+            subtitle: Text('有效期至 ${dateOf(invitation['expires'])}'),
+            trailing: IconButton(
+              tooltip: '撤回邀请',
+              icon: const Icon(Icons.cancel_outlined),
+              onPressed: () => confirmTeam(
+                context,
+                api,
+                '撤回邀请？',
+                '此邀请将立即失效。已经加入的成员不受影响。',
+                () => api.send(
+                  '$path/invites/${segment(invitation['invitation_id'])}?version=${current['version']}',
+                  method: 'DELETE',
+                ),
+                action: '确认撤回',
+              ),
+            ),
+          ),
+      ]);
+    },
+  );
 
   Future<void> policy(BuildContext context, Json current) {
     final agents = rows(current['members']).where((m) => m['kind'] == 'agent');
@@ -363,13 +568,15 @@ class RoomSettings extends StatelessWidget {
     final ok = await confirmTeam(
       context,
       api,
-      close
+      close || current['kind'] == 'direct'
           ? '关闭会话？'
           : me
           ? '退出会话？'
           : '移除成员？',
-      close
-          ? '所有成员都将无法继续阅读，已授权的执行任务独立保留。'
+      current['kind'] == 'direct'
+          ? '关闭单聊后，双方都无法继续阅读历史和附件。'
+          : close
+          ? '所有成员都将无法继续阅读，已授权的执行任务独立保留。如需保留群聊，请先转让群主。'
           : '${person(member)} 将失去当前历史与附件访问权限。',
       () =>
           api.send('$location?version=${current['version']}', method: 'DELETE'),
@@ -407,7 +614,7 @@ class RoomSettings extends StatelessWidget {
             ListTile(
               title: Text('外部渠道 · ${externalPolicy(current)}'),
               subtitle: ReadableText(
-                '${current['project_id'] == null ? '独立会话' : '项目 ${current['project_id']}'}\n会话 ID · ${idOf(current)}',
+                '${roomProject(current)}\n会话 ID · ${idOf(current)}',
               ),
             ),
             SwitchListTile(
@@ -448,6 +655,8 @@ class RoomSettings extends StatelessWidget {
                 title: Text(
                   '${labelOf(member)}${member['kind'] == 'agent'
                       ? ' · AI'
+                      : group && idOf(member) == current['owner_id']
+                      ? ' · 群主'
                       : member['guest'] == true
                       ? ' · 访客'
                       : ''}',
@@ -477,7 +686,9 @@ class RoomSettings extends StatelessWidget {
                     context,
                     api,
                     '生成群邀请？',
-                    '仅供一位已登录用户加入。有效期一小时。群成员或策略变更后失效。',
+                    current.containsKey('project_bound')
+                        ? '仅限一人使用，有效期一小时。新用户可凭此码登录，在消息页确认入群。'
+                        : '仅供一位已登录用户加入。有效期一小时。群成员或策略变更后失效。',
                     () => api.post('$path/invites', {
                       'version': current['version'],
                     }),
@@ -486,11 +697,18 @@ class RoomSettings extends StatelessWidget {
                   if (data != null && context.mounted)
                     await showSecret(context, '一次性群邀请', data['token']);
                 },
-                child: const Text('邀请入群'),
+                child: const Text('生成群邀请码'),
               ),
+              if (current.containsKey('project_bound'))
+                TextButton(
+                  onPressed: () => transfer(context, current),
+                  child: const Text('转让群主'),
+                ),
             ],
           ],
         ),
+        if (owner && group && current.containsKey('project_bound'))
+          sentInvitations(context, current),
         TextButton.icon(
           icon: const Icon(Icons.logout),
           onPressed: () => leave(
@@ -502,7 +720,7 @@ class RoomSettings extends StatelessWidget {
                     current['members'],
                   ).firstWhere((m) => idOf(m) == api.user),
           ),
-          label: Text(owner ? '关闭会话' : '退出会话'),
+          label: Text(owner || !group ? '关闭会话' : '退出会话'),
         ),
       ]);
     },

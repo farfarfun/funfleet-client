@@ -251,7 +251,7 @@ class _TaskDetailsState extends State<TaskDetails> {
     final groups = rooms.where(
       (r) =>
           r['kind'] == 'group' &&
-          (r['project_id'] == null || r['project_id'] == task['project']),
+          (!isProjectRoom(r) || r['project_id'] == task['project']),
     );
     final preview = await editTeam(
       context,

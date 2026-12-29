@@ -9,6 +9,22 @@ typedef Json = Map<String, dynamic>;
 List<Json> rows(dynamic data) =>
     data is List ? data.whereType<Json>().toList() : const [];
 
+// Project guests can see that a conversation belongs to a project without
+// receiving the project's identifier. Older Hubs return the identifier only.
+bool isProjectRoom(Json room) =>
+    room['project_bound'] == true || room['project_id'] != null;
+
+Future<List<Json>> conversationContacts(TeamApi api) async {
+  try {
+    return rows((await api.get('/conversations/contacts'))['users']);
+  } on TeamError catch (e) {
+    if (e.status != 404) rethrow;
+    // Older Hubs only offer the space directory to managers.
+    if (!api.manager) return const [];
+    return rows((await api.get('/members'))['members']);
+  }
+}
+
 String idOf(Json row) => row['id'] as String;
 String segment(String id) {
   if (id.isEmpty || id == '.' || id == '..') throw const FormatException();

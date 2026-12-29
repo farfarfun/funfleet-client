@@ -36,7 +36,7 @@ bool canExportRoom(TeamApi api, Json room) =>
     api.me['session'] is String &&
     (api.me['session'] as String).isNotEmpty &&
     const ['owner', 'admin', 'member'].contains(api.me['role']) &&
-    (room['project_id'] == null || room['internal'] == true) &&
+    (!isProjectRoom(room) || room['internal'] == true) &&
     rows(room['members']).any(
       (m) => m['kind'] == 'user' && idOf(m) == api.user && m['guest'] != true,
     );

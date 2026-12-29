@@ -342,7 +342,7 @@ class _LoginState extends State<_Login> {
                       Text(
                         first
                             ? '仅供首次部署。完成统一认证后，Hub 将核验认领资格。'
-                            : '首次登录请填写邀请。已有账号可直接使用 Casdoor 登录。',
+                            : '首次登录可填空间、项目或群邀请码。使用群邀请码后请在消息页确认入群。已有账号可直接登录。',
                       ),
                       const SizedBox(height: 24),
                       TextField(

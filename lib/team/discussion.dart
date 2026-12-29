@@ -111,7 +111,7 @@ Future<void> startDiscussion(
 bool canInterject(TeamApi api, Json room, Json item) =>
     item['can_interject'] == true &&
     !api.guest &&
-    (room['project_id'] == null || room['internal'] == true) &&
+    (!isProjectRoom(room) || room['internal'] == true) &&
     (item['status'] == 'queued' || item['status'] == 'running');
 
 Future<void> interject(

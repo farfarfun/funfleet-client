@@ -267,6 +267,7 @@ class Field {
     this.choices,
     this.choicesFor,
     this.searchText,
+    this.searchLabel = '搜索已加载的消息',
     this.required = false,
     this.secret = false,
     this.lines = 1,
@@ -274,7 +275,7 @@ class Field {
     this.when,
     this.multiple = false,
   });
-  final String key, label;
+  final String key, label, searchLabel;
   final dynamic initial;
   final Map<String, String>? choices;
   final Map<String, String> Function(Json)? choicesFor;
@@ -435,13 +436,13 @@ class _EditorState extends State<_Editor> {
       );
     }
     if (choices != null && field.multiple) {
-      final selected = value as List<String>;
+      final selected = (value as List<String>).where(choices.containsKey).toList();
       void toggle(String id, bool add) => update(
         add ? [...selected, id] : selected.where((v) => v != id).toList(),
       );
       final search = field.searchText;
       if (search != null) {
-        final filter = filters[key] ?? '';
+        final filter = choices.length > 5 ? filters[key] ?? '' : '';
         final matches = choices.entries
             .where(
               (choice) =>
@@ -461,15 +462,15 @@ class _EditorState extends State<_Editor> {
             if (choices.length > 5)
               TextField(
                 enabled: !busy,
-                decoration: const InputDecoration(
-                  labelText: '搜索已加载的消息',
-                  prefixIcon: Icon(Icons.search),
+                decoration: InputDecoration(
+                  labelText: field.searchLabel,
+                  prefixIcon: const Icon(Icons.search),
                 ),
                 onChanged: (value) =>
                     setState(() => filters[key] = value.trim().toLowerCase()),
               ),
             if (matches.isEmpty)
-              const Text('未找到匹配的消息。')
+              const Text('没有匹配项。')
             else
               SizedBox(
                 height: (matches.length * 76.0).clamp(76.0, 228.0),

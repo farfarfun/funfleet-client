@@ -80,7 +80,11 @@ void main() {
     'changing to a group excludes an already selected private assistant',
     (tester) async {
       final people = <Json>[
-        {'id': 'person', 'kind': 'user'},
+        {
+          'id': 'person',
+          'kind': 'user',
+          'projects': ['p'],
+        },
         {'id': 'private', 'scope': 'personal', 'kind': 'agent'},
         {'id': 'space', 'scope': 'space', 'kind': 'agent'},
         {
@@ -96,7 +100,6 @@ void main() {
         'agent:project',
       ]);
       expect(memberChoices(people, {'kind': 'group', 'project_id': 'q'}).keys, [
-        'user:person',
         'agent:space',
       ]);
       final api = TeamApi(
