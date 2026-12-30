@@ -34,8 +34,13 @@ import 'share.dart' if (dart.library.js_interop) 'share_web.dart';
 import 'writes.dart';
 import 'team/team.dart';
 
-void main() =>
-    runApp(kIsWeb ? const TeamEntry(personal: Fleet()) : const Fleet());
+void main() {
+  // Selecting the personal client never exchanges or imports a team cookie.
+  // Never redirect a failed OIDC callback or an invitation to this client.
+  final personal =
+      !kIsWeb || (Uri.base.query == 'personal=1' && Uri.base.fragment.isEmpty);
+  runApp(personal ? const Fleet() : const TeamEntry(personal: Fleet()));
+}
 
 class Fleet extends StatefulWidget {
   const Fleet({super.key});
@@ -2061,7 +2066,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           if (currentMachine?['worktrees'] == 1 && parent == null)
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('隔离 Git 工作树'),
+              title: const Text('使用独立工作树'),
               subtitle: const Text('从 HEAD 新建分支，保留原目录'),
               value: worktree != null,
               onChanged: enabled
@@ -6079,16 +6084,18 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               ),
             ),
         ],
+        if (canNotify || canPush) const Divider(height: 24),
         if (canPush && endpoint('fleet').origin == Uri.base.origin)
           ListTile(
             title: const Text('管理浏览器推送'),
-            subtitle: const Text('网页关闭后仍可提醒，需 Hub 开启 Web Push。'),
+            leading: const Icon(Icons.notifications_none_outlined, size: 19),
+            trailing: const Icon(Icons.chevron_right, size: 18),
             onTap: managingPush ? null : managePush,
           ),
         if (canNotify)
           SwitchListTile(
             title: const Text('网页后台通知'),
-            subtitle: const Text('仅本次登录，需保持页面打开。仅显示请求、结束任务和待确认提醒的数量。'),
+            subtitle: const Text('页面打开时提醒，仅显示数量'),
             value: notify,
             onChanged: (value) async {
               final session = readPrefix;
