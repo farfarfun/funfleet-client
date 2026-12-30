@@ -1,6 +1,6 @@
 # funfleet-client
 
-FunFleet Flutter 多端客户端，优先支持 Web 机器管理与会话查看。该组件随 FunFleet 联合工作区固定版本，当前属于早期开发预览。
+FunFleet Flutter 多端客户端，优先支持 Web 机器管理与会话查看。该组件随 FunFleet 联合工作区固定版本，随 v0.2.0 交付，团队功能默认关闭。
 
 ## 使用
 
