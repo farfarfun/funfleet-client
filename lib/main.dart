@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dictation.dart' if (dart.library.js_interop) 'dictation_web.dart';
 import 'response.dart';
+import 'personal_style.dart';
 import 'terminal_input.dart';
 import 'chat_keys.dart';
 import 'attachments.dart';
@@ -62,15 +63,7 @@ class _FleetState extends State<Fleet> {
     key: ObjectKey(console),
     debugShowCheckedModeBanner: false,
     title: 'FunFleet',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff2358db)),
-      scaffoldBackgroundColor: const Color(0xfff4f6fa),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
-      ),
-    ),
+    theme: personalTheme(),
     home: console,
   );
 }
@@ -1866,8 +1859,262 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               agents.contains(agent) &&
               (selected == null || !archived)));
 
+  final composerFocus = FocusNode();
+
+  void startSession({String? target}) {
+    if (sending) return;
+    final alreadyEditing = selected == null && !scratch && parent == null;
+    navigate(() {
+      if (!alreadyEditing || (target != null && target != machine)) {
+        select();
+      }
+      if (target != null) machine = target;
+      // Do not move a draft to another machine on a heartbeat change.
+      if (target != null || !alreadyEditing) {
+        if (!agents.contains(agent)) agent = agents.firstOrNull;
+      }
+      archived = false;
+      search = '';
+      offset = 0;
+      filter = 'all';
+    });
+    closeDrawer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && selected == null && !scratch) composerFocus.requestFocus();
+    });
+  }
+
+  void changeAgent(String? value) {
+    setState(() {
+      peerWrites = planMode = denyTools = fast = false;
+      agent = value;
+      model = effort = '';
+    });
+  }
+
+  String? get unavailable {
+    if (currentMachine?['online'] != 1) return '执行机离线，请选择在线机器或等待 Runner 连接。';
+    if (!agents.contains(agent)) return '当前执行机不提供所选 Agent，请重新选择。';
+    if (!workspaces.contains(workspaceName)) return '项目目录已不可用，请选择已登记的目录。';
+    return null;
+  }
+
+  Widget sessionSetup() {
+    final enabled = !sending;
+    final allowed = parent == null && enabled;
+    final options = machines.where((m) => m['online'] == 1).toList();
+    Widget picker(
+      List values,
+      String? value,
+      String hint,
+      ValueChanged<String?>? onChanged,
+    ) => DropdownButton<String>(
+      isExpanded: true,
+      isDense: true,
+      style: const TextStyle(
+        color: ink,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
+      hint: Text(hint),
+      value: values.contains(value) ? value : null,
+      items: [
+        for (final entry in values.toSet())
+          DropdownMenuItem<String>(
+            value: entry,
+            child: Text(entry, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: values.isEmpty ? null : onChanged,
+    );
+    return SingleChildScrollView(
+      key: const ValueKey('session-setup'),
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            parent == null ? '新建会话' : '创建子会话',
+            style: const TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
+              color: ink,
+            ),
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            '发送第一条消息后，会话会出现在列表中。',
+            style: TextStyle(color: muted, fontSize: 13),
+          ),
+          const SizedBox(height: 22),
+          FieldGrid(
+            fields: [
+              SetupField(
+                '执行机',
+                Icons.computer_outlined,
+                picker(
+                  [for (final m in options) m['name']],
+                  machine,
+                  '选择在线机器',
+                  allowed
+                      ? (name) {
+                          if (name != machine) startSession(target: name);
+                        }
+                      : null,
+                ),
+              ),
+              SetupField(
+                '项目目录',
+                Icons.folder_outlined,
+                picker(
+                  currentMachine == null ? [] : workspaces,
+                  workspaceName,
+                  '选择项目目录',
+                  allowed
+                      ? (name) => setState(() {
+                          if (workspaceName != name) {
+                            workspaceName = name!;
+                            worktree = null;
+                            model = effort = '';
+                          }
+                        })
+                      : null,
+                ),
+              ),
+              SetupField(
+                'Agent',
+                Icons.smart_toy_outlined,
+                picker(agents, agent, '选择 Agent', enabled ? changeAgent : null),
+              ),
+              SetupField(
+                '模型',
+                Icons.layers_outlined,
+                InkWell(
+                  onTap: enabled && agent != null ? configure : null,
+                  child: SizedBox(
+                    height: 44,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            model.isEmpty ? '执行机默认模型' : model,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 20,
+                          color: muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          const Divider(),
+          const SizedBox(height: 16),
+          const Text(
+            '推理强度',
+            style: TextStyle(
+              fontSize: 13,
+              color: muted,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final level in effortLevels)
+                ChoiceChip(
+                  label: Text(switch (level) {
+                    '' => '自动',
+                    'low' => '低',
+                    'medium' => '中',
+                    'high' => '高',
+                    'xhigh' => '极高',
+                    _ => level,
+                  }),
+                  selected: effort == level,
+                  showCheckmark: false,
+                  selectedColor: ink,
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: effort == level ? Colors.white : ink,
+                  ),
+                  side: BorderSide(color: effort == level ? ink : line),
+                  onSelected: enabled && agent != null
+                      ? (_) => setState(() => effort = level)
+                      : null,
+                ),
+            ],
+          ),
+          if (currentMachine?['worktrees'] == 1 && parent == null)
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('隔离 Git 工作树'),
+              subtitle: const Text('从 HEAD 新建分支，保留原目录'),
+              value: worktree != null,
+              onChanged: enabled
+                  ? (v) => setState(() => worktree = v ? 'session' : null)
+                  : null,
+            ),
+          if (canPlan)
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('计划模式'),
+              value: planMode,
+              onChanged: enabled
+                  ? (v) => setState(() {
+                      planMode = v;
+                      if (v) peerWrites = false;
+                    })
+                  : null,
+            ),
+          if (modelCatalog != null)
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('快速模式'),
+              subtitle: const Text('仅本轮，可能额外计费'),
+              value: fast,
+              onChanged: enabled ? (v) => setState(() => fast = v) : null,
+            ),
+          const SizedBox(height: 10),
+          const Divider(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('更多设置'),
+            subtitle: Text(
+              enterSends
+                  ? 'Enter 发送 · Shift + Enter 换行'
+                  : 'Ctrl / ⌘ + Enter 发送',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: enabled ? configure : null,
+          ),
+        ],
+      ),
+    );
+  }
+
   void submit() {
     if (!canSend || !prompt.value.composing.isCollapsed) return;
+    if (!scratch && prompt.text.trim().isEmpty && files.isEmpty) {
+      composerFocus.requestFocus();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('输入消息或添加附件后发送。')));
+      return;
+    }
     if (scratch) {
       saveNote();
     } else {
@@ -3659,6 +3906,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     client.close();
     server.dispose();
     token.dispose();
+    composerFocus.dispose();
     prompt.dispose();
     super.dispose();
   }
@@ -3901,6 +4149,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       [];
 
   static const commands = [
+    '/new',
     '/help',
     '/status',
     '/model',
@@ -3920,7 +4169,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     '/login',
     '/logout',
     '/mcp',
-    '/new',
+
     '/prompts',
     '/quit',
     '/redo',
@@ -3937,7 +4186,15 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     if (!commands.contains(command) && !localOnly.contains(command))
       return false;
     String? warning;
-    if (localOnly.contains(command)) {
+    if (command == '/new') {
+      if (arg.isNotEmpty || files.isNotEmpty || scheduled != null) {
+        warning = '请单独使用 /new，不要带参数、定时或附件。';
+      } else {
+        prompt.clear();
+        startSession();
+        return true;
+      }
+    } else if (localOnly.contains(command)) {
       warning = '$command 需要在本机 Codex 终端运行，或改用自然语言说明任务。';
     } else if (files.isNotEmpty || scheduled != null) {
       warning = '设置命令不能带附件或定时发送。';
@@ -4149,14 +4406,19 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.hub_rounded, size: 50, color: Color(0xff2358db)),
+            const Center(child: FleetMark(size: 54)),
             const SizedBox(height: 20),
             const Text(
               'FunFleet',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
             ),
-            const Text('多机 Agent 控制台', textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            const Text(
+              '连接 Hub，管理你的开发会话',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: muted),
+            ),
             const SizedBox(height: 30),
             if (!kIsWeb) ...[
               if ([
@@ -5346,514 +5608,507 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   Widget sidebar() => Material(
-    color: const Color(0xff12213a),
-    child: Theme(
-      data: ThemeData.dark(),
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          ListTile(
-            trailing: !owner
-                ? null
-                : IconButton(
-                    tooltip: '用量与存储',
-                    icon: const Icon(Icons.bar_chart),
-                    onPressed: showUsage,
-                  ),
-            leading: const Icon(Icons.hub_rounded),
-            title: const Text(
-              'FunFleet',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 21),
-            ),
+    color: panel,
+    child: ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      children: [
+        ListTile(
+          leading: const FleetMark(),
+          title: const Text(
+            'FunFleet',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
           ),
-          const Divider(),
-          ListTile(
-            title: const Text('机器'),
-            trailing: IconButton(
-              tooltip: 'Hub 设置',
-              icon: const Icon(Icons.settings_outlined),
-              onPressed: sending ? null : hubSettings,
-            ),
+          trailing: IconButton(
+            tooltip: 'Hub 设置',
+            icon: const Icon(Icons.settings_outlined, size: 19),
+            onPressed: sending ? null : hubSettings,
           ),
-          if (machines.isEmpty) const ListTile(title: Text('等待 Runner 接入')),
-          for (final m in machines)
-            ListTile(
-              selected: machine == m['name'],
-              selectedTileColor: Colors.white12,
-              selectedColor: Colors.white,
-              leading: Icon(
-                Icons.computer,
-                color: m['online'] == 1 ? Colors.tealAccent : Colors.grey,
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: sending ? null : () => startSession(),
+          icon: const Icon(Icons.add, size: 19),
+          label: const Text('新会话'),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                '机器',
+                style: TextStyle(
+                  color: muted,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
               ),
-              title: Text(
-                m['displayName'] == null
-                    ? m['name']
-                    : "${m['displayName']} · ${m['name']}",
-              ),
-              trailing: m['online'] == 1
-                  ? PopupMenuButton<String>(
-                      enabled: !sending,
-                      tooltip: m['project'] == 1 ? '查看 Git 项目' : '机器操作',
-                      icon: Icon(
-                        m['project'] == 1 ? Icons.folder_open : Icons.more_vert,
-                      ),
-                      onSelected: (action) => action == 'rename'
-                          ? renameMachine(m)
-                          : action == 'restart'
-                          ? restartRunner(m['name'])
-                          : project(m['name'], action),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'rename',
-                          child: Text('修改机器显示名'),
-                        ),
-                        if (m['supervisedRestart'] == true)
-                          const PopupMenuItem(
-                            value: 'restart',
-                            child: Text('重启 Runner'),
-                          ),
-                        if (m['project'] == 1) ...const [
-                          PopupMenuItem(value: 'status', child: Text('Git 状态')),
-                          PopupMenuItem(
-                            value: 'diff',
-                            child: Text('与 HEAD 的差异'),
-                          ),
-                          PopupMenuItem(value: 'files', child: Text('文件列表')),
-                          PopupMenuItem(value: 'show', child: Text('查看文件')),
-                          PopupMenuItem(value: 'search', child: Text('搜索内容')),
-                        ],
-                      ],
-                    )
-                  : null,
-              subtitle: Text(m['online'] == 1 ? m['agents'].join(' · ') : '离线'),
-              onTap: sending
-                  ? null
-                  : () {
-                      setState(() {
-                        select();
-                        machine = m['name'];
-                        agent = agents.firstOrNull;
-                      });
-                      closeDrawer();
-                    },
             ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('新会话'),
-            trailing: IconButton(
+            if (owner)
+              IconButton(
+                tooltip: '用量与存储',
+                icon: const Icon(Icons.bar_chart, size: 19),
+                onPressed: showUsage,
+              ),
+            IconButton(
               tooltip: '未收尾任务',
               onPressed: sending ? null : openLoops,
-              icon: const Icon(Icons.pending_actions),
+              icon: const Icon(Icons.pending_actions, size: 19),
             ),
+          ],
+        ),
+        if (machines.isEmpty) const ListTile(title: Text('等待 Runner 接入')),
+        for (final m in machines)
+          ListTile(
+            selected: machine == m['name'],
+            selectedTileColor: selectedSurface,
+            selectedColor: ink,
+            leading: Icon(
+              Icons.computer,
+              color: m['online'] == 1 ? positive : Colors.grey,
+            ),
+            title: Text(
+              m['displayName'] == null
+                  ? m['name']
+                  : "${m['displayName']} · ${m['name']}",
+            ),
+            trailing: m['online'] == 1
+                ? PopupMenuButton<String>(
+                    enabled: !sending,
+                    tooltip: m['project'] == 1 ? '查看 Git 项目' : '机器操作',
+                    icon: Icon(
+                      m['project'] == 1 ? Icons.folder_open : Icons.more_vert,
+                    ),
+                    onSelected: (action) => action == 'rename'
+                        ? renameMachine(m)
+                        : action == 'restart'
+                        ? restartRunner(m['name'])
+                        : project(m['name'], action),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'rename',
+                        child: Text('修改机器显示名'),
+                      ),
+                      if (m['supervisedRestart'] == true)
+                        const PopupMenuItem(
+                          value: 'restart',
+                          child: Text('重启 Runner'),
+                        ),
+                      if (m['project'] == 1) ...const [
+                        PopupMenuItem(value: 'status', child: Text('Git 状态')),
+                        PopupMenuItem(value: 'diff', child: Text('与 HEAD 的差异')),
+                        PopupMenuItem(value: 'files', child: Text('文件列表')),
+                        PopupMenuItem(value: 'show', child: Text('查看文件')),
+                        PopupMenuItem(value: 'search', child: Text('搜索内容')),
+                      ],
+                    ],
+                  )
+                : null,
+            subtitle: Text(m['online'] == 1 ? m['agents'].join(' · ') : '离线'),
             onTap: sending
                 ? null
                 : () {
-                    setState(() => select());
-                    closeDrawer();
+                    startSession(target: m['name']);
                   },
           ),
-          TextFormField(
-            key: ValueKey(search),
-            initialValue: search,
-            decoration: const InputDecoration(
-              labelText: '搜索会话内容',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onFieldSubmitted: (value) => navigate(() {
-              search = value.trim();
-              offset = 0;
-            }),
+        const SizedBox(height: 16),
+        const Divider(),
+        const SizedBox(height: 16),
+        TextFormField(
+          key: ValueKey(search),
+          initialValue: search,
+          decoration: const InputDecoration(
+            isDense: true,
+            labelText: '搜索会话内容',
+            prefixIcon: Icon(Icons.search),
           ),
-          SwitchListTile(
-            title: const Text('已归档'),
-            value: archived,
-            onChanged: sending
-                ? null
-                : (value) => navigate(() {
-                    archived = value;
-                    offset = 0;
-                    select();
-                  }),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButton<String>(
-                  value: filter,
-                  isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('全部会话')),
-                    DropdownMenuItem(value: 'unread', child: Text('仅未读')),
-                    DropdownMenuItem(value: 'active', child: Text('运行中和排队中')),
-                  ],
-                  onChanged: (value) => navigate(() {
-                    filter = value!;
-                    preferences?.setString('sessionFilter', filter);
-                    offset = 0;
-                  }),
-                ),
-              ),
-              if (readPrefix != null &&
-                  sessions.any(
-                    (s) => s['unread'] == 1 && s['readState'] != null,
-                  ))
-                IconButton(
-                  tooltip: '本页全部标为已读',
-                  icon: const Icon(Icons.done_all),
-                  onPressed: sending ? null : markPageRead,
-                ),
-              PopupMenuButton<String>(
-                tooltip: '置顶进行中的会话',
-                icon: const Icon(Icons.vertical_align_top),
-                initialValue: progressPin,
-                onSelected: (value) => navigate(() {
-                  progressPin = value;
-                  preferences?.setString('pinInProgress', value);
+          onFieldSubmitted: (value) => navigate(() {
+            search = value.trim();
+            offset = 0;
+          }),
+        ),
+        SwitchListTile(
+          title: const Text('已归档'),
+          value: archived,
+          onChanged: sending
+              ? null
+              : (value) => navigate(() {
+                  archived = value;
+                  offset = 0;
+                  select();
+                }),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButton<String>(
+                value: filter,
+                isExpanded: true,
+                items: const [
+                  DropdownMenuItem(value: 'all', child: Text('全部会话')),
+                  DropdownMenuItem(value: 'unread', child: Text('仅未读')),
+                  DropdownMenuItem(value: 'active', child: Text('运行中和排队中')),
+                ],
+                onChanged: (value) => navigate(() {
+                  filter = value!;
+                  preferences?.setString('sessionFilter', filter);
                   offset = 0;
                 }),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'off', child: Text('关闭自动置顶')),
-                  PopupMenuItem(value: 'jobs', child: Text('置顶后台任务')),
-                  PopupMenuItem(value: 'all', child: Text('置顶后台任务、执行中和排队中')),
-                ],
               ),
-            ],
+            ),
+            if (readPrefix != null &&
+                sessions.any((s) => s['unread'] == 1 && s['readState'] != null))
+              IconButton(
+                tooltip: '本页全部标为已读',
+                icon: const Icon(Icons.done_all),
+                onPressed: sending ? null : markPageRead,
+              ),
+            PopupMenuButton<String>(
+              tooltip: '置顶进行中的会话',
+              icon: const Icon(Icons.vertical_align_top),
+              initialValue: progressPin,
+              onSelected: (value) => navigate(() {
+                progressPin = value;
+                preferences?.setString('pinInProgress', value);
+                offset = 0;
+              }),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'off', child: Text('关闭自动置顶')),
+                PopupMenuItem(value: 'jobs', child: Text('置顶后台任务')),
+                PopupMenuItem(value: 'all', child: Text('置顶后台任务、执行中和排队中')),
+              ],
+            ),
+          ],
+        ),
+        if (offset > 0)
+          TextButton(
+            onPressed: () => navigate(() => offset -= 40),
+            child: const Text('上一页'),
           ),
-          if (offset > 0)
-            TextButton(
-              onPressed: () => navigate(() => offset -= 40),
-              child: const Text('上一页'),
+        if (sessions.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              search.isNotEmpty
+                  ? '没有匹配的会话'
+                  : archived
+                  ? '暂无归档会话'
+                  : '暂无会话',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 13),
             ),
-          for (final group in groups.entries) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-              child: Row(
-                children: [
-                  if (group.key.$1)
-                    const Text(
-                      '进行中 · ',
-                      style: TextStyle(color: Colors.tealAccent),
-                    ),
-                  Expanded(
-                    child: Text(
-                      group.key.$2.isEmpty
-                          ? '全局置顶'
-                          : "${group.key.$2} / ${group.key.$3}",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            for (final s in group.value)
-              Draggable<String>(
-                data: s['thread'],
-                maxSimultaneousDrags:
-                    sending ||
-                        scratch ||
-                        selected == s['thread'] ||
-                        MediaQuery.sizeOf(context).width < 760
-                    ? 0
-                    : 1,
-                feedback: Material(child: Chip(label: Text("@${s['thread']}"))),
-                child: ListTile(
-                  contentPadding: EdgeInsets.only(
-                    left: s['nested'] == true ? 32 : 16,
-                    right: 8,
-                  ),
-                  selected: selected == s['thread'],
-                  selectedTileColor: Colors.white12,
-                  selectedColor: Colors.white,
-                  title: Text(
-                    "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 || s['globalPinned'] == 1 ? '★ ' : ''}${s['title']}",
+          ),
+        for (final group in groups.entries) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+            child: Row(
+              children: [
+                if (group.key.$1)
+                  const Text('进行中 · ', style: TextStyle(color: positive)),
+                Expanded(
+                  child: Text(
+                    group.key.$2.isEmpty
+                        ? '全局置顶'
+                        : "${group.key.$2} / ${group.key.$3}",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${(s['permissionMode'] ?? s['collaborationMode'] ?? s['copilotAgentMode']) == 'plan' ? ' · 计划模式' : ''}",
-                      ),
-                      if (s['blocker'] != null)
-                        TextButton.icon(
-                          icon: const Icon(Icons.warning_amber),
-                          onPressed: sending
-                              ? null
-                              : () => acknowledgeBlocker(s),
-                          label: Text(
-                            "待确认 · ${s['blocker']['note'] ?? s['blocker']['status']}",
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      if (s['metadata']?['summary']?['text'] != null &&
-                          s['metadata']['summary']['text'] != s['title'])
-                        Text(
-                          s['metadata']['summary']['text'],
+                ),
+              ],
+            ),
+          ),
+          for (final s in group.value)
+            Draggable<String>(
+              data: s['thread'],
+              maxSimultaneousDrags:
+                  sending ||
+                      scratch ||
+                      selected == s['thread'] ||
+                      MediaQuery.sizeOf(context).width < 760
+                  ? 0
+                  : 1,
+              feedback: Material(child: Chip(label: Text("@${s['thread']}"))),
+              child: ListTile(
+                contentPadding: EdgeInsets.only(
+                  left: s['nested'] == true ? 32 : 16,
+                  right: 8,
+                ),
+                selected: selected == s['thread'],
+                selectedTileColor: selectedSurface,
+                selectedColor: ink,
+                title: Text(
+                  "${s['unread'] == 1 ? '● ' : ''}${s['pinned'] == 1 || s['globalPinned'] == 1 ? '★ ' : ''}${s['title']}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "${s['worktree'] != null ? '⑂ ' : ''}${s['machine']} · ${s['agent']} · ${s['state']}${(s['permissionMode'] ?? s['collaborationMode'] ?? s['copilotAgentMode']) == 'plan' ? ' · 计划模式' : ''}",
+                    ),
+                    if (s['blocker'] != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.warning_amber),
+                        onPressed: sending ? null : () => acknowledgeBlocker(s),
+                        label: Text(
+                          "待确认 · ${s['blocker']['note'] ?? s['blocker']['status']}",
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      for (final ref
-                          in s['metadata']?['externalRefs'] ?? const [])
-                        if (ref['kind'] == 'github_pr' &&
-                            ref['role'] == 'primary')
-                          TextButton(
-                            onPressed: () => showDialog<void>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: Text(
-                                  ref['source'] == 'agent'
-                                      ? 'Agent 关联的 GitHub PR'
-                                      : 'GitHub PR',
-                                ),
-                                content: SelectableText(ref['url']),
-                                actions: [
-                                  if (owner)
-                                    TextButton(
-                                      onPressed: () {
-                                        Navigator.pop(context);
-                                        showPrStatus(s['thread'], ref['url']);
-                                      },
-                                      child: const Text(
-                                        '使用 Hub 凭据查询 GitHub 状态',
-                                      ),
-                                    ),
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('关闭'),
-                                  ),
-                                ],
+                      ),
+                    if (s['metadata']?['summary']?['text'] != null &&
+                        s['metadata']['summary']['text'] != s['title'])
+                      Text(
+                        s['metadata']['summary']['text'],
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    for (final ref
+                        in s['metadata']?['externalRefs'] ?? const [])
+                      if (ref['kind'] == 'github_pr' &&
+                          ref['role'] == 'primary')
+                        TextButton(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: Text(
+                                ref['source'] == 'agent'
+                                    ? 'Agent 关联的 GitHub PR'
+                                    : 'GitHub PR',
                               ),
+                              content: SelectableText(ref['url']),
+                              actions: [
+                                if (owner)
+                                  TextButton(
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      showPrStatus(s['thread'], ref['url']);
+                                    },
+                                    child: const Text('使用 Hub 凭据查询 GitHub 状态'),
+                                  ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('关闭'),
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              "${ref['repo']}#${ref['number']}",
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
                           ),
-                      if (s['attachedJob'] != null) JobMeter(s['attachedJob']),
-                    ],
-                  ),
-                  trailing: PopupMenuButton<String>(
-                    enabled: !sending,
-                    onSelected: (op) => action(s, op),
-                    tooltip: '会话操作',
-                    itemBuilder: (_) => [
-                      if (!archived)
-                        const PopupMenuItem(
-                          value: 'child',
-                          child: Text('新建子会话'),
-                        ),
-                      if ((s['members'] ?? 0) > 0)
-                        const PopupMenuItem(
-                          value: 'dissolve',
-                          child: Text('解散会话组'),
-                        ),
-                      if (archived)
-                        const PopupMenuItem(
-                          value: 'delete',
-                          child: Text('永久删除'),
-                        ),
-                      PopupMenuItem(
-                        value: 'unread',
-                        child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
-                      ),
-                      if (!archived &&
-                          machines.any(
-                            (m) =>
-                                m['name'] == s['machine'] &&
-                                m['project'] == 1 &&
-                                m['online'] == 1,
-                          ))
-                        const PopupMenuItem(
-                          value: 'git',
-                          child: Text('会话 Git 变更'),
-                        ),
-                      const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
-                      if (!archived)
-                        const PopupMenuItem(
-                          value: 'screen',
-                          child: Text('共享终端'),
-                        ),
-                      if (!archived &&
-                          s['agent'] == 'copilot' &&
-                          s['copilotAgentMode'] != null)
-                        PopupMenuItem(
-                          value: 'copilot-agent-mode',
-                          enabled: s['active'] != 1 && s['state'] == 'done',
                           child: Text(
-                            s['copilotAgentMode'] == 'plan'
-                                ? '恢复 Copilot 交互模式'
-                                : '切换至 Copilot 计划模式',
+                            "${ref['repo']}#${ref['number']}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      if (!archived &&
-                          s['agent'] == 'codex' &&
-                          s['collaborationMode'] != null)
-                        PopupMenuItem(
-                          value: 'codex-mode',
-                          enabled: s['active'] != 1 && s['state'] == 'done',
-                          child: Text(
-                            s['collaborationMode'] == 'plan'
-                                ? '恢复 Codex 默认模式'
-                                : '后续对话使用 Codex 计划模式',
-                          ),
-                        ),
-                      if (!archived &&
-                          const ['opencode', 'claude'].contains(s['agent']) &&
-                          s['permissionMode'] != null)
-                        PopupMenuItem(
-                          value: 'permission-mode',
-                          enabled: s['state'] != 'running',
-                          child: Text(
-                            s['agent'] == 'claude'
-                                ? (s['permissionMode'] == 'plan'
-                                      ? '恢复 Claude 默认模式'
-                                      : '切换至 Claude 计划模式')
-                                : s['permissionMode'] == 'plan'
-                                ? '恢复 OpenCode 构建模式'
-                                : '切换至 OpenCode 计划模式',
-                          ),
-                        ),
-                      if (!archived && s['sessionDefaults'] != null) ...[
-                        const PopupMenuItem(
-                          value: 'default-model',
-                          child: Text('会话默认模型'),
-                        ),
-                        const PopupMenuItem(
-                          value: 'default-effort',
-                          child: Text('会话默认推理强度'),
-                        ),
-                      ],
-                      if (translationAvailable && !archived)
-                        PopupMenuItem(
-                          value: 'translate',
-                          child: Text(
-                            (s['metadata']?['translateInput'] ??
-                                    translateDefault)
-                                ? '关闭本会话英文翻译'
-                                : '开启本会话英文翻译',
-                          ),
-                        ),
-                      if (s['metadata']?['titleLockSource'] == 'name_once')
-                        const PopupMenuItem(
-                          value: 'keepTitleLocked',
-                          child: Text('改为手动锁定标题'),
-                        ),
-                      if (s['metadata']?['titleLocked'] != null)
-                        PopupMenuItem(
-                          value: 'titleLocked',
-                          child: Text(
-                            s['metadata']['titleLocked'] == true
-                                ? '允许 Agent 改名'
-                                : '锁定标题',
-                          ),
-                        ),
-                      const PopupMenuItem(value: 'title', child: Text('重命名')),
-                      if (titleSuggestionAvailable)
-                        const PopupMenuItem(
-                          value: 'suggest',
-                          child: Text('生成标题建议'),
-                        ),
-                      if (s['metadata']?['externalRefs'] is List)
-                        const PopupMenuItem(
-                          value: 'pr',
-                          child: Text('编辑 GitHub PR 关联'),
-                        ),
-                      if (s['metadata']?.containsKey('summary') == true)
-                        const PopupMenuItem(
-                          value: 'summary',
-                          child: Text('编辑摘要'),
-                        ),
-                      if (!archived &&
-                          (kIsWeb ||
-                              [
-                                TargetPlatform.linux,
-                                TargetPlatform.windows,
-                                TargetPlatform.macOS,
-                              ].contains(defaultTargetPlatform)))
-                        const PopupMenuItem(
-                          value: 'export',
-                          child: Text('导出会话和草稿（JSON）'),
-                        ),
-                      if (s['globalPinned'] != null) ...[
-                        if (s['globalPinned'] != 1)
-                          const PopupMenuItem(
-                            value: 'pin:global',
-                            child: Text('全局置顶'),
-                          ),
-                        if (s['pinned'] != 1)
-                          const PopupMenuItem(
-                            value: 'pin:project',
-                            child: Text('项目内置顶'),
-                          ),
-                        if (s['pinned'] == 1 || s['globalPinned'] == 1)
-                          const PopupMenuItem(
-                            value: 'pin:none',
-                            child: Text('取消置顶'),
-                          ),
-                      ] else
-                        PopupMenuItem(
-                          value: 'pinned',
-                          child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
-                        ),
-                      if (archived &&
-                          s['metadata']?['desktopView'] != true &&
-                          (s['resumable'] == 1 || s['state'] == 'waiting'))
-                        const PopupMenuItem(
-                          value: 'reopen',
-                          child: Text('恢复并打开会话'),
-                        ),
-                      PopupMenuItem(
-                        value: 'archived',
-                        child: Text(archived ? '恢复' : '归档'),
-                      ),
-                    ],
-                  ),
-                  onTap: sending
-                      ? null
-                      : () {
-                          navigate(() => select(s));
-                          closeDrawer();
-                        },
+                    if (s['attachedJob'] != null) JobMeter(s['attachedJob']),
+                  ],
                 ),
+                trailing: PopupMenuButton<String>(
+                  enabled: !sending,
+                  onSelected: (op) => action(s, op),
+                  tooltip: '会话操作',
+                  itemBuilder: (_) => [
+                    if (!archived)
+                      const PopupMenuItem(value: 'child', child: Text('新建子会话')),
+                    if ((s['members'] ?? 0) > 0)
+                      const PopupMenuItem(
+                        value: 'dissolve',
+                        child: Text('解散会话组'),
+                      ),
+                    if (archived)
+                      const PopupMenuItem(value: 'delete', child: Text('永久删除')),
+                    PopupMenuItem(
+                      value: 'unread',
+                      child: Text(s['unread'] == 1 ? '标为已读' : '标为未读'),
+                    ),
+                    if (!archived &&
+                        machines.any(
+                          (m) =>
+                              m['name'] == s['machine'] &&
+                              m['project'] == 1 &&
+                              m['online'] == 1,
+                        ))
+                      const PopupMenuItem(
+                        value: 'git',
+                        child: Text('会话 Git 变更'),
+                      ),
+                    const PopupMenuItem(value: 'jobs', child: Text('后台任务')),
+                    if (!archived)
+                      const PopupMenuItem(value: 'screen', child: Text('共享终端')),
+                    if (!archived &&
+                        s['agent'] == 'copilot' &&
+                        s['copilotAgentMode'] != null)
+                      PopupMenuItem(
+                        value: 'copilot-agent-mode',
+                        enabled: s['active'] != 1 && s['state'] == 'done',
+                        child: Text(
+                          s['copilotAgentMode'] == 'plan'
+                              ? '恢复 Copilot 交互模式'
+                              : '切换至 Copilot 计划模式',
+                        ),
+                      ),
+                    if (!archived &&
+                        s['agent'] == 'codex' &&
+                        s['collaborationMode'] != null)
+                      PopupMenuItem(
+                        value: 'codex-mode',
+                        enabled: s['active'] != 1 && s['state'] == 'done',
+                        child: Text(
+                          s['collaborationMode'] == 'plan'
+                              ? '恢复 Codex 默认模式'
+                              : '后续对话使用 Codex 计划模式',
+                        ),
+                      ),
+                    if (!archived &&
+                        const ['opencode', 'claude'].contains(s['agent']) &&
+                        s['permissionMode'] != null)
+                      PopupMenuItem(
+                        value: 'permission-mode',
+                        enabled: s['state'] != 'running',
+                        child: Text(
+                          s['agent'] == 'claude'
+                              ? (s['permissionMode'] == 'plan'
+                                    ? '恢复 Claude 默认模式'
+                                    : '切换至 Claude 计划模式')
+                              : s['permissionMode'] == 'plan'
+                              ? '恢复 OpenCode 构建模式'
+                              : '切换至 OpenCode 计划模式',
+                        ),
+                      ),
+                    if (!archived && s['sessionDefaults'] != null) ...[
+                      const PopupMenuItem(
+                        value: 'default-model',
+                        child: Text('会话默认模型'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'default-effort',
+                        child: Text('会话默认推理强度'),
+                      ),
+                    ],
+                    if (translationAvailable && !archived)
+                      PopupMenuItem(
+                        value: 'translate',
+                        child: Text(
+                          (s['metadata']?['translateInput'] ?? translateDefault)
+                              ? '关闭本会话英文翻译'
+                              : '开启本会话英文翻译',
+                        ),
+                      ),
+                    if (s['metadata']?['titleLockSource'] == 'name_once')
+                      const PopupMenuItem(
+                        value: 'keepTitleLocked',
+                        child: Text('改为手动锁定标题'),
+                      ),
+                    if (s['metadata']?['titleLocked'] != null)
+                      PopupMenuItem(
+                        value: 'titleLocked',
+                        child: Text(
+                          s['metadata']['titleLocked'] == true
+                              ? '允许 Agent 改名'
+                              : '锁定标题',
+                        ),
+                      ),
+                    const PopupMenuItem(value: 'title', child: Text('重命名')),
+                    if (titleSuggestionAvailable)
+                      const PopupMenuItem(
+                        value: 'suggest',
+                        child: Text('生成标题建议'),
+                      ),
+                    if (s['metadata']?['externalRefs'] is List)
+                      const PopupMenuItem(
+                        value: 'pr',
+                        child: Text('编辑 GitHub PR 关联'),
+                      ),
+                    if (s['metadata']?.containsKey('summary') == true)
+                      const PopupMenuItem(
+                        value: 'summary',
+                        child: Text('编辑摘要'),
+                      ),
+                    if (!archived &&
+                        (kIsWeb ||
+                            [
+                              TargetPlatform.linux,
+                              TargetPlatform.windows,
+                              TargetPlatform.macOS,
+                            ].contains(defaultTargetPlatform)))
+                      const PopupMenuItem(
+                        value: 'export',
+                        child: Text('导出会话和草稿（JSON）'),
+                      ),
+                    if (s['globalPinned'] != null) ...[
+                      if (s['globalPinned'] != 1)
+                        const PopupMenuItem(
+                          value: 'pin:global',
+                          child: Text('全局置顶'),
+                        ),
+                      if (s['pinned'] != 1)
+                        const PopupMenuItem(
+                          value: 'pin:project',
+                          child: Text('项目内置顶'),
+                        ),
+                      if (s['pinned'] == 1 || s['globalPinned'] == 1)
+                        const PopupMenuItem(
+                          value: 'pin:none',
+                          child: Text('取消置顶'),
+                        ),
+                    ] else
+                      PopupMenuItem(
+                        value: 'pinned',
+                        child: Text(s['pinned'] == 1 ? '取消置顶' : '置顶'),
+                      ),
+                    if (archived &&
+                        s['metadata']?['desktopView'] != true &&
+                        (s['resumable'] == 1 || s['state'] == 'waiting'))
+                      const PopupMenuItem(
+                        value: 'reopen',
+                        child: Text('恢复并打开会话'),
+                      ),
+                    PopupMenuItem(
+                      value: 'archived',
+                      child: Text(archived ? '恢复' : '归档'),
+                    ),
+                  ],
+                ),
+                onTap: sending
+                    ? null
+                    : () {
+                        navigate(() => select(s));
+                        closeDrawer();
+                      },
               ),
-          ],
-          if (canPush && endpoint('fleet').origin == Uri.base.origin)
-            ListTile(
-              title: const Text('管理浏览器推送'),
-              subtitle: const Text('网页关闭后仍可提醒，需 Hub 开启 Web Push。'),
-              onTap: managingPush ? null : managePush,
-            ),
-          if (canNotify)
-            SwitchListTile(
-              title: const Text('网页后台通知'),
-              subtitle: const Text('仅本次登录，需保持页面打开。仅显示请求、结束任务和待确认提醒的数量。'),
-              value: notify,
-              onChanged: (value) async {
-                final session = readPrefix;
-                final enabled = value && await enableNotifications();
-                if (!mounted || !connected || readPrefix != session) return;
-                if (!enabled) clearNotifications();
-                setState(() => notify = enabled);
-                if (value && !enabled) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('请检查通知权限，或关闭旧标签页后重新打开')),
-                  );
-                }
-              },
-            ),
-          if (sessions.length == 40)
-            TextButton(
-              onPressed: () => navigate(() => offset += 40),
-              child: const Text('下一页'),
             ),
         ],
-      ),
+        if (canPush && endpoint('fleet').origin == Uri.base.origin)
+          ListTile(
+            title: const Text('管理浏览器推送'),
+            subtitle: const Text('网页关闭后仍可提醒，需 Hub 开启 Web Push。'),
+            onTap: managingPush ? null : managePush,
+          ),
+        if (canNotify)
+          SwitchListTile(
+            title: const Text('网页后台通知'),
+            subtitle: const Text('仅本次登录，需保持页面打开。仅显示请求、结束任务和待确认提醒的数量。'),
+            value: notify,
+            onChanged: (value) async {
+              final session = readPrefix;
+              final enabled = value && await enableNotifications();
+              if (!mounted || !connected || readPrefix != session) return;
+              if (!enabled) clearNotifications();
+              setState(() => notify = enabled);
+              if (value && !enabled) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('请检查通知权限，或关闭旧标签页后重新打开')),
+                );
+              }
+            },
+          ),
+        if (sessions.length == 40)
+          TextButton(
+            onPressed: () => navigate(() => offset += 40),
+            child: const Text('下一页'),
+          ),
+      ],
     ),
   );
   final scaffold = GlobalKey<ScaffoldState>();
@@ -5956,7 +6211,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           child: scratch
               ? scratchList()
               : selected == null
-              ? const Center(child: Text('选择在线机器和 Agent，发送第一条任务。'))
+              ? sessionSetup()
               : ListView(
                   key: ValueKey('$selected-${pages.length}'),
                   reverse: true,
@@ -5978,9 +6233,32 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                                 style: Theme.of(context).textTheme.bodySmall,
                               )
                             else
-                              SelectableText(
-                                m['prompt'],
-                                style: Theme.of(context).textTheme.titleMedium,
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Container(
+                                  margin: const EdgeInsets.only(
+                                    top: 10,
+                                    bottom: 12,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xfff2f4f6),
+                                    borderRadius: BorderRadius.all(
+                                      Radius.circular(16),
+                                    ),
+                                  ),
+                                  child: SelectableText(
+                                    m['prompt'],
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      height: 1.55,
+                                      color: ink,
+                                    ),
+                                  ),
+                                ),
                               ),
                             if (m['translatedPrompt'] != null)
                               SelectableText("英文译文 · ${m['translatedPrompt']}"),
@@ -6148,7 +6426,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   ],
                 ),
         ),
-        const Divider(),
+        if (!scratch && unavailable != null && error == null)
+          Text(
+            unavailable!,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.error,
+              fontSize: 13,
+            ),
+          ),
         if (recording || requestingMic)
           Wrap(
             children: [
@@ -6198,14 +6483,21 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           ),
         Row(
           children: [
+            if (!scratch && agent == 'codex') ...[
+              const Icon(Icons.lock_outline, size: 14, color: muted),
+              const SizedBox(width: 5),
+            ],
             Expanded(
               child: Text(
-                '${!scratch && agent == "codex" ? "普通消息只读 · " : ""}${parent != null
-                    ? "新建子会话"
-                    : selected == null
-                    ? "新会话"
-                    : "继续会话"}  /  ${machine ?? "未选择机器"}',
-                maxLines: 1,
+                scratch
+                    ? '草稿'
+                    : agent == 'codex'
+                    ? (selected == null
+                          ? '文件只读 · 可新建会话和发送消息'
+                          : '普通消息只读项目文件 · 可继续对话')
+                    : '${agent ?? "未选择 Agent"} · ${machine ?? "未选择机器"}',
+                style: const TextStyle(color: muted, fontSize: 12),
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -6221,200 +6513,220 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           ],
         ),
         const SizedBox(height: 8),
-        CallbackShortcuts(
-          bindings: {
-            ...chatBindings(composer: true),
-            if (enterSends && !scratch)
-              const SingleActivator(
-                LogicalKeyboardKey.enter,
-                includeRepeats: false,
-              ): submit,
-            if (!scratch &&
-                !sending &&
-                messages.any((m) => m['state'] == 'running'))
-              const SingleActivator(
-                LogicalKeyboardKey.escape,
-                includeRepeats: false,
-              ): () {
-                if (!prompt.value.composing.isCollapsed) return;
-                final turn = messages.firstWhere(
-                  (m) => m['state'] == 'running',
-                );
-                update("${turn['id']}/cancel", {});
-              },
-            const SingleActivator(
-              LogicalKeyboardKey.enter,
-              control: true,
-              includeRepeats: false,
-            ): submit,
-            const SingleActivator(
-              LogicalKeyboardKey.enter,
-              meta: true,
-              includeRepeats: false,
-            ): submit,
-          },
-          child: DragTarget<String>(
-            onWillAcceptWithDetails: (details) =>
-                !sending &&
-                !scratch &&
-                selected != details.data &&
-                sessions.any((row) => row['thread'] == details.data),
-            onAcceptWithDetails: (details) {
-              final row = sessions
-                  .where((s) => s['thread'] == details.data)
-                  .firstOrNull;
-              if (row == null || sending || scratch || selected == details.data)
-                return;
-              referenceTitles['@${details.data}'] = row['title'];
-              final text = prompt.text;
-              final prefix = text.isEmpty || text.endsWith(' ') ? '' : ' ';
-              final next = '$text$prefix@${details.data} ';
-              prompt.value = TextEditingValue(
-                text: next,
-                selection: TextSelection.collapsed(offset: next.length),
-              );
-            },
-            builder: (context, candidates, rejected) => TextField(
-              controller: prompt,
-              onChanged: (text) {
-                final cursor = prompt.selection.extentOffset;
-                if (cursor > 0 &&
-                    cursor <= text.length &&
-                    (text[cursor - 1] == '@' ||
-                        (text[cursor - 1] == r'$' &&
-                            agent != null &&
-                            agent != 'claude') ||
-                        (cursor == 1 &&
-                            text[0] == '/' &&
-                            [
-                              'codex',
-                              'claude',
-                              'copilot',
-                              'opencode',
-                              'grok',
-                            ].contains(agent))) &&
-                    (cursor == 1 || text[cursor - 2].trim().isEmpty))
-                  mention(text[cursor - 1]);
-              },
-              enabled: !sending,
-              minLines: 2,
-              maxLines: 5,
-              decoration: InputDecoration(
-                filled: candidates.isNotEmpty,
-                hintText: scratch ? '输入草稿…' : '输入消息…',
-                prefixIcon:
-                    !kIsWeb &&
-                        defaultTargetPlatform == TargetPlatform.iOS &&
-                        MediaQuery.viewInsetsOf(context).bottom > 0
-                    ? IconButton(
-                        tooltip: '收起键盘',
-                        icon: const Icon(Icons.keyboard_hide),
-                        onPressed: () => FocusScope.of(context).unfocus(),
-                      )
-                    : null,
-                suffixIcon: scratch
-                    ? null
-                    : IconButton(
-                        tooltip: '引用会话或文件',
-                        icon: const Icon(Icons.alternate_email),
-                        onPressed: sending ? null : mention,
-                      ),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: const Color(0xffd9dee6)),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0a101828),
+                blurRadius: 12,
+                offset: Offset(0, 3),
               ),
-            ),
+            ],
           ),
-        ),
-        Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (workspaces.length > 1)
-              SizedBox(
-                width: 138,
-                child: DropdownButton<String>(
-                  isExpanded: true,
-                  hint: const Text('项目目录'),
-                  value: workspaces.contains(workspaceName)
-                      ? workspaceName
-                      : null,
-                  items: [
-                    for (final name in workspaces)
-                      DropdownMenuItem<String>(
-                        value: name,
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CallbackShortcuts(
+                bindings: {
+                  ...chatBindings(composer: true),
+                  if (enterSends && !scratch)
+                    const SingleActivator(
+                      LogicalKeyboardKey.enter,
+                      includeRepeats: false,
+                    ): submit,
+                  if (!scratch &&
+                      !sending &&
+                      messages.any((m) => m['state'] == 'running'))
+                    const SingleActivator(
+                      LogicalKeyboardKey.escape,
+                      includeRepeats: false,
+                    ): () {
+                      if (!prompt.value.composing.isCollapsed) return;
+                      final turn = messages.firstWhere(
+                        (m) => m['state'] == 'running',
+                      );
+                      update("${turn['id']}/cancel", {});
+                    },
+                  const SingleActivator(
+                    LogicalKeyboardKey.enter,
+                    control: true,
+                    includeRepeats: false,
+                  ): submit,
+                  const SingleActivator(
+                    LogicalKeyboardKey.enter,
+                    meta: true,
+                    includeRepeats: false,
+                  ): submit,
+                },
+                child: DragTarget<String>(
+                  onWillAcceptWithDetails: (details) =>
+                      !sending &&
+                      !scratch &&
+                      selected != details.data &&
+                      sessions.any((row) => row['thread'] == details.data),
+                  onAcceptWithDetails: (details) {
+                    final row = sessions
+                        .where((s) => s['thread'] == details.data)
+                        .firstOrNull;
+                    if (row == null ||
+                        sending ||
+                        scratch ||
+                        selected == details.data)
+                      return;
+                    referenceTitles['@${details.data}'] = row['title'];
+                    final text = prompt.text;
+                    final prefix = text.isEmpty || text.endsWith(' ')
+                        ? ''
+                        : ' ';
+                    final next = '$text$prefix@${details.data} ';
+                    prompt.value = TextEditingValue(
+                      text: next,
+                      selection: TextSelection.collapsed(offset: next.length),
+                    );
+                  },
+                  builder: (context, candidates, rejected) => TextField(
+                    controller: prompt,
+                    focusNode: composerFocus,
+                    onChanged: (text) {
+                      final cursor = prompt.selection.extentOffset;
+                      if (cursor > 0 &&
+                          cursor <= text.length &&
+                          (text[cursor - 1] == '@' ||
+                              (text[cursor - 1] == r'$' &&
+                                  agent != null &&
+                                  agent != 'claude') ||
+                              (cursor == 1 &&
+                                  text[0] == '/' &&
+                                  [
+                                    'codex',
+                                    'claude',
+                                    'copilot',
+                                    'opencode',
+                                    'grok',
+                                  ].contains(agent))) &&
+                          (cursor == 1 || text[cursor - 2].trim().isEmpty))
+                        mention(text[cursor - 1]);
+                    },
+                    enabled: !sending,
+                    minLines: 1,
+                    maxLines:
+                        MediaQuery.sizeOf(context).height -
+                                MediaQuery.viewInsetsOf(context).bottom <
+                            500
+                        ? 2
+                        : 5,
+                    decoration: InputDecoration(
+                      filled: candidates.isNotEmpty,
+                      fillColor: selectedSurface,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.fromLTRB(12, 14, 6, 10),
+                      hintText: scratch ? '输入草稿…' : '输入消息…',
+                      prefixIcon:
+                          !kIsWeb &&
+                              defaultTargetPlatform == TargetPlatform.iOS &&
+                              MediaQuery.viewInsetsOf(context).bottom > 0
+                          ? IconButton(
+                              tooltip: '收起键盘',
+                              icon: const Icon(Icons.keyboard_hide),
+                              onPressed: () => FocusScope.of(context).unfocus(),
+                            )
+                          : null,
+                      suffixIcon: scratch
+                          ? null
+                          : IconButton(
+                              tooltip: '引用会话或文件',
+                              icon: const Icon(Icons.alternate_email),
+                              onPressed: sending ? null : mention,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: '添加附件',
+                            onPressed: sending || scheduled != null
+                                ? null
+                                : attach,
+                            icon: const Icon(Icons.attach_file, size: 20),
+                          ),
+                          IconButton(
+                            tooltip: '模型设置 $model $effort',
+                            onPressed: sending ? null : configure,
+                            icon: const Icon(Icons.tune, size: 20),
+                          ),
+                          if (!scratch && !desktopView)
+                            IconButton(
+                              tooltip: '定时发送',
+                              onPressed: sending || files.isNotEmpty
+                                  ? null
+                                  : schedule,
+                              icon: const Icon(Icons.schedule, size: 20),
+                            ),
+                          if (canTranscribe && canRecord && !scratch)
+                            IconButton(
+                              tooltip: '录音转写，上传前需确认',
+                              icon: const Icon(Icons.mic_external_on),
+                              onPressed: sending || speech != null
+                                  ? null
+                                  : () => transcribeAudio(microphone: true),
+                            ),
+                          if (canTranscribe && !scratch)
+                            IconButton(
+                              tooltip: '转写音频文件',
+                              icon: const Icon(Icons.audio_file),
+                              onPressed: sending || speech != null
+                                  ? null
+                                  : transcribeAudio,
+                            ),
+                          if (canDictate && !scratch)
+                            IconButton(
+                              tooltip: speech == null ? '本机听写' : '停止听写',
+                              onPressed: sending && speech == null
+                                  ? null
+                                  : dictate,
+                              icon: Icon(
+                                speech == null ? Icons.mic_none : Icons.mic,
+                                color: speech == null ? null : Colors.red,
+                              ),
+                            ),
+                          if (selected != null && !scratch)
+                            TextButton(
+                              onPressed: sending ? null : configure,
+                              child: Text(
+                                [
+                                  agent,
+                                  if (model.isNotEmpty) model,
+                                  if (effort.isNotEmpty) effort,
+                                ].whereType<String>().join(' · '),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                  onChanged: sending || selected != null
-                      ? null
-                      : (name) => setState(() => workspaceName = name!),
-                ),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    icon: Icon(scratch ? Icons.add : Icons.send, size: 17),
+                    label: Text(scratch ? '添加草稿' : '发送'),
+                    onPressed: canSend ? submit : null,
+                  ),
+                ],
               ),
-            DropdownButton<String>(
-              hint: const Text('Agent'),
-              value: agents.contains(agent) ? agent : null,
-              items: [
-                for (final a in agents)
-                  DropdownMenuItem<String>(value: a, child: Text(a)),
-              ],
-              onChanged: sending || selected != null
-                  ? null
-                  : (a) => setState(() {
-                      peerWrites = false;
-                      planMode = false;
-                      denyTools = false;
-                      agent = a;
-                      fast = false;
-                      model = effort = '';
-                    }),
-            ),
-            if (canTranscribe && canRecord && !scratch)
-              IconButton(
-                tooltip: '录音转写，上传前需确认',
-                icon: const Icon(Icons.mic_external_on),
-                onPressed: sending || speech != null
-                    ? null
-                    : () => transcribeAudio(microphone: true),
-              ),
-            if (canTranscribe && !scratch)
-              IconButton(
-                tooltip: '转写音频文件',
-                icon: const Icon(Icons.audio_file),
-                onPressed: sending || speech != null ? null : transcribeAudio,
-              ),
-            if (canDictate && !scratch)
-              IconButton(
-                tooltip: speech == null ? '本机听写' : '停止听写',
-                onPressed: sending && speech == null ? null : dictate,
-                icon: Icon(
-                  speech == null ? Icons.mic_none : Icons.mic,
-                  color: speech == null ? null : Colors.red,
-                ),
-              ),
-            IconButton(
-              tooltip: '模型设置 $model $effort',
-              onPressed: sending ? null : configure,
-              icon: const Icon(Icons.tune),
-            ),
-            IconButton(
-              tooltip: '添加附件',
-              onPressed: sending || scheduled != null ? null : attach,
-              icon: const Icon(Icons.attach_file),
-            ),
-            if (!scratch && !desktopView)
-              IconButton(
-                tooltip: '定时发送',
-                onPressed: sending || files.isNotEmpty ? null : schedule,
-                icon: const Icon(Icons.schedule),
-              ),
-            FilledButton.icon(
-              icon: Icon(scratch ? Icons.add : Icons.send, size: 17),
-              label: Text(scratch ? '添加草稿' : '发送'),
-              onPressed: canSend ? submit : null,
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -6594,21 +6906,39 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       key: scaffold,
       drawer: wide ? null : Drawer(child: sidebar()),
       appBar: AppBar(
-        title: const Text('会话控制台'),
+        toolbarHeight: 54,
+        titleSpacing: wide ? 22 : 0,
+        title: const Text(
+          '会话控制台',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        shape: const Border(bottom: BorderSide(color: line)),
+
         actions: [
-          IconButton(
-            tooltip: concise ? '显示执行过程' : '精简视图',
-            onPressed: () => setState(() {
-              concise = !concise;
-              preferences?.setBool('concise', concise);
-            }),
-            icon: Icon(concise ? Icons.unfold_more : Icons.unfold_less),
-          ),
-          IconButton(
-            tooltip: scratch ? '返回会话' : '草稿清单',
-            onPressed: selected == null || sending ? null : toggleNotes,
-            icon: Icon(scratch ? Icons.chat_outlined : Icons.note_alt_outlined),
-          ),
+          if (!wide)
+            IconButton(
+              tooltip: '新会话',
+              icon: const Icon(Icons.add_box_outlined),
+              onPressed: sending ? null : () => startSession(),
+            ),
+          if (wide || selected != null)
+            IconButton(
+              tooltip: concise ? '显示执行过程' : '精简视图',
+              onPressed: () => setState(() {
+                concise = !concise;
+                preferences?.setBool('concise', concise);
+              }),
+              icon: Icon(concise ? Icons.unfold_more : Icons.unfold_less),
+            ),
+          if (wide || selected != null)
+            IconButton(
+              tooltip: scratch ? '返回会话' : '草稿清单',
+              onPressed: selected == null || sending ? null : toggleNotes,
+              icon: Icon(
+                scratch ? Icons.chat_outlined : Icons.note_alt_outlined,
+              ),
+            ),
           IconButton(
             tooltip: '刷新',
             onPressed: refreshing ? null : refresh,
@@ -6624,11 +6954,25 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       body: SafeArea(
         child: Row(
           children: [
-            if (wide) SizedBox(width: 290, child: sidebar()),
+            if (wide) ...[
+              SizedBox(width: 288, child: sidebar()),
+              const VerticalDivider(width: 1, thickness: 1),
+            ],
             Expanded(
-              child: Padding(
-                padding: EdgeInsets.all(wide ? 28 : 14),
-                child: workspace(),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 850),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      wide ? 28 : 12,
+                      8,
+                      wide ? 28 : 12,
+                      wide ? 22 : 10,
+                    ),
+                    child: workspace(),
+                  ),
+                ),
               ),
             ),
           ],
