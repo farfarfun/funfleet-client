@@ -76,11 +76,13 @@ class _MemberDirectoryState extends State<MemberDirectory> {
       key: ValueKey(idOf(member)),
       leading: Icon(enabled ? Icons.person_outline : Icons.person_off_outlined),
       title: Text(labelOf(member)),
-      subtitle: ReadableText([
-        '${roleName(member)} · ${enabled ? '正常' : '已停用'}',
-        idOf(member),
-        if (restriction != null) restriction,
-      ].join('\n')),
+      subtitle: ReadableText(
+        [
+          '${roleName(member)} · ${enabled ? '正常' : '已停用'}',
+          idOf(member),
+          if (restriction != null) restriction,
+        ].join('\n'),
+      ),
       trailing: restriction != null
           ? null
           : TextButton(
@@ -193,6 +195,11 @@ class SiteHealth extends StatelessWidget {
         final n = data[key];
         return n is int && n >= 0 ? '$n$unit' : '无法获取';
       }
+
+      final locks = data['db_lock_count'], wait = data['db_lock_wait_us'];
+      final average = locks is int && locks > 0 && wait is int && wait >= 0
+          ? '${(wait / locks).toStringAsFixed(1)} 微秒'
+          : '无法获取';
       Widget metric(String title, String value) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Wrap(
@@ -215,8 +222,10 @@ class SiteHealth extends StatelessWidget {
             metric('写入错误', count('write_errors')),
             metric('最近一次写入耗时', count('last_write_ms', ' 毫秒')),
             metric('最长写入耗时', count('max_write_ms', ' 毫秒')),
+            metric('数据库锁平均等待', average),
+            metric('数据库锁最长等待', count('max_db_lock_wait_us', ' 微秒')),
           ],
-          note: '全站汇总。运行时长和写入指标从本次 Hub 启动开始计算。查看需要最近五分钟内完成认证。',
+          note: '从本次 Hub 启动开始统计。锁等待包含团队读写请求，写入耗时从取得锁后计算。查看需要最近五分钟内完成认证。',
           actions: [
             TextButton.icon(
               onPressed: api.refresh,
