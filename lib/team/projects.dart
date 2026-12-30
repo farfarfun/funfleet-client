@@ -48,7 +48,9 @@ Future<void> invite(BuildContext context, TeamApi api, {Json? project}) async {
       'uses': int.parse(v['uses']),
     }),
     note: project == null
-        ? '用于加入当前空间。'
+        ? api.features['login'] == 'casdoor'
+              ? '新成员请打开 ${api.origin.origin}/?join=1，输入邀请码后使用 Casdoor 登录。'
+              : '用于加入当前空间。'
         : api.manager
         ? '加入项目「${labelOf(project)}」。新用户和空间访客将成为空间正式成员。'
         : '加入项目「${labelOf(project)}」。仅限当前空间的正式成员使用。',
@@ -137,7 +139,7 @@ class Account extends StatelessWidget {
                       action: '加入',
                     ),
                   ),
-                  if (!api.guest)
+                  if (!api.guest && api.features['login'] != 'casdoor')
                     TextButton(
                       onPressed: () =>
                           openPage(context, '个人历史', LegacyHistory(api)),

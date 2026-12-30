@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../identity/casdoor.dart';
+import '../personal_style.dart';
 import 'api.dart';
 import 'catalog.dart';
 import 'channels.dart';
@@ -17,10 +18,17 @@ class TeamEntry extends StatefulWidget {
   const TeamEntry({
     super.key,
     required this.personal,
+    this.console,
     this.origin,
     this.redirect,
   });
   final Widget personal;
+  final Widget Function(
+    String session,
+    void Function(String?) onLogout,
+    Widget workspace,
+  )?
+  console;
   final Uri? origin;
   final Future<bool> Function(Uri)? redirect;
 
@@ -33,7 +41,20 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
   late final origin = Uri.parse(entry.origin);
   late TeamApi api;
   bool personal = false, loading = true, checking = false, again = false;
-  bool offline = false;
+  bool offline = false, casdoor = false, binding = false;
+
+  Future<void> signOut(String? reason) async {
+    final current = api;
+    if (reason == null) {
+      try {
+        await signOutConsole(current);
+      } catch (_) {
+        reason = '未能确认服务器退出，请检查网络后刷新。';
+      }
+    }
+    if (!current.closed) reset(reason);
+  }
+
   String? failure, loginNote;
   Timer? poll, reconnect, invalidate;
 
@@ -106,7 +127,17 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
         if (e.status != 404) rethrow;
       }
       if (current.closed) return;
-      if (current.features['team'] != true) {
+      final mode = current.features['login'];
+      if (mode == 'casdoor') {
+        casdoor = true;
+        binding = current.features['bindingRequired'] == true;
+        if (widget.console == null) throw const TeamError(503);
+        if (entry.queryParameters['error'] == 'FORBIDDEN') {
+          loginNote = '这个 Casdoor 账号尚未绑定，请使用已绑定的账号。';
+        }
+      } else if (mode != null || casdoor) {
+        throw const TeamError(503);
+      } else if (current.features['team'] != true) {
         if (entry.queryParameters['team'] == '1' || space != null) {
           throw const TeamError(503);
         }
@@ -131,7 +162,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
       if (current.closed) return;
       if (e is! TeamError ||
           e.status != 401 ||
-          current.features['team'] != true) {
+          (!casdoor && current.features['team'] != true)) {
         failure = explain(e);
       }
     } finally {
@@ -173,6 +204,7 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
         'session',
         'space',
         'role',
+        'console',
       ].any((k) => me[k] != current.me[k])) {
         await boot();
         return;
@@ -225,9 +257,29 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (personal) return widget.personal;
+    Widget workspace() =>
+        _Home(api, reset, boot, offline, check, loginNote, widget.redirect);
+    if (casdoor && !loading && failure == null && api.me.isEmpty) {
+      return MaterialApp(
+        key: ValueKey(('login', api)),
+        title: 'FunFleet',
+        debugShowCheckedModeBanner: false,
+        theme: personalTheme(),
+        home: CasdoorLogin(
+          api,
+          binding,
+          loginNote,
+          widget.redirect,
+          joining: !binding && entry.queryParameters['join'] == '1',
+        ),
+      );
+    }
+    if (casdoor && !loading && failure == null && api.me['console'] == true) {
+      return widget.console!(api.me['session'] as String, signOut, workspace());
+    }
     return MaterialApp(
       key: ObjectKey(api),
-      title: 'FunFleet · 团队',
+      title: 'FunFleet',
       debugShowCheckedModeBanner: false,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
@@ -237,31 +289,9 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
           ? Scaffold(body: Blank(failure!, retry: () => boot()))
           : api.me.isEmpty
           ? _Login(api, loginNote, widget.redirect)
-          : _Home(api, reset, boot, offline, check, loginNote, widget.redirect),
+          : workspace(),
     );
   }
-}
-
-Future<bool> signIn(
-  TeamApi api,
-  Json body, [
-  Future<bool> Function(Uri)? redirect,
-]) async {
-  final result = await api.post('/auth/oidc/start', body);
-  final url = Uri.parse(result['url'] as String);
-  final loopback = const ['127.0.0.1', 'localhost', '::1'];
-  if (url.userInfo.isNotEmpty ||
-      !url.hasAuthority ||
-      url.host.isEmpty ||
-      (url.scheme != 'https' &&
-          !(url.scheme == 'http' &&
-              loopback.contains(api.origin.host) &&
-              loopback.contains(url.host)))) {
-    throw const TeamError(403);
-  }
-  return redirect == null
-      ? launchUrl(url, webOnlyWindowName: '_self')
-      : redirect(url);
 }
 
 class _Login extends StatefulWidget {
@@ -456,7 +486,11 @@ class _HomeState extends State<_Home> {
       (
         title: '账号',
         icon: Icons.account_circle_outlined,
-        page: Account(api, widget.reset, authenticating ? null : reauthenticate),
+        page: Account(
+          api,
+          widget.reset,
+          authenticating ? null : reauthenticate,
+        ),
       ),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 840;
@@ -497,6 +531,12 @@ class _HomeState extends State<_Home> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (!wide && Navigator.canPop(context))
+            IconButton(
+              tooltip: '返回会话',
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.chat_bubble_outline),
+            ),
           if (spaces.length > 1)
             PopupMenuButton<String>(
               tooltip: '切换空间',

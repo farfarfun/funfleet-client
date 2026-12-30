@@ -35,23 +35,42 @@ import 'writes.dart';
 import 'team/team.dart';
 
 void main() {
-  // Selecting the personal client never exchanges or imports a team cookie.
-  // Never redirect a failed OIDC callback or an invitation to this client.
-  final personal =
-      !kIsWeb || (Uri.base.query == 'personal=1' && Uri.base.fragment.isEmpty);
-  runApp(personal ? const Fleet() : const TeamEntry(personal: Fleet()));
+  runApp(
+    kIsWeb
+        ? TeamEntry(
+            personal: const Fleet(),
+            console: (session, onLogout, workspace) => Fleet(
+              workspace: workspace,
+              key: ValueKey(session),
+              session: session,
+              onLogout: onLogout,
+            ),
+          )
+        : const Fleet(),
+  );
 }
 
 class Fleet extends StatefulWidget {
-  const Fleet({super.key});
+  const Fleet({super.key, this.session, this.onLogout, this.workspace});
+  final Widget? workspace;
+  final String? session;
+  final void Function(String?)? onLogout;
   @override
   State<Fleet> createState() => _FleetState();
 }
 
 class _FleetState extends State<Fleet> {
-  late Console console = Console(onLogout: reset);
+  late Console console = Console(
+    onLogout: reset,
+    session: widget.session,
+    workspace: widget.workspace,
+  );
 
   void reset(String server, String? error, Future<bool>? revocation) {
+    if (widget.session != null) {
+      widget.onLogout!(error);
+      return;
+    }
     setState(
       () => console = Console(
         onLogout: reset,
@@ -77,12 +96,15 @@ class Console extends StatefulWidget {
   const Console({
     super.key,
     required this.onLogout,
+    this.session,
+    this.workspace,
     this.server,
     this.error,
     this.revocation,
   });
   final void Function(String, String?, Future<bool>?) onLogout;
-  final String? server, error;
+  final String? server, error, session;
+  final Widget? workspace;
   final Future<bool>? revocation;
   @override
   State<Console> createState() => _ConsoleState();
@@ -447,6 +469,13 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           },
         );
       });
+    }
+    if (widget.session != null) {
+      loadDisplay();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) refresh();
+      });
+      return;
     }
     final pairingToken = takePairingToken();
     if (kIsWeb && preset.isEmpty) token.text = pairingToken ?? "";
@@ -1529,7 +1558,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
       if (!current() || bytes.length != length) return;
       final request = http.MultipartRequest('POST', uri)
         ..followRedirects = false
-        ..headers['Authorization'] = headers['Authorization']!
+        ..headers.addAll(authHeaders)
         ..fields.addAll({'provider': provider, 'mode': 'standard'})
         ..files.add(
           http.MultipartFile.fromBytes(
@@ -3877,7 +3906,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
 
   static const preset = String.fromEnvironment('HUB_URL');
   final server = TextEditingController();
-  String get base => kIsWeb ? preset : server.text.trim();
+  String get base => widget.session != null
+      ? ''
+      : kIsWeb
+      ? preset
+      : server.text.trim();
   bool get validServer {
     if (kIsWeb) return true;
     final uri = Uri.tryParse(base);
@@ -3897,8 +3930,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               : 'http://127.0.0.1:7310'
         : base,
   ).resolve('/api/v1/$path');
+  Map<String, String> get authHeaders => {
+    if (widget.session != null)
+      'X-FunFleet-Session': widget.session!
+    else
+      'Authorization': 'Bearer $bearer',
+  };
   Map<String, String> get headers => {
-    'Authorization': 'Bearer $bearer',
+    ...authHeaders,
     'Content-Type': 'application/json',
   };
 
@@ -3916,7 +3955,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  bool get allowPasskey => kIsWeb && preset.isEmpty && passkeysSupported;
+  bool get allowPasskey =>
+      widget.session == null && kIsWeb && preset.isEmpty && passkeysSupported;
   bool viaPasskey = false, popupPasskey = false;
   String? passkeySession;
   String? telegram, telegramId;
@@ -4038,7 +4078,8 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         logout('配对会话已过期，请重新配对');
         return;
       }
-      final renew = !paired && (!connected || expired);
+      final renew =
+          widget.session == null && !paired && (!connected || expired);
       if (renew && !await exchange()) {
         logout('访问令牌无效');
         return;
@@ -4047,12 +4088,16 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           client.get(uri, headers: headers).timeout(const Duration(seconds: 8));
       var response = await load();
       if (!mounted) return;
-      if (response.statusCode == 401 && !paired && !renew && await exchange()) {
+      if (response.statusCode == 401 &&
+          widget.session == null &&
+          !paired &&
+          !renew &&
+          await exchange()) {
         response = await load();
       }
       if (!mounted) return;
       if (response.statusCode == 401) {
-        logout('访问令牌无效');
+        logout(widget.session == null ? '访问令牌无效' : '登录已失效，请重新登录。');
         return;
       }
       if (response.statusCode != 200) throw const FormatException();
@@ -6883,6 +6928,22 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   }
 
   Widget layout(bool wide) {
+    if (!connected && widget.session != null) {
+      return Scaffold(
+        body: Center(
+          child: error == null || refreshing
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(error!),
+                    TextButton(onPressed: refresh, child: const Text('重试')),
+                    TextButton(onPressed: logout, child: const Text('退出登录')),
+                  ],
+                ),
+        ),
+      );
+    }
     if (!connected) return Scaffold(body: login());
     if (showWrites && canViewWrites) {
       return WriteReview(
@@ -6944,6 +7005,14 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
               onPressed: selected == null || sending ? null : toggleNotes,
               icon: Icon(
                 scratch ? Icons.chat_outlined : Icons.note_alt_outlined,
+              ),
+            ),
+          if (widget.workspace != null)
+            IconButton(
+              tooltip: '团队工作区',
+              icon: const Icon(Icons.groups_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => widget.workspace!),
               ),
             ),
           IconButton(
