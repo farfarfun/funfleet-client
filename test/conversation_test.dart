@@ -20,6 +20,83 @@ class FixturePicker extends FileSelectorPlatform {
 }
 
 void main() {
+  testWidgets(
+    'iOS keeps the first draft while dismissing the composer keyboard',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 780);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      final prompts = <String>[];
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/auth':
+            return http.Response('{"token":"fixture"}', 200);
+          case '/api/v1/events':
+            return http.Response('', 503);
+          case '/api/v1/fleet':
+            return http.Response(
+              '{"machines":[{"name":"alpha","online":1,"agents":["codex"]}],'
+              '"sessions":[],"messages":[]}',
+              200,
+            );
+          case '/api/v1/sessions':
+            expectSync(request.method, 'POST');
+            prompts.add(jsonDecode(request.body)['prompt'] as String);
+            return http.Response('{}', 200);
+          default:
+            fail(request.url.path);
+        }
+      });
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const Fleet());
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Hub 地址'),
+          'https://fixture.example',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Hub 访问令牌'),
+          'owner',
+        );
+        await tester.tap(find.text('连接 Hub'));
+        await tester.pumpAndSettle();
+        final input = find.widgetWithText(TextField, '输入消息…');
+        final dismiss = find.text('收起键盘');
+        expect(dismiss, findsNothing);
+        await tester.showKeyboard(input);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'ni',
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 0, end: 2),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(input).maxLines, 2);
+        await tester.tap(find.text('发送'));
+        await tester.pump();
+        expect(prompts, isEmpty);
+        await tester.enterText(input, 'mobile123');
+        await tester.pumpAndSettle();
+        await tester.tap(dismiss);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(input).focusNode!.hasFocus, isFalse);
+        expect(dismiss, findsNothing);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(find.text('mobile123'), findsOneWidget);
+        expect(prompts, isEmpty);
+        await tester.tap(find.text('发送'));
+        await tester.pumpAndSettle();
+        expect(prompts, ['mobile123']);
+        await tester.pumpWidget(const SizedBox());
+      }, () => client);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   test('count only new decisions and observed completion transitions', () {
     const pending = [
       {'task': 'a', 'key': 'k'},

@@ -5922,6 +5922,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
   void closeDrawer() => scaffold.currentState?.closeDrawer();
 
   Widget workspace() {
+    // Scaffold consumes the keyboard inset before building the field.
+    final compact =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        500;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -6423,12 +6428,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     },
                     enabled: !sending,
                     minLines: 1,
-                    maxLines:
-                        MediaQuery.sizeOf(context).height -
-                                MediaQuery.viewInsetsOf(context).bottom <
-                            500
-                        ? 2
-                        : 5,
+                    maxLines: compact ? 2 : 5,
                     decoration: InputDecoration(
                       filled: candidates.isNotEmpty,
                       fillColor: selectedSurface,
@@ -6437,16 +6437,6 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       focusedBorder: InputBorder.none,
                       contentPadding: const EdgeInsets.fromLTRB(12, 14, 6, 10),
                       hintText: scratch ? '输入草稿…' : '输入消息…',
-                      prefixIcon:
-                          !kIsWeb &&
-                              defaultTargetPlatform == TargetPlatform.iOS &&
-                              MediaQuery.viewInsetsOf(context).bottom > 0
-                          ? IconButton(
-                              tooltip: '收起键盘',
-                              icon: const Icon(Icons.keyboard_hide),
-                              onPressed: () => FocusScope.of(context).unfocus(),
-                            )
-                          : null,
                       suffixIcon: scratch
                           ? null
                           : IconButton(
@@ -6527,6 +6517,17 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                    ListenableBuilder(
+                      listenable: composerFocus,
+                      builder: (context, child) => composerFocus.hasFocus
+                          ? child!
+                          : const SizedBox.shrink(),
+                      child: TextButton(
+                        onPressed: () => composerFocus.unfocus(),
+                        child: const Text('收起键盘'),
+                      ),
+                    ),
                   FilledButton.icon(
                     icon: Icon(scratch ? Icons.add : Icons.send, size: 17),
                     label: Text(scratch ? '添加草稿' : '发送'),
