@@ -84,7 +84,7 @@
       </view>
       <button wx:if="{{hud.more}}" bindtap="older" size="mini">加载更早消息</button>
       <view wx:if="{{!hud.messages.length}}" class="panel">暂无消息，发送第一条吧。</view>
-      <view wx:for="{{hud.messages}}" wx:key="id" class="panel message">
+      <view wx:for="{{hud.messages}}" wx:key="id" class="panel message {{item.author_kind === 'user' && item.author_id === hud.userId ? 'mine' : ''}}">
         <view class="row"><text class="name">{{item.author_name}} {{item.author_kind === 'agent' ? '· AI' : item.kind === 'summary' ? '· 已审阅摘要' : ''}}</text><text class="hint">#{{item.seq}}</text></view>
         <view wx:if="{{item.topic}}" class="hint">话题 · {{item.topic}}</view>
         <text wx:if="{{item.reply_to}}" class="hint">回复已引用的消息</text>

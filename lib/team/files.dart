@@ -70,7 +70,14 @@ class PrivateFile extends StatelessWidget {
             else if (mime.startsWith('text/'))
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: ReadableText(utf8.decode(bytes, allowMalformed: true)),
+                child: ReadableText(
+                  utf8.decode(bytes, allowMalformed: true),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 14,
+                    height: 1.55,
+                  ),
+                ),
               )
             else
               const Padding(

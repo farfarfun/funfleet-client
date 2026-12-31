@@ -123,10 +123,7 @@ class _TasksState extends State<Tasks> {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
             child: TextField(
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                labelText: '搜索任务说明、项目名称或 ID',
-              ),
+              decoration: searchDecoration(context, '搜索任务说明、项目名称或 ID'),
               onChanged: (v) => setState(() => query = v),
             ),
           ),

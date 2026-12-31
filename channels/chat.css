@@ -1,26 +1,26 @@
 :root {
-  --ink: #162d32;
-  --muted: #516a70;
-  --line: #d5e2df;
-  --accent: #006451;
+  --ink: #111827;
+  --muted: #646c79;
+  --line: #e5e7eb;
+  --accent: #111827;
   color: var(--ink);
   font: 16px/1.56 system-ui, -apple-system, sans-serif;
-  background: #f4f8f7;
+  background: #ffffff;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
 main {
   margin: auto;
-  width: min(100%, 42rem);
+  width: min(100%, 60rem);
   padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
 }
 header, .row { display: flex; align-items: center; gap: 10px; }
-header { margin-bottom: 16px; }
-header strong { color: var(--accent); font-size: 22px; letter-spacing: -.7px; }
+header { margin-bottom: 16px; min-height: 52px; border-bottom: 1px solid var(--line); }
+header strong { color: var(--accent); font-size: 17px; letter-spacing: -.3px; }
 header button, .row > :last-child { margin-inline-start: auto; }
-.tag { padding: 3px 10px; color: var(--accent); background: #e1efe9; border-radius: 24px; font-size: 13px; }
+.tag { padding: 3px 10px; color: var(--accent); background: #f3f4f6; border-radius: 24px; font-size: 13px; }
 h1, h2 { line-height: 1.4; letter-spacing: -.3px; }
 h1 { margin: 8px 0; font-size: 22px; }
 h2 { margin: 4px 0; font-size: 17px; }
@@ -30,7 +30,7 @@ p { margin: 8px 0 16px; }
   margin: 12px 0;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 10px;
   padding: 18px;
 }
 button, input, select, textarea {
@@ -44,10 +44,10 @@ button, input, select, textarea {
 }
 button { font-weight: 550; cursor: pointer; }
 button:disabled { cursor: wait; opacity: .6; }
-button:focus-visible, input:focus, textarea:focus, select:focus { outline: 3px solid #43a68b; outline-offset: 2px; }
+button:focus-visible, input:focus, textarea:focus, select:focus { outline: 3px solid #475569; outline-offset: 2px; }
 .primary { background: var(--accent); color: white; border: 0; }
 .quiet { background: transparent; color: var(--accent); border: 0; padding: 6px; }
-#status { color: var(--muted); position: sticky; top: 0; background: #f4f8f7; z-index: 2; }
+#status { color: var(--muted); position: sticky; top: 0; background: #ffffff; z-index: 2; }
 #status:not(:empty) { padding: 10px 0; }
 #status.error { color: #993719; }
 #challenge code { display: block; text-align: center; font-size: clamp(17px, 5vw, 25px); letter-spacing: 1px; padding: 15px 0; }
@@ -57,11 +57,27 @@ button:focus-visible, input:focus, textarea:focus, select:focus { outline: 3px s
 #pending .choose-room { width: 100%; text-align: left; }
 #messages .body, #pending .body { white-space: pre-wrap; margin: 10px 0; }
 #messages strong { color: var(--accent); }
-#composer { position: sticky; bottom: 0; box-shadow: 0 -10px 30px #16353009; }
+#composer { position: sticky; bottom: 0; background: #f3f4f6; border: none; border-radius: 20px; padding: 12px; max-height: 60dvh; overflow-y: auto; }
 #composer .row > * { min-width: 0; flex: 1; }
-#composer textarea { display: block; resize: vertical; width: 100%; margin: 10px 0; }
-#composer .primary { width: 100%; }
+#composer textarea { display: block; resize: vertical; width: 100%; margin: 8px 0; background: transparent; border: none; }
+#composer .primary { display: block; margin-left: auto; border-radius: 24px; padding-inline: 18px; }
 #composer .roster { white-space: pre-wrap; max-height: 25vh; overflow-y: auto; }
 #composer section button { margin: 0 8px 10px 0; }
 #reply { margin-bottom: 10px; }
 #pending button, #challenge button, #invitation button { margin: 6px 8px 6px 0; }
+
+#pair { margin: 12vh auto 0; max-width: 24rem; border: none; padding: 0; text-align: center; }
+#pair h1 { font-size: 24px; font-weight: 600; }
+#pair .primary { width: 100%; }
+#rooms .card { margin: 0; padding: 14px 10px; border-color: transparent; }
+#rooms .card:hover, .quiet:hover { background: #f3f4f6; }
+#messages .card { padding: 8px 0; border: none; }
+#messages .mine { width: fit-content; max-width: 88%; margin-left: auto; padding: 10px 14px; background: #f2f4f6; border-radius: 14px; }
+#messages .quiet { font-size: 13px; color: var(--muted); }
+#messages strong { font-size: 14px; }
+#messages .row { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  main { padding: 0 12px calc(12px + env(safe-area-inset-bottom)); }
+  #composer { bottom: env(safe-area-inset-bottom); }
+  #pair { margin-top: 8vh; }
+}

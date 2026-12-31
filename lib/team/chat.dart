@@ -617,7 +617,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
     final own = m['author_id'] == api.user && m['author_kind'] == 'user';
     final hidden = m['withdrawn'] == true;
     final parent = history.byId[m['reply_to']];
-    final mine = own ? colors.primaryContainer : colors.surface;
+    final mine = own ? colors.surfaceContainerLow : colors.surface;
     final menu = <String, String>{
       if (!locked && m['task_id'] == null) 'reply': '回复',
       if (canExportRoom(api, room) && exportable(m)) 'export': '导出所选消息',
@@ -637,10 +637,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 660),
         margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-        padding: const EdgeInsets.fromLTRB(14, 4, 10, 12),
+        padding: EdgeInsets.fromLTRB(own ? 14 : 2, 4, 10, 12),
         decoration: BoxDecoration(
           color: mine,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -660,6 +660,7 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                 ),
                 if (!hidden && menu.isNotEmpty)
                   PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_horiz, size: 18),
                     tooltip: '消息操作 ${m['seq']}',
                     onSelected: (a) => messageAction(m, a),
                     itemBuilder: (_) => [
@@ -737,7 +738,8 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
         .where((m) => m['kind'] == 'agent' && mentions.contains(idOf(m)))
         .toList();
     return Material(
-      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(20),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(
@@ -825,79 +827,93 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-            Wrap(
-              spacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.alternate_email),
-                  tooltip: '提及成员',
-                  onPressed: locked ? null : mention,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.tag),
-                  tooltip: '设置话题',
-                  onPressed: locked ? null : setTopic,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.attach_file),
-                  tooltip: '添加图片或文件',
-                  onPressed: locked || files.length >= 4 ? null : attach,
-                ),
-                if (agents.isNotEmpty && canDiscuss)
-                  TextButton.icon(
-                    onPressed: locked
-                        ? null
-                        : () async {
-                            final before = room;
-                            bool current() =>
-                                valid &&
-                                canDiscuss &&
-                                room['version'] == before['version'] &&
-                                !guestAccessChanged(before, room);
-                            final value = await previewContext(
-                              context,
-                              api,
-                              room,
-                              agents,
-                              composer.text,
-                              skills,
-                              limits,
-                              scope: mentionDialogs,
-                              current: current,
-                            );
-                            if (value != null && current())
-                              setState(() {
-                                skills
-                                  ..clear()
-                                  ..addAll(
-                                    List<String>.from(value['selected']),
-                                  );
-                                limits = value['limits'];
-                              });
-                          },
-                    icon: const Icon(Icons.auto_stories_outlined),
-                    label: Text(hasRoomGuests(room) ? '访客讨论预算' : '技能与预算 · ${skills.length}'),
-                  ),
-              ],
+            TextField(
+              controller: composer,
+              enabled: !locked,
+              minLines: 1,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: '发送消息',
+                hintText: '输入讨论内容',
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.fromLTRB(10, 8, 10, 10),
+              ),
             ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: composer,
-                    enabled: !locked,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: '发送消息',
-                      hintText: '输入讨论内容',
-                    ),
+                  child: Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.alternate_email),
+                        tooltip: '提及成员',
+                        onPressed: locked ? null : mention,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.tag),
+                        tooltip: '设置话题',
+                        onPressed: locked ? null : setTopic,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.attach_file),
+                        tooltip: '添加图片或文件',
+                        onPressed: locked || files.length >= 4 ? null : attach,
+                      ),
+                      if (agents.isNotEmpty && canDiscuss)
+                        TextButton.icon(
+                          onPressed: locked
+                              ? null
+                              : () async {
+                                  final before = room;
+                                  bool current() =>
+                                      valid &&
+                                      canDiscuss &&
+                                      room['version'] == before['version'] &&
+                                      !guestAccessChanged(before, room);
+                                  final value = await previewContext(
+                                    context,
+                                    api,
+                                    room,
+                                    agents,
+                                    composer.text,
+                                    skills,
+                                    limits,
+                                    scope: mentionDialogs,
+                                    current: current,
+                                  );
+                                  if (value != null && current())
+                                    setState(() {
+                                      skills
+                                        ..clear()
+                                        ..addAll(
+                                          List<String>.from(value['selected']),
+                                        );
+                                      limits = value['limits'];
+                                    });
+                                },
+                          icon: const Icon(Icons.auto_stories_outlined),
+                          label: Text(
+                            hasRoomGuests(room)
+                                ? '访客讨论预算'
+                                : '技能与预算 · ${skills.length}',
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 FilledButton(
+                  style: FilledButton.styleFrom(
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size(42, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
                   onPressed: busy || blockedRetry ? null : send,
                   child: Text(
                     busy
@@ -984,6 +1000,12 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
                         Expanded(
                           child: Text(
                             '${members.length} 人 · ${modes[room['mode']]}',
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1058,7 +1080,10 @@ class _ChatState extends State<Chat> with WidgetsBindingObserver {
           ),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: box.maxHeight * 0.46),
-            child: SingleChildScrollView(reverse: true, child: tools()),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: SingleChildScrollView(reverse: true, child: tools()),
+            ),
           ),
         ],
       ),

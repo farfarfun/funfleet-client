@@ -39,7 +39,15 @@ Future<void> openPage(BuildContext context, String title, Widget child) =>
       MaterialPageRoute(
         builder: (_) => Scaffold(
           appBar: AppBar(title: Text(title, overflow: TextOverflow.ellipsis)),
-          body: SafeArea(child: child),
+          body: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: child,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -74,12 +82,15 @@ class Blank extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 40, color: Theme.of(context).colorScheme.primary),
+          Mark(icon),
           const SizedBox(height: 12),
           Text(
             text,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge,
+            style: TextStyle(
+              fontSize: 14,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           if (retry != null) ...[
             const SizedBox(height: 16),
@@ -174,14 +185,14 @@ class TeamList extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topCenter,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1040),
+      constraints: const BoxConstraints(maxWidth: 960),
       child: ListView.separated(
         padding: EdgeInsets.all(
-          MediaQuery.sizeOf(context).width < 600 ? 12 : 24,
+          MediaQuery.sizeOf(context).width < 600 ? 12 : 20,
         ),
         itemCount: children.length,
         itemBuilder: (_, i) => children[i],
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        separatorBuilder: (_, _) => const SizedBox(height: 16),
       ),
     ),
   );
@@ -205,14 +216,14 @@ class Section extends StatelessWidget {
       color: theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
         side: BorderSide(color: theme.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(10),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Wrap(
               spacing: 12,
               runSpacing: 8,
@@ -222,7 +233,8 @@ class Section extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (actions.isNotEmpty)
@@ -232,10 +244,11 @@ class Section extends StatelessWidget {
           ),
           if (note != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: Text(
                 note!,
-                style: theme.textTheme.bodyMedium?.copyWith(
+                style: theme.textTheme.bodySmall?.copyWith(
+                  height: 1.5,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
@@ -252,10 +265,41 @@ class Mark extends StatelessWidget {
   const Mark(this.icon, {super.key});
   final IconData icon;
   @override
-  Widget build(BuildContext context) => CircleAvatar(
-    foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-    child: Icon(icon, size: 21),
+  Widget build(BuildContext context) => Container(
+    width: 34,
+    height: 34,
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(9),
+    ),
+    child: Icon(
+      icon,
+      size: 18,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  );
+}
+
+InputDecoration searchDecoration(BuildContext context, String label) {
+  final colors = Theme.of(context).colorScheme;
+  const border = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(20)),
+    borderSide: BorderSide.none,
+  );
+  return InputDecoration(
+    labelText: label,
+    floatingLabelBehavior: FloatingLabelBehavior.never,
+    labelStyle: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+    prefixIcon: const Icon(Icons.search, size: 19),
+    prefixIconConstraints: const BoxConstraints.tightFor(width: 38, height: 40),
+    isDense: true,
+    contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+    filled: true,
+    fillColor: colors.surfaceContainerLow,
+    enabledBorder: border,
+    focusedBorder: border.copyWith(
+      borderSide: BorderSide(color: colors.onSurfaceVariant),
+    ),
   );
 }
 
@@ -451,7 +495,9 @@ class _EditorState extends State<_Editor> {
       );
     }
     if (choices != null && field.multiple) {
-      final selected = (value as List<String>).where(choices.containsKey).toList();
+      final selected = (value as List<String>)
+          .where(choices.containsKey)
+          .toList();
       void toggle(String id, bool add) => update(
         add ? [...selected, id] : selected.where((v) => v != id).toList(),
       );
@@ -588,7 +634,7 @@ class _EditorState extends State<_Editor> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text(widget.title),
         content: SizedBox(
-          width: 460,
+          width: 480,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

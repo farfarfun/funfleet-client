@@ -110,10 +110,7 @@ class _MemberDirectoryState extends State<MemberDirectory> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  labelText: '搜索成员姓名或用户 ID',
-                ),
+                decoration: searchDecoration(context, '搜索成员姓名或用户 ID'),
                 onChanged: (v) => setState(() {
                   search = v.trim().toLowerCase();
                   limit = 30;

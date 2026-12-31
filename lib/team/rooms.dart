@@ -286,7 +286,7 @@ class _InboxState extends State<Inbox> {
     });
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 920),
+        constraints: const BoxConstraints(maxWidth: 960),
         child: Column(
           children: [
             Padding(
@@ -309,17 +309,14 @@ class _InboxState extends State<Inbox> {
                           onPressed: working
                               ? null
                               : () => create(data['invitations'] is List),
-                          icon: const Icon(Icons.add_comment_outlined),
+                          icon: const Icon(Icons.add, size: 19),
                           label: const Text('新建会话'),
                         ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   TextField(
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      labelText: '搜索会话',
-                    ),
+                    decoration: searchDecoration(context, '搜索会话'),
                     onChanged: (value) => setState(() => filter = value.trim()),
                   ),
                 ],
@@ -333,6 +330,7 @@ class _InboxState extends State<Inbox> {
                       icon: Icons.forum_outlined,
                     )
                   : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                       itemCount: pending.length + rooms.length,
                       itemBuilder: (_, index) {
                         if (index < pending.length) {
@@ -365,7 +363,7 @@ class _InboxState extends State<Inbox> {
                           ),
                           trailing: unread > 0
                               ? Badge(label: Text('$unread 条未读'))
-                              : const Icon(Icons.chevron_right),
+                              : const Icon(Icons.chevron_right, size: 18),
                           onTap: () => openRoom(r),
                         );
                       },

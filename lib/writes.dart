@@ -487,7 +487,7 @@ class _WriteReviewState extends State<WriteReview> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
+            constraints: const BoxConstraints(maxWidth: 960),
             child: Column(
               children: [
                 if (busy && !syncing) const LinearProgressIndicator(),

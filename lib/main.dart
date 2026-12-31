@@ -2111,6 +2111,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   showCheckmark: false,
                   selectedColor: ink,
                   labelStyle: TextStyle(
+                    fontFamilyFallback: fleetFonts,
                     fontSize: 13,
                     color: effort == level ? Colors.white : ink,
                   ),
@@ -3359,15 +3360,24 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                     children: [
                       if (snapshot.data?.$2 case final size?) Text(size),
                       Expanded(
-                        child: SingleChildScrollView(
+                        child: Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: panel,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          padding: const EdgeInsets.all(12),
                           child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: SelectableText.rich(
-                              snapshot.data?.$1 ??
-                                  const TextSpan(text: '正在连接…'),
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 13,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SelectableText.rich(
+                                snapshot.data?.$1 ??
+                                    const TextSpan(text: '正在连接…'),
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
                               ),
                             ),
                           ),
@@ -4747,7 +4757,11 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                   : SingleChildScrollView(
                       child: SelectableText(
                         output.isEmpty ? '无变更' : output,
-                        style: const TextStyle(fontFamily: 'monospace'),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          height: 1.55,
+                        ),
                       ),
                     ),
             ),
@@ -4897,6 +4911,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
         builder: (context) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
             title: const Text('Hub 设置'),
+            constraints: const BoxConstraints(minWidth: 320, maxWidth: 600),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -5754,6 +5769,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                         leading: AgentBadge(s['agent']),
                         titleAlignment: ListTileTitleAlignment.top,
                         titleTextStyle: TextStyle(
+                          fontFamilyFallback: fleetFonts,
                           color: ink,
                           fontSize: 14,
                           fontWeight: s['unread'] == 1
@@ -5761,6 +5777,7 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
                               : FontWeight.w500,
                         ),
                         subtitleTextStyle: const TextStyle(
+                          fontFamilyFallback: fleetFonts,
                           color: muted,
                           fontSize: 12,
                         ),
@@ -6139,7 +6156,10 @@ class _ConsoleState extends State<Console> with WidgetsBindingObserver {
           onPressed: sending ? null : () => branch(m),
           style: TextButton.styleFrom(
             foregroundColor: muted,
-            textStyle: const TextStyle(fontSize: 12),
+            textStyle: const TextStyle(
+              fontFamilyFallback: fleetFonts,
+              fontSize: 12,
+            ),
           ),
           child: const Text('创建分支'),
         ),

@@ -177,6 +177,7 @@ function transcript(ui) {
   if (!ui.messages.length) target.append(node('p', '还没有消息。'))
   for (const m of ui.messages) {
     const item = card()
+    if (chat.session && m.author_kind === 'user' && m.author_id === chat.session.user_id) item.classList.add('mine')
     item.dataset.id = m.id
     const heading = node('div', null, 'row')
     const kind = m.author_kind === 'agent' ? ' · AI' : m.kind === 'summary' ? ' · 已审阅摘要' : ''

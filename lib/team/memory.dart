@@ -219,10 +219,7 @@ class _MemoriesState extends State<Memories> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
-                  decoration: const InputDecoration(
-                    labelText: '搜索记忆，按回车查找',
-                    prefixIcon: Icon(Icons.search),
-                  ),
+                  decoration: searchDecoration(context, '搜索记忆，按回车查找'),
                   textInputAction: TextInputAction.search,
                   onSubmitted: (v) => setState(() => filter = v.trim()),
                 ),

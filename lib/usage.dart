@@ -27,7 +27,7 @@ Future<void> showWorkspaceUsage(
       builder: (context, update) => AlertDialog(
         title: const Text('用量与存储'),
         content: SizedBox(
-          width: 420,
+          width: 560,
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

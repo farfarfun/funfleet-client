@@ -8,9 +8,9 @@ class StorageUsage extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = data['totalBytes'] as int;
     final parts = [
-      ('主数据库', data['databaseBytes'] as int, Colors.indigo),
-      ('预写日志 WAL', data['walBytes'] as int, Colors.teal),
-      ('共享内存 SHM', data['shmBytes'] as int, Colors.orange),
+      ('主数据库', data['databaseBytes'] as int, const Color(0xff475569)),
+      ('预写日志 WAL', data['walBytes'] as int, const Color(0xff0d9488)),
+      ('共享内存 SHM', data['shmBytes'] as int, const Color(0xffd97706)),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -25,7 +25,7 @@ class StorageUsage extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: SizedBox(
-              height: 12,
+              height: 8,
               child: Row(
                 children: [
                   for (final part in parts)

@@ -232,28 +232,6 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
     }
   }
 
-  ThemeData theme(Brightness brightness) {
-    final colors = ColorScheme.fromSeed(
-      seedColor: const Color(0xff2358db),
-      brightness: brightness,
-    );
-    return ThemeData(
-      colorScheme: colors,
-      scaffoldBackgroundColor: colors.surfaceContainerLow,
-      appBarTheme: AppBarTheme(
-        backgroundColor: colors.surface,
-        scrolledUnderElevation: 0,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: colors.surface,
-        border: const OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (personal) return widget.personal;
@@ -281,8 +259,8 @@ class _TeamEntryState extends State<TeamEntry> with WidgetsBindingObserver {
       key: ObjectKey(api),
       title: 'FunFleet',
       debugShowCheckedModeBanner: false,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: personalTheme(),
+      darkTheme: personalTheme(Brightness.dark),
       home: loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : failure != null
@@ -350,81 +328,92 @@ class _LoginState extends State<_Login> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Section('FunFleet · 团队协作', [
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Mark(Icons.hub_rounded),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        first ? '认领首位管理员' : '登录团队空间',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        first
-                            ? '仅供首次部署。完成统一认证后，Hub 将核验认领资格。'
-                            : '首次登录可填空间、项目或群邀请码。使用群邀请码后请在消息页确认入群。已有账号可直接登录。',
-                      ),
-                      const SizedBox(height: 24),
-                      TextField(
-                        controller: credential,
-                        obscureText: true,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        enabled: !busy,
-                        decoration: InputDecoration(
-                          labelText: first ? '管理员认领码' : '邀请码',
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: device,
-                        enabled: !busy,
-                        decoration: const InputDecoration(
-                          labelText: '设备名称（可选）',
-                        ),
-                        onSubmitted: (_) => submit(),
-                      ),
-                      if (error != null || widget.note != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 16),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              error ?? widget.note!,
-                              style: TextStyle(color: theme.colorScheme.error),
-                            ),
+              constraints: const BoxConstraints(maxWidth: 384),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Center(child: FleetMark(size: 42)),
+                        const SizedBox(height: 20),
+                        Text(
+                          first ? '认领首位管理员' : '登录团队空间',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      const SizedBox(height: 20),
-                      FilledButton.icon(
-                        icon: const Icon(Icons.login),
-                        onPressed: busy ? null : submit,
-                        label: Text(busy ? '正在前往认证…' : '使用 Casdoor 登录'),
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => setState(() {
-                                first = !first;
-                                credential.clear();
-                                error = null;
-                              }),
-                        child: Text(first ? '返回邀请登录' : '首次部署，认领管理员'),
-                      ),
-                    ],
+                        const SizedBox(height: 8),
+                        Text(
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: 14,
+                          ),
+                          first
+                              ? '仅供首次部署。完成统一认证后，Hub 将核验认领资格。'
+                              : '首次登录可填空间、项目或群邀请码。使用群邀请码后请在消息页确认入群。已有账号可直接登录。',
+                        ),
+                        const SizedBox(height: 24),
+                        TextField(
+                          controller: credential,
+                          obscureText: true,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          enabled: !busy,
+                          decoration: InputDecoration(
+                            labelText: first ? '管理员认领码' : '邀请码',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: device,
+                          enabled: !busy,
+                          decoration: const InputDecoration(
+                            labelText: '设备名称（可选）',
+                          ),
+                          onSubmitted: (_) => submit(),
+                        ),
+                        if (error != null || widget.note != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 16),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                error ?? widget.note!,
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 20),
+                        FilledButton.icon(
+                          icon: const Icon(Icons.login),
+                          onPressed: busy ? null : submit,
+                          label: Text(busy ? '正在前往认证…' : '使用 Casdoor 登录'),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() {
+                                  first = !first;
+                                  credential.clear();
+                                  error = null;
+                                }),
+                          child: Text(first ? '返回邀请登录' : '首次部署，认领管理员'),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ], note: widget.api.origin.host),
+                  Text(
+                    widget.api.origin.host,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -500,22 +489,31 @@ class _HomeState extends State<_Home> {
         .firstOrNull;
     final colors = Theme.of(context).colorScheme;
     final menu = ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       children: [
-        if (!wide)
-          const ListTile(
-            leading: Mark(Icons.hub_rounded),
-            title: Text('FunFleet'),
+        ListTile(
+          leading: const FleetMark(size: 28),
+          title: Text(
+            space == null ? 'FunFleet' : labelOf(space),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
+          subtitle: Text(
+            labelOf(api.me),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const Divider(height: 20),
         for (final (i, item) in pages.indexed)
           ListTile(
             selected: i == index,
-            selectedTileColor: colors.primaryContainer,
-            selectedColor: colors.onPrimaryContainer,
+            selectedTileColor: colors.secondaryContainer,
+            selectedColor: colors.onSecondaryContainer,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
             ),
-            leading: Icon(item.icon),
+            leading: Icon(item.icon, size: 19),
             title: Text(item.title),
             onTap: () {
               if (!wide) Navigator.of(context).pop();
@@ -526,10 +524,7 @@ class _HomeState extends State<_Home> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          wide ? 'FunFleet  /  ${pages[index].title}' : pages[index].title,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(pages[index].title, overflow: TextOverflow.ellipsis),
         actions: [
           if (!wide && Navigator.canPop(context))
             IconButton(
@@ -548,11 +543,6 @@ class _HomeState extends State<_Home> {
                   PopupMenuItem(value: idOf(s), child: Text(labelOf(s))),
               ],
             ),
-          if (wide && space != null)
-            LimitedBox(
-              maxWidth: 180,
-              child: Text(labelOf(space), overflow: TextOverflow.ellipsis),
-            ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: '刷新团队资料',
@@ -563,14 +553,6 @@ class _HomeState extends State<_Home> {
             tooltip: '我的账号',
             onPressed: () => setState(() => index = pages.length - 1),
           ),
-          if (wide)
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: LimitedBox(
-                maxWidth: 156,
-                child: Text(labelOf(api.me), overflow: TextOverflow.ellipsis),
-              ),
-            ),
         ],
       ),
       drawer: wide ? null : Drawer(child: SafeArea(child: menu)),
@@ -580,7 +562,7 @@ class _HomeState extends State<_Home> {
             if (wide) ...[
               Material(
                 color: colors.surface,
-                child: SizedBox(width: 184, child: menu),
+                child: SizedBox(width: 224, child: menu),
               ),
               const VerticalDivider(width: 1),
             ],

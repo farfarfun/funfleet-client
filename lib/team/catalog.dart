@@ -108,10 +108,7 @@ class _CatalogState extends State<Catalog> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    labelText: '搜索名称、分类、标签、触发词或内容',
-                  ),
+                  decoration: searchDecoration(context, '搜索名称、分类、标签、触发词或内容'),
                   onChanged: (v) => setState(() => filter = v.trim()),
                 ),
                 const SizedBox(height: 8),
