@@ -74,7 +74,7 @@ void main() {
           await tester.enterText(token, 'owner');
           await tester.tap(find.text('连接 Hub'));
           await tester.pumpAndSettle();
-          expect(find.text('会话控制台'), findsOneWidget);
+          expect(find.byTooltip('新会话'), findsOneWidget);
         }
 
         Future<void> expire() async {
@@ -192,7 +192,7 @@ void main() {
           find.widgetWithText(TextField, '输入消息…'),
           '/model private-model',
         );
-        await tester.tap(find.text('发送'));
+        await tester.tap(find.byTooltip('发送'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Codex · private-model'), findsOneWidget);
         await tester.tap(find.byTooltip('退出'));
@@ -365,7 +365,7 @@ void main() {
   testWidgets('credentials required before viewing sessions', (tester) async {
     await tester.pumpWidget(const Fleet());
     expect(find.text('连接 Hub'), findsOneWidget);
-    expect(find.text('会话控制台'), findsNothing);
+    expect(find.byTooltip('新会话'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextField, 'Hub 地址'),
       'http://unsafe.example',

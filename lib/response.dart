@@ -47,6 +47,15 @@ class Answer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MarkdownBody(
     data: source,
+    styleSheet: MarkdownStyleSheet(
+      p: const TextStyle(fontSize: 16, height: 1.55, color: Color(0xff24292f)),
+      code: const TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 14,
+        backgroundColor: Color(0xfff3f4f6),
+      ),
+      blockSpacing: 12,
+    ),
     selectable: true,
     inlineSyntaxes: [_Formula()],
     builders: {'inlineMath': _Tex(), 'displayMath': _Tex()},

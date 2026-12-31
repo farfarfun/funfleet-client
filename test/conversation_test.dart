@@ -75,7 +75,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.widget<TextField>(input).maxLines, 2);
-        await tester.tap(find.text('发送'));
+        await tester.tap(find.byTooltip('发送'));
         await tester.pump();
         expect(prompts, isEmpty);
         await tester.enterText(input, 'mobile123');
@@ -88,7 +88,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('mobile123'), findsOneWidget);
         expect(prompts, isEmpty);
-        await tester.tap(find.text('发送'));
+        await tester.tap(find.byTooltip('发送'));
         await tester.pumpAndSettle();
         expect(prompts, ['mobile123']);
         await tester.pumpWidget(const SizedBox());
@@ -801,37 +801,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Codex · demo'), findsOneWidget);
       await tester.enterText(input, '/reasoning xhigh');
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(find.textContaining('推理 xhigh'), findsOneWidget);
       for (final alias in ['/default', '/execute']) {
         await tester.enterText(input, '/plan on');
-        await tester.tap(find.text('发送'));
+        await tester.tap(find.byTooltip('发送'));
         await tester.pumpAndSettle();
         expect(find.text('本轮计划模式 · 关闭协作写入'), findsOneWidget);
         await tester.enterText(input, alias);
-        await tester.tap(find.text('发送'));
+        await tester.tap(find.byTooltip('发送'));
         await tester.pumpAndSettle();
         expect(find.textContaining('本轮计划模式'), findsNothing);
         expect(find.textContaining('推理 xhigh'), findsOneWidget);
       }
       await tester.enterText(input, '/permission read-only');
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Codex 文件沙箱只读'), findsOneWidget);
       await tester.enterText(input, '/permissions yolo');
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(find.textContaining('无法提高沙箱权限'), findsOneWidget);
       expect(find.text('/permissions yolo'), findsOneWidget);
       await tester.enterText(input, '/undo');
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(find.textContaining('需要在本机 Codex'), findsOneWidget);
       expect(find.text('/undo'), findsOneWidget);
       expect(sent.length, beforeCommands);
       await tester.enterText(input, '/model auto');
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
@@ -905,12 +905,12 @@ void main() {
         await tester.tap(find.text(option));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(sent.removeLast()['prompt'], '@root @"file with spaces.md"');
       await tester.binding.setSurfaceSize(null);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('新会话'));
+      await tester.tap(find.byTooltip('新会话'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Hub 设置'));
       await tester.pumpAndSettle();
@@ -1005,6 +1005,8 @@ void main() {
       expect(saved.containsKey(racingKey), isFalse);
       expect(saved.containsKey(otherKey), isTrue);
       expect(find.byTooltip('用量与存储'), findsOneWidget);
+      await tester.tap(find.byTooltip('筛选会话'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('全部会话').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('运行中和排队中').last);
@@ -1199,7 +1201,7 @@ void main() {
       await tester.tap(find.byTooltip('草稿清单'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '输入草稿…'), 'note');
-      await tester.tap(find.text('添加草稿'));
+      await tester.tap(find.byTooltip('添加草稿'));
       await tester.pumpAndSettle();
       expect(sent.removeLast()['text'], 'note');
       expect(find.text('附件 · draft.txt'), findsOneWidget);
@@ -1209,14 +1211,14 @@ void main() {
       expect(find.text('saved text'), findsOneWidget);
       await tester.tap(find.byTooltip('草稿清单'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('添加草稿'));
+      await tester.tap(find.byTooltip('添加草稿'));
       await tester.pumpAndSettle();
       final savedNote = sent.removeLast();
       expect(savedNote['text'], 'saved text');
       expect(savedNote['attachments'], [draftFile]);
       await tester.tap(find.byTooltip('返回会话'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.tune));
+      await tester.tap(find.byTooltip(RegExp('^模型设置')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
@@ -1241,7 +1243,7 @@ void main() {
       await tester.pumpAndSettle();
       for (final text in ['continue', 'fresh']) {
         if (text == 'fresh') {
-          await tester.tap(find.byIcon(Icons.tune));
+          await tester.tap(find.byTooltip(RegExp('^模型设置')));
           await tester.pumpAndSettle();
           await tester.tap(find.text('隔离 Git 工作树'));
           await tester.ensureVisible(find.text('允许会话协作写入（仅本轮）'));
@@ -1280,7 +1282,7 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         }
         await tester.pumpAndSettle();
-        await tester.tap(find.text('新会话'));
+        await tester.tap(find.byTooltip('新会话'));
         await tester.pumpAndSettle();
       }
       expect(find.text('alpha / docs'), findsOneWidget);
@@ -1377,11 +1379,11 @@ void main() {
       await tester.tap(find.text('新建子会话'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '输入消息…'), 'child');
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(sent.last['parentSessionId'], 'root');
       expect(sent.last['workspace'], 'docs');
-      await tester.tap(find.text('新会话'));
+      await tester.tap(find.byTooltip('新会话'));
       await tester.pumpAndSettle();
       await tester.tap(
         find.widgetWithText(DropdownButton<String>, 'codex').last,
@@ -1389,7 +1391,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('pi').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.tune));
+      await tester.tap(find.byTooltip(RegExp('^模型设置')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('查询 Pi 可用模型'));
       await tester.pumpAndSettle();
@@ -1416,7 +1418,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('claude').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.tune));
+      await tester.tap(find.byTooltip(RegExp('^模型设置')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('查询 Claude 可用模型'));
       await tester.pumpAndSettle();
@@ -1449,7 +1451,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text(agent).last);
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(Icons.tune));
+        await tester.tap(find.byTooltip(RegExp('^模型设置')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('查询 $label 可用模型'));
         await tester.pumpAndSettle();
@@ -1476,7 +1478,7 @@ void main() {
       await chord(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(find.text('本轮拒绝工具审批请求'), findsOneWidget);
-      await tester.tap(find.text('发送'));
+      await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(sent.last['denyToolRequests'], true);
       expect(sent.last['model'], 'provider/demo');
@@ -1497,10 +1499,10 @@ void main() {
       await tester.enterText(input, 'draft only');
       await chord(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.enter);
       final sendButton = find.ancestor(
-        of: find.text('发送'),
-        matching: find.byWidgetPredicate((w) => w is FilledButton),
+        of: find.byTooltip('发送'),
+        matching: find.byType(IconButton),
       );
-      expect(tester.widget<FilledButton>(sendButton).onPressed, isNull);
+      expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
       await tester.tapAt(tester.getCenter(sendButton));
       await tester.pumpAndSettle();
       expect(sent.length, beforeDesktop);
@@ -1818,6 +1820,8 @@ void main() {
       );
       await tester.tap(find.text('连接 Hub'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('机器'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('查看 Git 项目'));
       await tester.pumpAndSettle();
       for (final action in ['取消', '请求重启']) {
@@ -1900,7 +1904,7 @@ void main() {
       await tester.tap(find.text('切换至 OpenCode 计划模式'));
       await tester.pumpAndSettle();
       expect(mode, 'plan');
-      expect(find.textContaining('done · 计划模式'), findsOneWidget);
+      expect(find.textContaining('已完成 · 计划模式'), findsOneWidget);
       await tester.tap(find.byTooltip('会话操作'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('会话默认推理强度'));
@@ -2106,6 +2110,8 @@ void main() {
       }
       expect(savedModel, isNull);
       expect(savedEffort, 'xhigh');
+      await tester.tap(find.byTooltip('筛选会话'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('已归档'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('会话操作'));

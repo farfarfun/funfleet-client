@@ -100,18 +100,18 @@ class _CasdoorLoginState extends State<CasdoorLogin> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 336),
+              constraints: const BoxConstraints(maxWidth: 384),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Center(child: FleetMark(size: 54)),
+                  const Center(child: FleetMark(size: 42)),
                   const SizedBox(height: 18),
                   const Text(
                     'FunFleet',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w600,
                       letterSpacing: -1,
                       color: ink,
                     ),
@@ -126,7 +126,7 @@ class _CasdoorLoginState extends State<CasdoorLogin> {
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 14, color: muted),
                   ),
-                  const SizedBox(height: 30),
+                  const SizedBox(height: 24),
                   if (widget.binding || widget.joining) ...[
                     TextField(
                       controller: code,
@@ -145,7 +145,7 @@ class _CasdoorLoginState extends State<CasdoorLogin> {
                   FilledButton(
                     onPressed: busy ? null : submit,
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(44, 48),
+                      minimumSize: const Size(44, 44),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,

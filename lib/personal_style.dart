@@ -1,18 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 const ink = Color(0xff111827);
-const muted = Color(0xff647083);
+const muted = Color(0xff6b7280);
 const line = Color(0xffe5e7eb);
-const panel = Color(0xfff7f8fa);
+const panel = Color(0xfff3f4f6);
 const selectedSurface = Color(0xffe9edf2);
 const positive = Color(0xff098760);
 
 ThemeData personalTheme() {
   const shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(10)),
+    borderRadius: BorderRadius.all(Radius.circular(8)),
   );
   const outline = OutlineInputBorder(
-    borderRadius: BorderRadius.all(Radius.circular(10)),
+    borderRadius: BorderRadius.all(Radius.circular(8)),
     borderSide: BorderSide(color: line),
   );
   return ThemeData(
@@ -84,7 +84,7 @@ class FleetMark extends StatelessWidget {
     ),
     child: Icon(
       Icons.navigation_rounded,
-      color: const Color(0xff90f4de),
+      color: const Color(0xffffffff),
       size: size * .67,
     ),
   );
@@ -94,7 +94,7 @@ class FleetMark extends StatelessWidget {
 class SetupField extends StatelessWidget {
   const SetupField(this.label, this.icon, this.child, {super.key});
   final String label;
-  final IconData icon;
+  final Widget icon;
   final Widget child;
 
   @override
@@ -112,14 +112,14 @@ class SetupField extends StatelessWidget {
       const SizedBox(height: 6),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: const BoxConstraints(minHeight: 40),
         decoration: BoxDecoration(
           border: Border.all(color: line),
           borderRadius: BorderRadius.circular(9),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: muted),
+            icon,
             const SizedBox(width: 9),
             Expanded(child: DropdownButtonHideUnderline(child: child)),
           ],
@@ -129,24 +129,41 @@ class SetupField extends StatelessWidget {
   );
 }
 
-class FieldGrid extends StatelessWidget {
-  const FieldGrid({super.key, required this.fields});
-  final List<Widget> fields;
+class AgentBadge extends StatelessWidget {
+  const AgentBadge(this.name, {super.key});
+  final String name;
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final count = box.maxWidth >= 390 ? 2 : 1;
-      return Wrap(
-        spacing: 16,
-        runSpacing: 16,
-        children: [
-          for (final field in fields)
-            SizedBox(
-              width: (box.maxWidth - (count - 1) * 16) / count,
-              child: field,
+  Widget build(BuildContext context) {
+    final (label, color) = switch (name.toLowerCase()) {
+      'codex' => ('Cx', ink),
+      'claude' => ('Cl', const Color(0xffbc5937)),
+      'gemini' => ('Gm', const Color(0xff3566cb)),
+      'opencode' => ('Op', positive),
+      'kimi' => ('Km', const Color(0xff7755b6)),
+      'copilot' => ('Co', const Color(0xff49556c)),
+      _ => (name.characters.take(2).toString(), muted),
+    };
+    return ExcludeSemantics(
+      child: Container(
+        width: 18,
+        height: 18,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: FittedBox(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
             ),
-        ],
-      );
-    },
-  );
+          ),
+        ),
+      ),
+    );
+  }
 }
